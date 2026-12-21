@@ -577,7 +577,11 @@ static void *zip_entry(mz_zip_archive *zip, const char *name, size_t *size)
     int index = mz_zip_reader_locate_file(zip, name, NULL, 0);
     mz_zip_archive_file_stat stat;
     if (index < 0 || !mz_zip_reader_file_stat(zip, (mz_uint)index, &stat)
-        || stat.m_uncomp_size > BS_COVER_LIMIT)
+        || stat.m_is_directory || !stat.m_is_supported
+        || stat.m_uncomp_size == 0 || stat.m_uncomp_size > BS_COVER_LIMIT
+        || (stat.m_comp_size > 0
+            && stat.m_uncomp_size
+                   > (mz_uint64)stat.m_comp_size * 200 + 65536))
         return NULL;
     return mz_zip_reader_extract_to_heap(zip, (mz_uint)index, size, 0);
 }
@@ -803,6 +807,9 @@ static int extract_cbz_cover(const char *cbz, const char *key,
         if (!mz_zip_reader_file_stat(&zip, i, &stat) || stat.m_is_directory
             || !stat.m_is_supported || stat.m_uncomp_size == 0
             || stat.m_uncomp_size > BS_COVER_LIMIT
+            || (stat.m_comp_size > 0
+                && stat.m_uncomp_size
+                       > (mz_uint64)stat.m_comp_size * 200 + 65536)
             || !bs_valid_zip_entry_name(stat.m_filename,
                                         strlen(stat.m_filename))
             || is_cbz_junk_entry(stat.m_filename))
@@ -1050,6 +1057,9 @@ static int extract_fb2_cover(const char *path, const char *key,
         if (!mz_zip_reader_file_stat(&zip, i, &st) || st.m_is_directory
             || !st.m_is_supported || st.m_uncomp_size == 0
             || st.m_uncomp_size > BS_COVER_LIMIT
+            || (st.m_comp_size > 0
+                && st.m_uncomp_size
+                       > (mz_uint64)st.m_comp_size * 200 + 65536)
             || !bs_valid_zip_entry_name(st.m_filename,
                                         strlen(st.m_filename)))
                 continue;

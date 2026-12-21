@@ -78,6 +78,12 @@ test:
 	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_time \
 	  test/test_time.c src/bs_time.c
 	./$(BUILD)/test_time
+	$(CC) $(CFLAGS) -Isrc -Ivendor -DSTATS_DIR='"/tmp/bs_model_cache"' \
+	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
+	  -o $(BUILD)/test_consistency test/test_consistency.c \
+	  src/stats_model.c src/tracker.c src/stats_db.c src/bs_validate.c \
+	  $(BUILD)/miniz.o $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	./$(BUILD)/test_consistency
 	$(CC) $(CFLAGS) -DSTATS_DIR='"/tmp/bs_model_cache"' \
 	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
 	  -Isrc -Ivendor -o $(BUILD)/test_stats_model \

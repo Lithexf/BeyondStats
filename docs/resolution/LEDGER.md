@@ -45,13 +45,16 @@ exists in the supplied file.
 ## WP-04 — Updater and release integrity — PARTIAL
 - Added runtime `BETTERSTATS_OTA=off` kill switch to auto-update, check, and
   install, with a test proving no download occurs.
+- Successful activation writes a `previous` version pointer atomically.
+- Added the D5 mode-(a) no-op `bs_update_verify_signature()` hook at the
+  post-digest verification point; mode (b) Ed25519 remains a future choice.
 - Existing mandatory digest, full-purpose `SHA256SUMS`/`SCRIPTS.SHA256`
   validation, `O_EXCL` staging, chmod, rollback, and version tests remain green.
 - Deviation: scripts stay covered by `SCRIPTS.SHA256` with destination-target
   hashes rather than being folded into the release-relative `SHA256SUMS`, which
   keeps the existing atomic path validation intact.
-- Not added in this pass: `previous` release pointer/pruning, no-op Ed25519
-  signature hook, and replacement of the restart delay with a PID handshake.
+- Not added in this pass: pruning old release directories and replacement of
+  the restart delay with a PID handshake.
 
 ## WP-05 — Tracker data integrity — DONE for core data paths
 - Default journal mode is now TRUNCATE with `synchronous=NORMAL`; WAL is opt-in
@@ -74,15 +77,18 @@ exists in the supplied file.
 - Archive entry names are checked through `bs_valid_zip_entry_name` in the
   central ZIP lookup and CBZ/FB2 candidate paths; existing `.fb2.gz` trailer
   verification and junk-entry tests remain green.
-- Not added in this pass: libFuzzer/AFL harnesses, sustained `make fuzz-smoke`
-  corpus runs, and explicit compression-ratio rejection.
+- Added explicit ZIP compression-ratio rejection (200x plus 64 KiB slack) in
+  central archives and CBZ/FB2 scans.
+- Not added in this pass: libFuzzer/AFL harnesses and sustained
+  `make fuzz-smoke` corpus runs.
 
 ## WP-08 — Model correctness and performance — PARTIAL
 - Existing exact-title, reading-day threshold, future-date streak, unread
   desync, clamps, dedupe, and `bs_load_year` degradation tests remain green.
-- Not added in this pass: standalone `test_consistency.c` and the documented
-  performance benchmark baseline. The existing model tests still exercise the
-  40 s + 40 s calendar-day and Dune/Dune Messiah cases.
+- Added `test/test_consistency.c`: two 40 s books make one 80 s day in Overview,
+  Streak and Calendar, and finished-book totals agree across Overview, Streak
+  and Year.
+- Not added in this pass: the documented performance benchmark baseline.
 
 ## WP-09 — Autostart handler and parser — DONE
 - Existing generated-handler execution, uppercase FB2, partial override,

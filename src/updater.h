@@ -48,6 +48,9 @@ int bs_update_mark_release_notes_seen(void);
 /* Kept public for the small host-side parser check. */
 int bs_update_parse_release(const char *json, bs_update_info *info);
 int bs_update_version_compare(const char *a, const char *b);
+/* D5 mode (a): digest + checksums are the authenticity gate. A future
+ * Ed25519 implementation can replace this hook without changing callers. */
+int bs_update_verify_signature(const char *path);
 
 #ifdef __cplusplus
 }

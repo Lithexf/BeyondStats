@@ -37,15 +37,15 @@ tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
   `tools/check_hardfp_symbols.sh`, and CI steps for ASan/UBSan, tripwires, and
   ShellCheck. The deliberate tripwire probe failed as expected.
 - **WP-04** — added working `BETTERSTATS_OTA=off` kill-switch and test.
-  Previous-release retention/signature hook/deterministic restart handshake
-  remain unimplemented secondary items.
+  Added an atomic `previous` pointer and the D5 mode-(a) signature hook;
+  release pruning and deterministic restart handshake remain unimplemented.
 - **WP-05** — default journal changed from WAL to TRUNCATE, WAL opt-in via
   `-DBS_USE_WAL`; busy timeout is 5000 ms; pre-migration backup + test added.
 - **WP-06** — daemon uses `CLOCK_MONOTONIC` only and closes inherited fds.
 - **WP-07** — cover limit reduced to 8 MiB and ZIP entry names validated.
-  Fuzz harnesses/compression-ratio ceiling remain unimplemented.
-- **WP-08** — existing model correctness tests still pass; standalone
-  consistency test/benchmark were not added.
+  ZIP compression-ratio cap added; fuzz harnesses remain unimplemented.
+- **WP-08** — added cross-tab consistency test; performance benchmark remains
+  unimplemented.
 - **WP-09** — existing handler/parser behavior remains green; ShellCheck clean.
 - **WP-10 through WP-17** are referenced by the v2 prompt but have no
   work-package text in the supplied 461-line file, so they are `NOT DEFINED`.

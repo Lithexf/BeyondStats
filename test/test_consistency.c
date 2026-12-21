@@ -1,0 +1,102 @@
+#include "stats_model.h"
+#include "tracker.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+static void exec_sql(sqlite3 *db, const char *sql)
+{
+    char *error = NULL;
+    if (sqlite3_exec(db, sql, NULL, NULL, &error) != SQLITE_OK) {
+        fprintf(stderr, "%s\n%s\n", error ? error : "SQL failed", sql);
+        exit(1);
+    }
+}
+
+int main(void)
+{
+    setenv("TZ", "UTC", 1);
+    tzset();
+    const char *stats_path = "/tmp/bs_consistency_stats.db";
+    const char *explorer_path = "/tmp/bs_consistency_explorer.db";
+    unlink(stats_path);
+    unlink(explorer_path);
+
+    sqlite3 *explorer = NULL;
+    assert(sqlite3_open(explorer_path, &explorer) == SQLITE_OK);
+    exec_sql(explorer,
+        "CREATE TABLE books_impl(id INTEGER PRIMARY KEY,title TEXT,author TEXT);"
+        "CREATE TABLE folders(id INTEGER PRIMARY KEY,name TEXT);"
+        "CREATE TABLE files(book_id INTEGER,storageid INTEGER,fast_hash BLOB,"
+        " folder_id INTEGER,filename TEXT,modification_time INTEGER);"
+        "CREATE TABLE books_settings(bookid INTEGER,profileid INTEGER,position TEXT,"
+        " position_ts INTEGER,cpage INTEGER,npage INTEGER,opentime INTEGER,"
+        " completed INTEGER,completed_ts INTEGER);"
+        "INSERT INTO folders VALUES(1,'/tmp');"
+        "INSERT INTO books_impl VALUES(1,'Alpha','Ada'),(2,'Beta','Bea');"
+        "INSERT INTO files VALUES(1,1,x'aa',1,'alpha.epub',1),"
+        " (2,1,x'bb',1,'beta.epub',1);"
+        "INSERT INTO books_settings VALUES"
+        " (1,1,'p',strftime('%s','now'),10,100,strftime('%s','now','-5 minutes'),1,"
+        " strftime('%s','now')),"
+        " (2,1,'p',strftime('%s','now'),5,100,strftime('%s','now','-5 minutes'),0,0);");
+    sqlite3_close(explorer);
+
+    tracker setup;
+    assert(tracker_init(&setup, stats_path, explorer_path) == 0);
+    exec_sql(setup.stats,
+        "INSERT INTO books(book_id,title,author,cover,cpage,npage,completed,completed_ts,last_seen)"
+        " VALUES(1,'Alpha','Ada','',10,100,1,strftime('%s','now'),strftime('%s','now')),"
+        "        (2,'Beta','Bea','',5,100,0,0,strftime('%s','now'));"
+        "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
+        " VALUES"
+        " (1,strftime('%s','now','-80 seconds'),strftime('%s','now','-40 seconds'),40,9,10,0),"
+        " (2,strftime('%s','now','-40 seconds'),strftime('%s','now'),40,4,5,0);");
+    tracker_close(&setup);
+
+    bs_error error;
+    bs_context *context = NULL;
+    assert(bs_context_open(&context, stats_path, explorer_path, &error) == 0);
+
+    time_t now = time(NULL);
+    struct tm local;
+    assert(localtime_r(&now, &local) != NULL);
+    int year = local.tm_year + 1900;
+    int month = local.tm_mon + 1;
+
+    bs_overall overall;
+    assert(bs_load_overall(context, &overall, &error) == 0);
+    bs_year yr;
+    assert(bs_load_year(context, year, &yr, &error) == 0);
+    bs_month mon;
+    assert(bs_load_month(context, year, month, &mon, &error) == 0);
+
+    /* Two 40 s books make one >=60 s reading day in Overview, Streak, Calendar. */
+    assert(overall.today_secs == 80);
+    assert(overall.streak_days == 1);
+    assert(yr.heat[local.tm_yday] != 0);
+    assert(yr.days_read == 1);
+    assert(yr.current_streak == 1);
+    assert(mon.day[local.tm_mday - 1].seconds == 80);
+    assert(mon.day[local.tm_mday - 1].book_count == 2);
+
+    /* Finished-book totals agree between Overview, Streak and Year. */
+    assert(overall.books_finished == 1);
+    assert(yr.books_finished == 1);
+    bs_year_books books;
+    assert(bs_load_year_books(context, year, &books, &error) == 0);
+    assert(books.total == 1);
+    bs_year_books_free(&books);
+
+    bs_month_free(&mon);
+    bs_context_close(context);
+    unlink(explorer_path);
+    unlink(stats_path);
+    unlink("/tmp/bs_consistency_stats.db.premigrate");
+    puts("all consistency tests ok");
+    return 0;
+}

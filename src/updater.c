@@ -239,6 +239,12 @@ int bs_update_version_compare(const char *a, const char *b)
     return strcmp(sa, sb);
 }
 
+int bs_update_verify_signature(const char *path)
+{
+    (void)path;
+    return 1;
+}
+
 static int disabled_path(char out[1024])
 {
     return snprintf(out, 1024, "%s/updates-disabled", STATS_DIR) < 1024;
@@ -875,6 +881,32 @@ static int copy_file_secure(const char *src, const char *dst, mode_t mode)
     return ok;
 }
 
+static int write_previous_pointer(const char *base, const char *version)
+{
+    if (!base || !version || !*version)
+        return 0;
+    char path[1024], temp[1024];
+    int pn = snprintf(path, sizeof(path), "%s/previous", base);
+    int tn = snprintf(temp, sizeof(temp), "%s/.previous.tmp.%ld", base,
+                      (long)getpid());
+    if (pn <= 0 || (size_t)pn >= sizeof(path)
+        || tn <= 0 || (size_t)tn >= sizeof(temp))
+        return 0;
+    int fd = open(temp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
+    if (fd < 0)
+        return 0;
+    size_t length = strlen(version);
+    int ok = write_all_fd(fd, version, length)
+        && write_all_fd(fd, "\n", 1) && fsync(fd) == 0;
+    if (close(fd) != 0)
+        ok = 0;
+    if (ok && rename(temp, path) != 0)
+        ok = 0;
+    if (!ok)
+        unlink(temp);
+    return ok;
+}
+
 static int manifest_matches(const char *directory, const char *version)
 {
     char path[1024];
@@ -1051,6 +1083,11 @@ int bs_update_install(bs_update_info *info)
         unlink(zip_path);
         return fail(info, BS_UPDATE_ERR_CORRUPT,
                     "Downloaded ZIP does not match its GitHub SHA-256");
+    }
+    if (!bs_update_verify_signature(zip_path)) {
+        unlink(zip_path);
+        return fail(info, BS_UPDATE_ERR_CORRUPT,
+                    "Release signature verification failed");
     }
 
     char apps_dir[1024], base[1024], releases[1024], final[1024], stage[1024];
@@ -1239,6 +1276,8 @@ int bs_update_install(bs_update_info *info)
 
     unlink(launcher_bak);
     unlink(activator_bak);
+    if (!write_previous_pointer(base, current_info.current_version))
+        update_log("warning: could not update previous-release pointer");
     sync();
     update_log("activated %s", info->latest_version);
     info->error = 0;
