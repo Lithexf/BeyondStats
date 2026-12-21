@@ -5,14 +5,27 @@
 **Plans:** [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md) (v1) and
 [audit/RESOLUTION_PLAN_v2.md](audit/RESOLUTION_PLAN_v2.md) (v2)
 
+## Audit 2 decisions applied (2026-12-21)
+
+- Midnight-split reads now count as one logical session for per-book
+  `session_count` and average session time; the new `stats_book_activity()`
+  helper reuses `logical_session_stats()` from `stats_overall()`.
+- Per-book pages/hour now shows an em dash ("no estimate") when no
+  book-specific pace was measured. The overall pages/minute fallback is used
+  only inside the existing `prior_seconds` extrapolation estimate, never as a
+  displayed Overview value.
+- Regression coverage was added in `test/test_consistency.c` for the 40 s +
+  40 s midnight merge, today/session scoping, and missing per-book pace.
+
 ## Current State
 
-Fork build version: **v1.5.0-fork.31** � 31 commits ahead of upstream
-BetterStats v1.4.5; the upstream reference is kept separately.
+Fork build version: **v1.5.1-fork.32** - the next fork patch release; `fork.31`
+originally marked 31 commits ahead of upstream BetterStats v1.4.5. The
+upstream reference is kept separately.
 
 The v1 plan is fully implemented. The v2 re-audit is on branch
 `resolution/main`; its implemented work is verified by GitHub Actions run
-`50843100807` and the refreshed `v1.5.0-fork.31` install bundle is in `to_install/`.
+`50843100807` and the refreshed `v1.5.1-fork.32` install bundle is in `to_install/`.
 The supplied v2 file ends after WP-09, so WP-10 through WP-17 are not defined
 and cannot be executed from it; exact status and remaining partial gates are
 tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
@@ -51,21 +64,28 @@ tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
   `stats_book_progress()` and extrapolation path: raw measured
   `book_seconds` + `prior_seconds` = `total_secs`. `prior_seconds` uses the
   existing 1-based `cpage`/`npage` formula, ignores tiny <5-page offsets, and
-  uses overall pages/minute only when the book has no measured speed. It guards
+  uses overall pages/minute only for that prior-time estimate when the book
+  has no measured speed. It guards
   `pages_per_minute <= 0`, missing `npage`, zero progress delta, short sessions,
   and clamps negative raw time to zero. Bridge values are clamped non-negative
   before QML formatting (`Tr.fmtHM`, e.g. `2h 05m`).
 - **Days/sessions:** `reading_days` is
   `COUNT(DISTINCT date(end_time,'unixepoch','localtime'))` over positive,
-  non-recovered sessions for that exact `book_id`; `session_count` counts those
-  positive recorded session rows. Midnight-split rows remain separate recorded
-  rows for this detail count; dates are deduplicated in local time.
+  non-recovered sessions for that exact `book_id`. `session_count` counts
+  positive **logical** sessions: `stats_book_activity()` shares the
+  `logical_session_stats()` SQL in `stats_db.c` with `stats_overall()`, merging
+  contiguous midnight-split rows before counting and averaging (>60 s). Dates
+  remain deduplicated in local time.
 - **Overview scoping fix:** `enrich_book()` now fills per-book `today_seconds`,
   `reading_days`, `session_count`, `avg_session_min` (sessions >60 s) and
-  `pages_per_min` from SQL restricted to `book_id=?1`. Overview's three tiles
+  `pages_per_min` from SQL restricted to `book_id=?1`. Displayed pages/minute
+  is the book's measured pace only; when it is zero the global fallback is used
+  solely inside the prior-time estimate, never for the tile. Overview's tiles
   now read `tab.book.*` and are labelled "This book today / avg min/session /
   pages per hour" in Qt and InkView. Global all-books totals remain separately
-  labelled in the bottom "All books" section. Completed Alpha's 40 s cannot
+  labelled in the bottom "All books" section. When a book has no measured pace,
+  both UIs show an em dash ("no estimate") instead of the global pace.
+  Completed Alpha's 40 s cannot
   appear as Beta's today/session time (asserted in `test_consistency.c`).
 - **Reactive updates:** existing Qt `QFileSystemWatcher`/fingerprint
   `dataChanged` listener remains; `CompletedTab` refreshes on completion,
@@ -76,14 +96,13 @@ tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
   reloads and redraws a visible Completed or day dialog. All Qt connections are
   owned by QML objects/StatsBridge and cleaned up on destruction; no manual
   listener remains mounted after tab/dialog unmount.
-- **Known follow-ups / edge cases:** a midnight-split session is one logical
-  read but two positive rows in the detail's `session_count`; recovered rows
-  are intentionally excluded. If a completed book has no `npage` or no session
+- **Known follow-ups / edge cases:** recovered rows are intentionally excluded.
+  If a completed book has no `npage` or no session
   rows its time/days remain safely zero/raw. Qt QML runtime and PocketBook
   on-device rendering still need the CI/device smoke checks below.
 - **Build verification:** GitHub Actions run `50843100807` on `66a1b29`
   passed Linux host tests, ASan/UBSan, tripwires, ShellCheck, Qt soft-float,
-  InkView soft/hard-float compile, and packaging. The `to_install/` v1.5.0-fork.31
+  InkView soft/hard-float compile, and packaging. The `to_install/` v1.5.1-fork.32
   bundle was refreshed from artifact `17454899012`.
 
 ### Resolution Plan v2 re-audit
@@ -203,7 +222,7 @@ Additional checks performed:
 - `Build and package release`: success — SDK fetch, `make qt`, `make hardfp`,
   `make package`, and artifact upload.
 - Artifact `BetterStats-package` (id `17454899012`) contains
-  `BetterStats-v1.5.0-fork.31.zip`, SHA-256
+  `BetterStats-v1.5.1-fork.32.zip`, SHA-256
   `6f8cca51114f78b84236018c1484eec3a5c636535e4a4a9aee99d2b183955217`.
 - The refreshed bundle was flattened into `to_install/` and re-validated:
   both script checksums and all four `SHA256SUMS` entries match; the three
@@ -215,7 +234,7 @@ Additional checks performed:
 The Linux cross-build and packaging are verified. The following hardware checks
 still need a PocketBook:
 
-1. Copy the files from `to_install/fork-better-2-stats-v1.5.0-fork.31/` (`BetterStats.app` and
+1. Copy the files from `to_install/fork-better-2-stats-v1.5.1-fork.32/` (`BetterStats.app` and
    `betterstats/`) into the reader's existing `applications` folder. Do NOT
    install from `to_install/original-upstream-v1.4.5/`, which is only the
    unmodified upstream reference release. Then run the on-device
@@ -287,7 +306,7 @@ These are environment facts, not repository requirements:
 - [.github/workflows/ci.yml](.github/workflows/ci.yml) — Linux test/build/package
   pipeline to run after pushing.
 - `to_install/README_FIRST.txt` — identifies the fork build vs the original
-  upstream reference bundle; `to_install/fork-better-2-stats-v1.5.0-fork.31/README_FIRST.txt`
+  upstream reference bundle; `to_install/fork-better-2-stats-v1.5.1-fork.32/README_FIRST.txt`
   has installation instructions and validation hashes.
 
 No known unresolved code item remains from the plan; the open work is on-device

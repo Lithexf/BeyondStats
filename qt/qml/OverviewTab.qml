@@ -282,7 +282,8 @@ Item {
                         { v: Math.round(tab.book.avgSessionMin || 0) + "",
                           l: Tr.t("Dieses Buch Ø Min/Session",
                                   "This book avg min/session") },
-                        { v: ((tab.book.pagesPerMin || 0) * 60).toFixed(0),
+                        { v: (tab.book.pagesPerMin || 0) > 0
+                             ? ((tab.book.pagesPerMin || 0) * 60).toFixed(0) : "—",
                           l: Tr.t("Dieses Buch Seiten pro Stunde",
                                   "This book pages per hour") }
                     ]

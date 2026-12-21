@@ -22,5 +22,11 @@ int stats_overall(sqlite3 *db, overall_stats *o);
  * tracked pages if non-NULL. */
 void stats_book_progress(sqlite3 *db, int64_t bookid, int64_t *secs,
                          double *pages_per_min, int *tracked_pages);
+/* Per-book activity. Sessions merge contiguous midnight-split rows using the
+ * same logical-session rules as stats_overall(); reading days are distinct
+ * local calendar dates with positive tracked activity. */
+int stats_book_activity(sqlite3 *db, int64_t bookid, int *today_seconds,
+                        int *reading_days, int *session_count,
+                        double *avg_session_min);
 
 #endif

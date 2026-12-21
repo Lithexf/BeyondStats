@@ -15,6 +15,75 @@ static double q_double(sqlite3 *db, const char *sql)
     return v;
 }
 
+/* Shared logical-session rule used by overall and per-book aggregates.
+ * bookid == 0 means all books. Contiguous rows that cross a local midnight
+ * boundary are one logical session; recovered rows are excluded. */
+static int logical_session_stats(sqlite3 *db, int64_t bookid,
+                                 int *positive_count, int *long_count,
+                                 double *avg_long_minutes)
+{
+    if (positive_count)
+        *positive_count = 0;
+    if (long_count)
+        *long_count = 0;
+    if (avg_long_minutes)
+        *avg_long_minutes = 0.0;
+    sqlite3_stmt *st = NULL;
+    const char *sql =
+        "WITH ordered AS ("
+        "  SELECT book_id, start_time, end_time, active_seconds,"
+        "    LAG(end_time) OVER ("
+        "      PARTITION BY book_id ORDER BY start_time"
+        "    ) AS prev_end"
+        "  FROM sessions"
+        "  WHERE recovered = 0 AND (?1 = 0 OR book_id = ?1)"
+        "),"
+        "flagged AS ("
+        "  SELECT book_id, start_time, active_seconds,"
+        "    CASE WHEN prev_end + 1 = start_time"
+        "      AND date(prev_end,'unixepoch','localtime')"
+        "          != date(start_time,'unixepoch','localtime')"
+        "    THEN 0 ELSE 1 END AS is_new"
+        "  FROM ordered"
+        "),"
+        "grouped AS ("
+        "  SELECT book_id, active_seconds,"
+        "    SUM(is_new) OVER ("
+        "      PARTITION BY book_id ORDER BY start_time"
+        "      ROWS UNBOUNDED PRECEDING"
+        "    ) AS grp"
+        "  FROM flagged"
+        "),"
+        "logical_sessions AS ("
+        "  SELECT book_id, SUM(active_seconds) AS active_seconds"
+        "  FROM grouped"
+        "  GROUP BY book_id, grp"
+        ")"
+        "SELECT"
+        " IFNULL(SUM(CASE WHEN active_seconds > 0 THEN 1 ELSE 0 END),0),"
+        " IFNULL(SUM(CASE WHEN active_seconds > ?2 THEN 1 ELSE 0 END),0),"
+        " IFNULL(AVG(CASE WHEN active_seconds > ?2 THEN active_seconds END)/60.0,0.0)"
+        " FROM logical_sessions";
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
+        sqlite3_finalize(st);
+        return -1;
+    }
+    sqlite3_bind_int64(st, 1, bookid);
+    sqlite3_bind_int(st, 2, MIN_SESSION_SECONDS);
+    int rc = -1;
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        if (positive_count)
+            *positive_count = sqlite3_column_int(st, 0);
+        if (long_count)
+            *long_count = sqlite3_column_int(st, 1);
+        if (avg_long_minutes)
+            *avg_long_minutes = sqlite3_column_double(st, 2);
+        rc = 0;
+    }
+    sqlite3_finalize(st);
+    return rc;
+}
+
 int stats_overall(sqlite3 *db, overall_stats *o)
 {
     if (!o)
@@ -29,50 +98,8 @@ int stats_overall(sqlite3 *db, overall_stats *o)
      * contiguous timestamps crossing a local date boundary), then count only
      * sessions strictly longer than MIN_SESSION_SECONDS (> 1 minute) so
      * accidental or brief book opens do not distort avg_session_min. */
-    {
-        sqlite3_stmt *sst = NULL;
-        const char *session_sql =
-            "WITH ordered AS ("
-            "  SELECT book_id, start_time, end_time, active_seconds,"
-            "    LAG(end_time) OVER ("
-            "      PARTITION BY book_id ORDER BY start_time"
-            "    ) AS prev_end"
-            "  FROM sessions"
-            "  WHERE recovered = 0"
-            "),"
-            "flagged AS ("
-            "  SELECT book_id, start_time, active_seconds,"
-            "    CASE WHEN prev_end + 1 = start_time"
-            "      AND date(prev_end,'unixepoch','localtime')"
-            "          != date(start_time,'unixepoch','localtime')"
-            "    THEN 0 ELSE 1 END AS is_new"
-            "  FROM ordered"
-            "),"
-            "grouped AS ("
-            "  SELECT book_id, active_seconds,"
-            "    SUM(is_new) OVER ("
-            "      PARTITION BY book_id ORDER BY start_time"
-            "      ROWS UNBOUNDED PRECEDING"
-            "    ) AS grp"
-            "  FROM flagged"
-            "),"
-            "logical_sessions AS ("
-            "  SELECT book_id, SUM(active_seconds) AS active_seconds"
-            "  FROM grouped"
-            "  GROUP BY book_id, grp"
-            ")"
-            "SELECT COUNT(*), IFNULL(AVG(active_seconds)/60.0, 0.0)"
-            " FROM logical_sessions"
-            " WHERE active_seconds > ?1";
-        if (sqlite3_prepare_v2(db, session_sql, -1, &sst, NULL) == SQLITE_OK) {
-            sqlite3_bind_int(sst, 1, MIN_SESSION_SECONDS);
-            if (sqlite3_step(sst) == SQLITE_ROW) {
-                o->session_count = sqlite3_column_int(sst, 0);
-                o->avg_session_min = sqlite3_column_double(sst, 1);
-            }
-        }
-        sqlite3_finalize(sst);
-    }
+    logical_session_stats(db, 0, NULL, &o->session_count,
+                          &o->avg_session_min);
     double mins = q_double(db,
         "SELECT SUM(s.active_seconds)/60.0 FROM sessions s"
         " JOIN books b ON b.book_id=s.book_id"
@@ -176,4 +203,51 @@ void stats_book_progress(sqlite3 *db, int64_t bookid, int64_t *secs,
         }
     }
     sqlite3_finalize(st);
+}
+
+int stats_book_activity(sqlite3 *db, int64_t bookid, int *today_seconds,
+                        int *reading_days, int *session_count,
+                        double *avg_session_min)
+{
+    if (today_seconds)
+        *today_seconds = 0;
+    if (reading_days)
+        *reading_days = 0;
+    if (session_count)
+        *session_count = 0;
+    if (avg_session_min)
+        *avg_session_min = 0.0;
+    if (!db || bookid <= 0)
+        return -1;
+    sqlite3_stmt *st = NULL;
+    const char *sql =
+        "SELECT"
+        " IFNULL(SUM(CASE WHEN recovered=0"
+        "   AND date(end_time,'unixepoch','localtime')"
+        "       = date('now','localtime') THEN active_seconds ELSE 0 END),0),"
+        " COUNT(DISTINCT CASE WHEN active_seconds>0 AND recovered=0"
+        "   THEN date(end_time,'unixepoch','localtime') END)"
+        " FROM sessions WHERE book_id=?1";
+    int ok = 0;
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int64(st, 1, bookid);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            int today = sqlite3_column_int(st, 0);
+            if (today_seconds)
+                *today_seconds = today > 0 ? today : 0;
+            if (reading_days)
+                *reading_days = sqlite3_column_int(st, 1);
+            ok = 1;
+        }
+    }
+    sqlite3_finalize(st);
+    int positive = 0;
+    double average = 0.0;
+    if (logical_session_stats(db, bookid, &positive, NULL, &average) != 0)
+        return -1;
+    if (session_count)
+        *session_count = positive;
+    if (avg_session_min)
+        *avg_session_min = average;
+    return ok ? 0 : -1;
 }

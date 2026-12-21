@@ -1609,35 +1609,11 @@ int bs_load_overall(bs_context *context, bs_overall *out, bs_error *error)
 static void enrich_book_activity(bs_current_book *out, sqlite3 *stats,
                                  int64_t bookid)
 {
-    if (!stats || bookid <= 0)
-        return;
-    sqlite3_stmt *st = NULL;
-    const char *sql =
-        "SELECT"
-        " IFNULL(SUM(CASE WHEN recovered=0"
-        "   AND date(end_time,'unixepoch','localtime')"
-        "       = date('now','localtime') THEN active_seconds ELSE 0 END),0),"
-        " COUNT(DISTINCT CASE WHEN active_seconds>0 AND recovered=0"
-        "   THEN date(end_time,'unixepoch','localtime') END),"
-        " IFNULL(SUM(CASE WHEN active_seconds>0 AND recovered=0"
-        "   THEN 1 ELSE 0 END),0),"
-        " IFNULL(AVG(CASE WHEN active_seconds>60 AND recovered=0"
-        "   THEN active_seconds END),0.0)"
-        " FROM sessions WHERE book_id=?1";
-    if (sqlite3_prepare_v2(stats, sql, -1, &st, NULL) != SQLITE_OK)
-        return;
-    sqlite3_bind_int64(st, 1, bookid);
-    if (sqlite3_step(st) == SQLITE_ROW) {
-        out->today_seconds = sqlite3_column_int(st, 0);
-        if (out->today_seconds < 0)
-            out->today_seconds = 0;
-        out->reading_days = sqlite3_column_int(st, 1);
-        out->session_count = sqlite3_column_int(st, 2);
-        out->avg_session_min = sqlite3_column_double(st, 3) / 60.0;
-        if (out->avg_session_min < 0.0)
-            out->avg_session_min = 0.0;
-    }
-    sqlite3_finalize(st);
+    stats_book_activity(stats, bookid, &out->today_seconds,
+                        &out->reading_days, &out->session_count,
+                        &out->avg_session_min);
+    if (out->avg_session_min < 0.0)
+        out->avg_session_min = 0.0;
 }
 
 static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
@@ -1671,9 +1647,11 @@ static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
                         &tracked_pages);
     if (out->book_seconds < 0)
         out->book_seconds = 0;
+    /* Displayed pages/hour must be strictly book-scoped. The all-books
+     * fallback is only for estimating untracked prior time below. */
+    out->pages_per_min = pages_per_minute > 0 ? pages_per_minute : 0.0;
     if (pages_per_minute <= 0)
         pages_per_minute = fallback_pages_per_min;
-    out->pages_per_min = pages_per_minute;
     enrich_book_activity(out, stats, bookid);
     if (pages_per_minute > 0 && npage > 0) {
         /* Pages completed before current page (1-based cpage), minus pages

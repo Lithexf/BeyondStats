@@ -55,7 +55,7 @@ int main(void)
         "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
         " VALUES"
         " (1,strftime('%s','now','-80 seconds'),strftime('%s','now','-40 seconds'),40,9,10,0),"
-        " (2,strftime('%s','now','-40 seconds'),strftime('%s','now'),40,4,5,0);");
+        " (2,strftime('%s','now','-40 seconds'),strftime('%s','now'),40,NULL,NULL,0);");
     tracker_close(&setup);
 
     bs_error error;
@@ -117,7 +117,33 @@ int main(void)
     assert(active.books[0].today_seconds == 40);
     assert(active.books[0].session_count == 1);
     assert(active.books[0].book_seconds == 40);
+    /* Beta has no tracked pages, so its measured pace must remain zero rather
+     * than borrowing Alpha's/global pages-per-minute for display. */
+    assert(active.books[0].pages_per_min == 0.0);
     bs_reading_list_free(&active);
+
+    /* A contiguous midnight-split read is one logical session. These two raw
+     * rows are 40 s each but merge to 80 s, so per-book average sees it while
+     * session_count includes it plus today's separate 40 s session. */
+    sqlite3 *raw = NULL;
+    assert(sqlite3_open(stats_path, &raw) == SQLITE_OK);
+    exec_sql(raw,
+        "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
+        " VALUES"
+        " (2,strftime('%s','2020-01-01 23:59:19'),strftime('%s','2020-01-01 23:59:59'),40,NULL,NULL,0),"
+        " (2,strftime('%s','2020-01-02 00:00:00'),strftime('%s','2020-01-02 00:00:40'),40,NULL,NULL,0);");
+    sqlite3_close(raw);
+
+    bs_reading_list merged;
+    assert(bs_load_reading_books(context, &merged, &error) == 0);
+    assert(merged.count == 1);
+    assert(merged.books[0].today_seconds == 40);
+    assert(merged.books[0].reading_days == 3);
+    assert(merged.books[0].session_count == 2);
+    assert(merged.books[0].avg_session_min > 1.33
+           && merged.books[0].avg_session_min < 1.34);
+    assert(merged.books[0].pages_per_min == 0.0);
+    bs_reading_list_free(&merged);
 
     bs_month_free(&mon);
     bs_context_close(context);

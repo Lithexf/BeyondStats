@@ -755,8 +755,10 @@ static void draw_overview(void)
              cur && cur->ok ? cur->avg_session_min : 0.0);
     draw_metric_column(margin + column_w, metrics_top, column_w, value,
                        tr("Buch \xc3\x98 Min/Session", "Book avg min/session"));
-    snprintf(value, sizeof(value), "%.0f",
-             (cur && cur->ok ? cur->pages_per_min : 0.0) * 60);
+    if (cur && cur->ok && cur->pages_per_min > 0)
+        snprintf(value, sizeof(value), "%.0f", cur->pages_per_min * 60);
+    else
+        snprintf(value, sizeof(value), "%s", "—");
     draw_metric_column(margin + column_w * 2, metrics_top, column_w, value,
                        tr("Buch Seiten/Stunde", "Book pages/hour"));
 
