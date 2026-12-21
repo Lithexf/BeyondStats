@@ -7,9 +7,12 @@
 
 ## Current State
 
+Fork build version: **v1.5.0-fork.31** � 31 commits ahead of upstream
+BetterStats v1.4.5; the upstream reference is kept separately.
+
 The v1 plan is fully implemented. The v2 re-audit is on branch
 `resolution/main`; its implemented work is verified by GitHub Actions run
-`50840984995` and the refreshed `v1.3.2` install bundle is in `to_install/`.
+`50843100807` and the refreshed `v1.5.0-fork.31` install bundle is in `to_install/`.
 The supplied v2 file ends after WP-09, so WP-10 through WP-17 are not defined
 and cannot be executed from it; exact status and remaining partial gates are
 tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
@@ -78,10 +81,10 @@ tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
   are intentionally excluded. If a completed book has no `npage` or no session
   rows its time/days remain safely zero/raw. Qt QML runtime and PocketBook
   on-device rendering still need the CI/device smoke checks below.
-- **Build verification:** GitHub Actions run `50840984995` on `bf7ea53`
+- **Build verification:** GitHub Actions run `50843100807` on `66a1b29`
   passed Linux host tests, ASan/UBSan, tripwires, ShellCheck, Qt soft-float,
-  InkView soft/hard-float compile, and packaging. The `to_install/` v1.3.2
-  bundle was refreshed from artifact `17455810635`.
+  InkView soft/hard-float compile, and packaging. The `to_install/` v1.5.0-fork.31
+  bundle was refreshed from artifact `17454899012`.
 
 ### Resolution Plan v2 re-audit
 
@@ -193,15 +196,15 @@ Additional checks performed:
 
 ### Linux CI build and package evidence
 
-- Latest verified workflow run: `50840984995`, commit
-  `bf7ea539f95a1a104cfafc5caf0f256be4d74806`.
+- Latest verified workflow run: `50843100807`, commit
+  `66a1b296e8ce28fcd981002e9059b3fa53cd4619`.
 - `Host tests`: success — Linux host suite, ASan/UBSan target, tripwires, and
   ShellCheck.
 - `Build and package release`: success — SDK fetch, `make qt`, `make hardfp`,
   `make package`, and artifact upload.
-- Artifact `BetterStats-package` (id `17455810635`) contains
-  `BetterStats-v1.3.2.zip`, SHA-256
-  `57c21a639c57a7a2e42192b62b61b49ae598b977f3cfe0bd7b6200cd712c862d`.
+- Artifact `BetterStats-package` (id `17454899012`) contains
+  `BetterStats-v1.5.0-fork.31.zip`, SHA-256
+  `6f8cca51114f78b84236018c1484eec3a5c636535e4a4a9aee99d2b183955217`.
 - The refreshed bundle was flattened into `to_install/` and re-validated:
   both script checksums and all four `SHA256SUMS` entries match; the three
   executables are ARM EABI5 ELF files (two soft-float, one hard-float with VFP
@@ -212,7 +215,7 @@ Additional checks performed:
 The Linux cross-build and packaging are verified. The following hardware checks
 still need a PocketBook:
 
-1. Copy the files from `to_install/our-build-v1.3.2/` (`BetterStats.app` and
+1. Copy the files from `to_install/fork-better-2-stats-v1.5.0-fork.31/` (`BetterStats.app` and
    `betterstats/`) into the reader's existing `applications` folder. Do NOT
    install from `to_install/original-upstream-v1.4.5/`, which is only the
    unmodified upstream reference release. Then run the on-device
@@ -282,7 +285,7 @@ These are environment facts, not repository requirements:
 - [.github/workflows/ci.yml](.github/workflows/ci.yml) — Linux test/build/package
   pipeline to run after pushing.
 - `to_install/README_FIRST.txt` — identifies the fork build vs the original
-  upstream reference bundle; `to_install/our-build-v1.3.2/README_FIRST.txt`
+  upstream reference bundle; `to_install/fork-better-2-stats-v1.5.0-fork.31/README_FIRST.txt`
   has installation instructions and validation hashes.
 
 No known unresolved code item remains from the plan; the open work is on-device

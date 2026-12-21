@@ -3,9 +3,9 @@ Better Stats test bundles - WHICH ONE TO INSTALL
 
 For testing the Lithexf fork, install ONLY from:
 
-    our-build-v1.3.2/
+    fork-better-2-stats-v1.5.0-fork.31/
 
-That folder contains the fork build from commit bf7ea53 and the v1.3.2
+That folder contains the fork build from commit 66a1b29 and the v1.5.0-fork.31
 installation instructions.
 
 DO NOT install from:
@@ -18,8 +18,8 @@ fixes or the new Completed subpage.
 
 Quick install of the fork build:
   1. Open the reader's existing "applications" folder.
-  2. Copy "our-build-v1.3.2/BetterStats.app" into it.
-  3. Copy "our-build-v1.3.2/betterstats/" into it (merge/replace the old
+  2. Copy "fork-better-2-stats-v1.5.0-fork.31/BetterStats.app" into it.
+  3. Copy "fork-better-2-stats-v1.5.0-fork.31/betterstats/" into it (merge/replace the old
      betterstats folder if present).
   4. Eject safely and open BetterStats on the reader.
 
