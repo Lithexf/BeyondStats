@@ -6,6 +6,8 @@
 
 #include "updater.h"
 
+class QFileSystemWatcher;
+class QTimer;
 struct bs_context;
 
 /* Bridge between QML and the existing C modules (tracker/stats_db). */
@@ -48,10 +50,15 @@ public:
 signals:
     void invertedChanged();
     void updateChanged();
+    void dataChanged();
 
 private:
     void checkForUpdates(bool automatic);
     void setUpdateState(const char *state);
+    void setupDataWatcher();
+    void refreshWatchedPaths();
+    QString currentDataFingerprint() const;
+    void checkDataModified();
 
     bs_context *context_ = nullptr;
     bs_update_info update_{};
@@ -59,4 +66,8 @@ private:
     bool inverted_ = false;
     bool releaseNotesPending_ = false;
     bool automaticUpdateDeferred_ = false;
+    QFileSystemWatcher *watcher_ = nullptr;
+    QTimer *debounceTimer_ = nullptr;
+    QTimer *inversionTimer_ = nullptr;
+    QString dataFingerprint_;
 };

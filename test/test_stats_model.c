@@ -268,6 +268,38 @@ int main(void)
     assert(year.days == 366 && year.start_weekday == 0);
     assert(year.days_read == 3 && year.best_streak == 2);
     assert(strcmp(year.best_streak_start, "2024-02-28") == 0);
+    assert(year.year_seconds == 720);
+    assert(year.books_finished == 2);
+    assert(year.longest_streak == 2);
+    assert(strcmp(year.longest_streak_start, "2024-02-28") == 0);
+
+    /* Cross-year streak (2023-12-30..2024-01-02 = 4 days) & same-day session
+     * deduplication: longest_streak spans full history while year metrics stay
+     * scoped to the requested calendar year. */
+    {
+        sqlite3 *stdb = NULL;
+        assert(sqlite3_open(stats_path, &stdb) == SQLITE_OK);
+        sql(stdb,
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,recovered) VALUES"
+            " (1,strftime('%s','2023-12-30 10:00:00'),strftime('%s','2023-12-30 10:10:00'),600,0),"
+            " (1,strftime('%s','2023-12-30 18:00:00'),strftime('%s','2023-12-30 18:05:00'),300,0),"
+            " (1,strftime('%s','2023-12-31 10:00:00'),strftime('%s','2023-12-31 10:10:00'),600,0),"
+            " (1,strftime('%s','2024-01-01 10:00:00'),strftime('%s','2024-01-01 10:10:00'),600,0),"
+            " (1,strftime('%s','2024-01-02 10:00:00'),strftime('%s','2024-01-02 10:10:00'),600,0)");
+        sqlite3_close(stdb);
+
+        assert(bs_load_year(context, 2024, &year, &error) == 0);
+        assert(year.days_read == 5);
+        assert(year.year_seconds == 1920);
+        assert(year.books_finished == 2);
+        assert(year.longest_streak == 4);
+        assert(strcmp(year.longest_streak_start, "2023-12-30") == 0);
+
+        /* Clean up extra sessions so later assertions see original fixtures. */
+        assert(sqlite3_open(stats_path, &stdb) == SQLITE_OK);
+        sql(stdb, "DELETE FROM sessions WHERE start_time < strftime('%s','2024-02-01 00:00:00')");
+        sqlite3_close(stdb);
+    }
 
     bs_month month;
     assert(bs_load_month(context, 2024, 2, &month, &error) == 0);

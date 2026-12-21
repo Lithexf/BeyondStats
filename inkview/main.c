@@ -10,8 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 #include <time.h>
 
+#pragma weak ClearTimer
 #pragma weak DrawApplicationCaption
 #pragma weak DrawPanel
 #pragma weak GetCaptionHeight
@@ -61,6 +63,7 @@ typedef struct {
     int current_month;
     int real_year;
     int real_month;
+    int real_day;
     int calendar_year;
     int calendar_month;
     int german;
@@ -69,9 +72,36 @@ typedef struct {
     int dialog_index;
     int dialog_scroll;
     int auto_update_scheduled;
+    int data_watch_scheduled;
+    int exiting;
+    unsigned long long data_sig;
+    int heatmap_scroll;
+    int heatmap_auto_scrolled;
+    int heatmap_active_day;
     const char *release_notes;
     int release_scroll;
 } app_state;
+
+typedef struct {
+    int margin;
+    int view_x;
+    int view_w;
+    int header_y;
+    int header_h;
+    int prev_x;
+    int next_x;
+    int btn_w;
+    int grid_y;
+    int grid_h;
+    int label_h;
+    int track_y;
+    int cell;
+    int gap;
+    int total_weeks;
+    int content_w;
+    int max_scroll;
+    int legend_y;
+} streak_heatmap_layout;
 
 typedef struct {
     int x;
@@ -606,27 +636,59 @@ static void draw_overview(void)
                        tr("Lesezeit gesamt", "Total reading time"));
 }
 
+static void format_hours(int64_t seconds, char out[32])
+{
+    if (seconds <= 0) {
+        snprintf(out, 32, "0");
+        return;
+    }
+    snprintf(out, 32, "%.1f", (double)seconds / 3600.0);
+}
+
 static void streak_insight(char out[256])
 {
     int year = 0;
     int month = 0;
     int day = 0;
-    if (app.year.best_streak <= 0
-        || sscanf(app.year.best_streak_start, "%d-%d-%d", &year, &month, &day) != 3
-        || month < 1 || month > 12) {
+    int longest = app.year.longest_streak;
+    const char *start = *app.year.longest_streak_start
+        ? app.year.longest_streak_start : app.year.best_streak_start;
+    if (longest <= 0) {
         snprintf(out, 256, "%s",
                  tr("Noch keine Lese-Serie — heute ist ein guter Tag, um eine zu starten.",
                     "No reading streak yet — today is a good day to start one."));
         return;
     }
+    char cur_part[96];
     if (app.german)
-        snprintf(out, 256, "Deine längste Serie begann am %d. %s und hielt %d %s.",
-                 day, month_full_name(month), app.year.best_streak,
-                 app.year.best_streak == 1 ? "Tag" : "Tage");
+        snprintf(cur_part, sizeof(cur_part), "Aktuelle Serie: %d %s",
+                 app.year.current_streak,
+                 app.year.current_streak == 1 ? "Tag" : "Tage");
     else
-        snprintf(out, 256, "Your longest streak began on %s %d and lasted %d %s.",
-                 month_full_name(month), day, app.year.best_streak,
-                 app.year.best_streak == 1 ? "day" : "days");
+        snprintf(cur_part, sizeof(cur_part), "Current streak: %d %s",
+                 app.year.current_streak,
+                 app.year.current_streak == 1 ? "day" : "days");
+    if (sscanf(start, "%d-%d-%d", &year, &month, &day) != 3
+        || month < 1 || month > 12) {
+        snprintf(out, 256, "%s", cur_part);
+        return;
+    }
+    char when[64];
+    if (app.german) {
+        if (year != app.real_year)
+            snprintf(when, sizeof(when), "%d. %s %d", day, month_name(month), year);
+        else
+            snprintf(when, sizeof(when), "%d. %s", day, month_name(month));
+        snprintf(out, 256, "%s · Längste seit %s (%d %s)",
+                 cur_part, when, longest, longest == 1 ? "Tag" : "Tage");
+    } else {
+        if (year != app.real_year)
+            snprintf(when, sizeof(when), "%s %d, %d", month_name(month), day, year);
+        else
+            snprintf(when, sizeof(when), "%s %d", month_name(month), day);
+        snprintf(out, 256, "%s · Longest from %s (%d %s)",
+                 cur_part, when, longest, longest == 1 ? "day" : "days");
+    }
 }
 
 static int month_first_day(int month, int leap)
@@ -636,90 +698,236 @@ static int month_first_day(int month, int leap)
     return starts[month - 1] + (leap && month > 2);
 }
 
+static void day_index_to_md(int index, int ndays, int *month_out, int *day_out)
+{
+    static const int dim_base[] =
+        {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int rem = index;
+    for (int m = 0; m < 12; ++m) {
+        int d = dim_base[m] + (m == 1 && ndays == 366 ? 1 : 0);
+        if (rem < d) {
+            *month_out = m + 1;
+            *day_out = rem + 1;
+            return;
+        }
+        rem -= d;
+    }
+    *month_out = 12;
+    *day_out = 31;
+}
+
+static streak_heatmap_layout streak_layout(int grid_bottom)
+{
+    streak_heatmap_layout l;
+    memset(&l, 0, sizeof(l));
+    l.margin = dp(28);
+    l.view_x = l.margin;
+    l.view_w = app.width - l.margin * 2;
+    l.legend_y = app.content_height - dp(38);
+    l.label_h = dp(24);
+    l.header_h = dp(28);
+    l.btn_w = dp(34);
+    l.next_x = l.view_x + l.view_w - l.btn_w;
+    l.prev_x = l.next_x - l.btn_w - dp(8);
+
+    int total_slots = app.year.start_weekday + (app.year.days > 0 ? app.year.days : 365);
+    l.total_weeks = (total_slots + 6) / 7;
+    if (l.total_weeks < 1)
+        l.total_weeks = 1;
+
+    int avail_h = (l.legend_y - dp(16)) - grid_bottom - l.header_h - dp(14);
+    if (avail_h < dp(80))
+        avail_h = dp(80);
+    int min_cell = dp(16);
+    int max_cell = dp(24);
+    int cell_w = (l.view_w * 100) / (l.total_weeks * 100 + (l.total_weeks - 1) * 18);
+    int cell_h = ((avail_h - l.label_h - dp(12)) * 100) / (700 + 6 * 18);
+    if (cell_w >= min_cell)
+        l.cell = imax(dp(10), imin(cell_w, imin(cell_h, max_cell)));
+    else
+        l.cell = imax(dp(12), imin(imax(min_cell, imin(cell_h, max_cell)), cell_h));
+    l.gap = imax(1, l.cell * 18 / 100);
+    l.grid_h = 7 * l.cell + 6 * l.gap;
+    l.content_w = l.total_weeks * l.cell + (l.total_weeks - 1) * l.gap;
+    if (l.content_w < l.view_w)
+        l.content_w = l.view_w;
+    l.max_scroll = imax(0, l.content_w - l.view_w);
+    l.track_y = l.legend_y - dp(18);
+    int block_bottom = l.max_scroll > 0 ? l.track_y - dp(8) : l.legend_y - dp(14);
+    l.grid_y = block_bottom - l.label_h - l.grid_h;
+    l.header_y = l.grid_y - l.header_h - dp(6);
+    return l;
+}
+
+static int streak_top_bottom(void)
+{
+    int margin = dp(28);
+    int width = app.width - margin * 2;
+    int cols = width >= dp(460) ? 3 : 2;
+    int rows = (6 + cols - 1) / cols;
+    int top = content_top() + dp(12);
+    int row_h = dp(84);
+    int grid_end = top + rows * row_h;
+    return grid_end + dp(54);
+}
+
+static void streak_auto_scroll(const streak_heatmap_layout *l)
+{
+    if (l->max_scroll <= 0) {
+        app.heatmap_scroll = 0;
+        return;
+    }
+    time_t now = time(NULL);
+    struct tm local;
+    localtime_r(&now, &local);
+    int doy = local.tm_yday;
+    if (doy < 0)
+        doy = 0;
+    if (app.year.days > 0 && doy >= app.year.days)
+        doy = app.year.days - 1;
+    int week = (doy + app.year.start_weekday) / 7;
+    int week_x = week * (l->cell + l->gap);
+    int target = week_x - l->view_w * 3 / 4;
+    app.heatmap_scroll = imax(0, imin(l->max_scroll, target));
+}
+
 static void draw_streak(void)
 {
     int margin = dp(28);
-    int top = content_top() + dp(10);
-    int half = (app.width - margin * 2) / 2;
-    char value[256];
-
-    snprintf(value, sizeof(value), "%d", app.year.current_streak);
-    set_font(app.large, BLACK);
-    text(margin, top, half, dp(54), value, ALIGN_LEFT | VALIGN_MIDDLE);
-    snprintf(value, sizeof(value), "%d", app.year.best_streak);
-    text(margin + half, top, half, dp(54), value, ALIGN_LEFT | VALIGN_MIDDLE);
-    set_font(app.small, 0x888888);
-    text(margin, top + dp(56), half - dp(8), dp(38),
-         tr("Tage aktuelle Serie", "Days current streak"), ALIGN_LEFT | VALIGN_TOP);
-    snprintf(value, sizeof(value), "%s %d",
-             tr("Tage beste Serie", "Days best streak"), app.current_year);
-    text(margin + half, top + dp(56), half - dp(8), dp(38), value,
-         ALIGN_LEFT | VALIGN_TOP);
-
-    streak_insight(value);
-    set_font(app.body, BLACK);
-    text(margin, top + dp(102), app.width - margin * 2, dp(56), value,
-         ALIGN_LEFT | VALIGN_TOP);
-    snprintf(value, sizeof(value), "%d %s %d", app.year.days_read,
-             tr("LESETAGE IN", "READING DAYS IN"), app.current_year);
-    set_font(app.small, 0x888888);
-    text(margin, top + dp(166), app.width - margin * 2, dp(30), value,
-         ALIGN_LEFT | VALIGN_MIDDLE);
-
-    int legend_y = app.content_height - dp(38);
-    int heat_top = top + dp(210);
-    int heat_bottom = legend_y - dp(14);
-    int heat_height = heat_bottom - heat_top;
-    int label_h = dp(26);
-    int block_gap = dp(10);
+    int top = content_top() + dp(12);
     int width = app.width - margin * 2;
-    int cell_w = width * 100 / (2700 + 26 * 18);
-    int cell_h = (((heat_height - block_gap) / 2 - label_h) * 100)
-               / (700 + 6 * 18);
-    int cell = imax(dp(4), imin(cell_w, cell_h));
-    int gap = imax(1, cell * 18 / 100);
-    int block_h = 7 * cell + 6 * gap + label_h;
+    int cols = width >= dp(460) ? 3 : 2;
+    int col_w = width / cols;
+    int row_h = dp(84);
+
+    char vals[6][32];
+    const char *labels[6];
+    snprintf(vals[0], sizeof(vals[0]), "%d", app.year.month_days_read);
+    labels[0] = tr("Lesetage diesen Monat", "Days read this month");
+    format_hours(app.year.month_seconds, vals[1]);
+    labels[1] = tr("Stunden diesen Monat", "Hours read this month");
+    snprintf(vals[2], sizeof(vals[2]), "%d", app.year.days_read);
+    labels[2] = tr("Lesetage dieses Jahr", "Days read this year");
+    format_hours(app.year.year_seconds, vals[3]);
+    labels[3] = tr("Stunden dieses Jahr", "Hours read this year");
+    snprintf(vals[4], sizeof(vals[4]), "%d", app.year.books_finished);
+    labels[4] = tr("Bücher dieses Jahr", "Books read this year");
+    snprintf(vals[5], sizeof(vals[5]), "%d", app.year.longest_streak);
+    labels[5] = tr("Längste Serie (Tage)", "Longest streak (days)");
+
     int i;
+    for (i = 0; i < 6; ++i) {
+        int col = i % cols;
+        int row = i / cols;
+        draw_metric_column(margin + col * col_w, top + row * row_h,
+                           col_w, vals[i], labels[i]);
+    }
+
+    int rows = (6 + cols - 1) / cols;
+    int sep_y = top + rows * row_h + dp(4);
+    separator(sep_y);
+
+    char value[256];
+    streak_insight(value);
+    set_font(app.small, BLACK);
+    text(margin, sep_y + dp(10), width, dp(38), value,
+         ALIGN_LEFT | VALIGN_TOP);
+
+    streak_heatmap_layout l = streak_layout(streak_top_bottom());
+    if (!app.heatmap_auto_scrolled) {
+        app.heatmap_auto_scrolled = 1;
+        streak_auto_scroll(&l);
+    }
+    if (app.heatmap_scroll > l.max_scroll)
+        app.heatmap_scroll = l.max_scroll;
+    if (app.heatmap_scroll < 0)
+        app.heatmap_scroll = 0;
+
+    int header_w = l.max_scroll > 0 ? l.prev_x - l.view_x - dp(8) : l.view_w;
+    if (app.heatmap_active_day >= 0 && app.heatmap_active_day < app.year.days) {
+        int m = 1, d = 1;
+        day_index_to_md(app.heatmap_active_day, app.year.days, &m, &d);
+        int st = app.year.heat[app.heatmap_active_day];
+        const char *st_label = st == 2
+            ? tr("Buch beendet", "Book finished")
+            : st == 1 ? tr("Gelesen", "Read")
+                      : tr("Nicht gelesen", "Not read");
+        if (app.german)
+            snprintf(value, sizeof(value), "%d. %s · %s", d, month_name(m), st_label);
+        else
+            snprintf(value, sizeof(value), "%s %d · %s", month_name(m), d, st_label);
+        set_font(app.small, BLACK);
+    } else {
+        snprintf(value, sizeof(value), "%d %s %d", app.year.days_read,
+                 tr("LESETAGE IN", "READING DAYS IN"), app.real_year);
+        set_font(app.small, 0x888888);
+    }
+    text(l.view_x, l.header_y, header_w, l.header_h, value,
+         ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+
+    if (l.max_scroll > 0) {
+        set_font(app.heading, app.heatmap_scroll > 0 ? BLACK : 0xbbbbbb);
+        text(l.prev_x, l.header_y, l.btn_w, l.header_h, "‹",
+             ALIGN_CENTER | VALIGN_MIDDLE);
+        set_font(app.heading, app.heatmap_scroll < l.max_scroll ? BLACK : 0xbbbbbb);
+        text(l.next_x, l.header_y, l.btn_w, l.header_h, "›",
+             ALIGN_CENTER | VALIGN_MIDDLE);
+    }
+
+    SetClip(l.view_x, l.grid_y, l.view_w, l.grid_h + l.label_h);
     for (i = 0; i < app.year.days; ++i) {
         int slot = app.year.start_weekday + i;
         int week = slot / 7;
-        int x = margin + (week % 27) * (cell + gap);
-        int y = heat_top + (week >= 27 ? block_h + block_gap : 0)
-              + (slot % 7) * (cell + gap);
+        int x = l.view_x + week * (l.cell + l.gap) - app.heatmap_scroll;
+        if (x + l.cell < l.view_x || x > l.view_x + l.view_w)
+            continue;
+        int y = l.grid_y + (slot % 7) * (l.cell + l.gap);
         int state = app.year.heat[i];
-        fill_round_rect(x, y, cell, cell, imax(1, cell / 7),
+        fill_round_rect(x, y, l.cell, l.cell, imax(1, l.cell / 7),
                         state ? BLACK : 0xd8d8d8);
         if (state == 2)
-            fill_circle(x + cell / 2, y + cell / 2,
-                        imax(dp(2), cell * 15 / 100), WHITE);
+            fill_circle(x + l.cell / 2, y + l.cell / 2,
+                        imax(dp(2), l.cell * 15 / 100), WHITE);
+        if (i == app.heatmap_active_day)
+            DrawRect(x, y, l.cell, l.cell, state ? 0x888888 : BLACK);
     }
     int leap = app.year.days == 366;
     set_font(app.tiny, 0x888888);
     for (i = 0; i < 12; ++i) {
         int week = (month_first_day(i + 1, leap) + app.year.start_weekday) / 7;
-        int x = margin + (week % 27) * (cell + gap);
-        int y = heat_top + (week >= 27 ? block_h + block_gap : 0)
-              + 7 * cell + 6 * gap + dp(4);
-        text(x, y, dp(38), label_h, month_name(i + 1),
+        int x = l.view_x + week * (l.cell + l.gap) - app.heatmap_scroll;
+        if (x + dp(38) < l.view_x || x > l.view_x + l.view_w)
+            continue;
+        int y = l.grid_y + l.grid_h + dp(4);
+        text(x, y, dp(38), l.label_h, month_name(i + 1),
              ALIGN_LEFT | VALIGN_TOP | DOTS);
     }
+    SetClip(0, 0, app.width, app.content_height);
 
-    int legend_x = margin;
-    int legend_cell = dp(16);
-    fill_round_rect(legend_x, legend_y, legend_cell, legend_cell,
+    if (l.max_scroll > 0) {
+        int track_h = imax(2, dp(4));
+        int thumb_w = imax(dp(24), l.view_w * l.view_w / l.content_w);
+        int thumb_x = l.view_x + (l.view_w - thumb_w) * app.heatmap_scroll / l.max_scroll;
+        fill_round_rect(l.view_x, l.track_y, l.view_w, track_h, track_h / 2, 0xe4e4e4);
+        fill_round_rect(thumb_x, l.track_y, thumb_w, track_h, track_h / 2, 0x888888);
+    }
+
+    int legend_x = l.margin;
+    int legend_cell = dp(15);
+    fill_round_rect(legend_x, l.legend_y, legend_cell, legend_cell,
                     dp(3), 0xd8d8d8);
     set_font(app.small, 0x888888);
-    text(legend_x + legend_cell + dp(6), legend_y - dp(5), dp(84), dp(28),
+    text(legend_x + legend_cell + dp(6), l.legend_y - dp(5), dp(84), dp(28),
          tr("nicht gelesen", "not read"), ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     legend_x += dp(112);
-    fill_round_rect(legend_x, legend_y, legend_cell, legend_cell, dp(3), BLACK);
-    text(legend_x + legend_cell + dp(6), legend_y - dp(5), dp(62), dp(28),
+    fill_round_rect(legend_x, l.legend_y, legend_cell, legend_cell, dp(3), BLACK);
+    text(legend_x + legend_cell + dp(6), l.legend_y - dp(5), dp(62), dp(28),
          tr("gelesen", "read"), ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     legend_x += dp(88);
-    fill_round_rect(legend_x, legend_y, legend_cell, legend_cell, dp(3), BLACK);
-    fill_circle(legend_x + legend_cell / 2, legend_y + legend_cell / 2,
+    fill_round_rect(legend_x, l.legend_y, legend_cell, legend_cell, dp(3), BLACK);
+    fill_circle(legend_x + legend_cell / 2, l.legend_y + legend_cell / 2,
                 dp(3), WHITE);
-    text(legend_x + legend_cell + dp(6), legend_y - dp(5), dp(112), dp(28),
+    text(legend_x + legend_cell + dp(6), l.legend_y - dp(5), dp(112), dp(28),
          tr("Buch beendet", "book finished"),
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 }
@@ -1261,7 +1469,7 @@ static int load_tab(void)
             app.book_idx = imax(0, (int)app.reading.count - 1);
     }
     else if (app.tab == TAB_STREAK)
-        ok = bs_load_year(app.context, app.current_year, &app.year, &app.error) == 0;
+        ok = bs_load_year(app.context, app.real_year, &app.year, &app.error) == 0;
     else if (app.tab == TAB_CALENDAR)
         ok = bs_load_month(app.context, app.calendar_year, app.calendar_month,
                            &app.month, &app.error) == 0;
@@ -1441,6 +1649,63 @@ static void show_settings(void)
     bs_update_read_current(&app.update);
     app.dialog = DIALOG_SETTINGS;
     draw();
+}
+
+static unsigned long long file_sig(const char *path)
+{
+    struct stat st;
+    if (!path || stat(path, &st) != 0)
+        return 0;
+    return ((unsigned long long)st.st_mtime * 1099511628211ULL)
+        ^ ((unsigned long long)st.st_size * 14695981039346656037ULL);
+}
+
+static unsigned long long compute_data_sig(void)
+{
+    char wal[BS_PATH_MAX + 8];
+    unsigned long long sig = 14695981039346656037ULL;
+    const char *stats = stats_db_path();
+    const char *explorer = explorer_db_path();
+    sig ^= file_sig(stats);
+    sig *= 1099511628211ULL;
+    snprintf(wal, sizeof(wal), "%s-wal", stats);
+    sig ^= file_sig(wal);
+    sig *= 1099511628211ULL;
+    sig ^= file_sig(explorer);
+    sig *= 1099511628211ULL;
+    snprintf(wal, sizeof(wal), "%s-wal", explorer);
+    sig ^= file_sig(wal);
+    return sig;
+}
+
+static void poll_data_changes(void)
+{
+    if (app.exiting)
+        return;
+    time_t now = time(NULL);
+    struct tm local;
+    localtime_r(&now, &local);
+    int y = local.tm_year + 1900;
+    int m = local.tm_mon + 1;
+    int d = local.tm_mday;
+    int date_changed = (y != app.real_year || m != app.real_month || d != app.real_day);
+    if (date_changed) {
+        if (app.current_year == app.real_year) {
+            app.current_year = y;
+            app.current_month = m;
+        }
+        app.real_year = y;
+        app.real_month = m;
+        app.real_day = d;
+    }
+    unsigned long long sig = compute_data_sig();
+    if (date_changed || sig != app.data_sig) {
+        app.data_sig = sig;
+        app.loaded_tab = -1;
+        if (app.dialog == DIALOG_NONE)
+            draw();
+    }
+    SetWeakTimer("betterstats-data-watch", poll_data_changes, 2000);
 }
 
 static void automatic_update(void)
@@ -1640,6 +1905,41 @@ static void pointer_up(int x, int y)
         int row_h = (app.content_height - rows_top - dp(14)) / app.current_month;
         if (y >= rows_top)
             show_month((y - rows_top) / row_h + 1);
+    } else if (app.tab == TAB_STREAK && app.error.code == 0) {
+        streak_heatmap_layout l = streak_layout(streak_top_bottom());
+        if (l.max_scroll > 0
+            && point_in(x, y, l.prev_x, l.header_y - dp(4),
+                        l.btn_w, l.header_h + dp(8))) {
+            app.heatmap_scroll = imax(0, app.heatmap_scroll - l.view_w * 7 / 10);
+            draw();
+            return;
+        }
+        if (l.max_scroll > 0
+            && point_in(x, y, l.next_x, l.header_y - dp(4),
+                        l.btn_w, l.header_h + dp(8))) {
+            app.heatmap_scroll = imin(l.max_scroll,
+                                      app.heatmap_scroll + l.view_w * 7 / 10);
+            draw();
+            return;
+        }
+        if (point_in(x, y, l.view_x, l.grid_y, l.view_w, l.grid_h)) {
+            int step = l.cell + l.gap;
+            int week = (x - l.view_x + app.heatmap_scroll) / step;
+            int row = (y - l.grid_y) / step;
+            if (week >= 0 && row >= 0 && row < 7) {
+                int idx = week * 7 + row - app.year.start_weekday;
+                if (idx >= 0 && idx < app.year.days) {
+                    app.heatmap_active_day =
+                        app.heatmap_active_day == idx ? -1 : idx;
+                    draw();
+                    return;
+                }
+            }
+        }
+        if (app.heatmap_active_day >= 0) {
+            app.heatmap_active_day = -1;
+            draw();
+        }
     } else if (app.tab == TAB_OVERVIEW && app.error.code == 0
                && app.reading.count > 1) {
         int top = content_top() + dp(32);
@@ -1694,13 +1994,17 @@ static int handler(int type, int par1, int par2)
         app.current_month = local.tm_mon + 1;
         app.real_year = app.current_year;
         app.real_month = app.current_month;
+        app.real_day = local.tm_mday;
         app.calendar_year = app.current_year;
         app.calendar_month = app.current_month;
         app.loaded_tab = -1;
         app.dialog = DIALOG_NONE;
+        app.heatmap_active_day = -1;
+        app.exiting = 0;
         bs_context_open(&app.context, stats_db_path(), explorer_db_path(), &app.error);
         bs_autostart_get(&app.autostart);
         bs_update_read_current(&app.update);
+        app.data_sig = compute_data_sig();
         return 1;
     }
     if (type == EVT_SHOW || type == EVT_REPAINT) {
@@ -1708,6 +2012,10 @@ static int handler(int type, int par1, int par2)
         if (!app.auto_update_scheduled) {
             app.auto_update_scheduled = 1;
             SetWeakTimer("betterstats-update", automatic_update, 750);
+        }
+        if (!app.data_watch_scheduled) {
+            app.data_watch_scheduled = 1;
+            SetWeakTimer("betterstats-data-watch", poll_data_changes, 2000);
         }
         return 1;
     }
@@ -1783,6 +2091,11 @@ static int handler(int type, int par1, int par2)
         }
     }
     if (type == EVT_EXIT) {
+        app.exiting = 1;
+        if (ClearTimer) {
+            ClearTimer(poll_data_changes);
+            ClearTimer(automatic_update);
+        }
         free(cached_cover.bitmap);
         memset(&cached_cover, 0, sizeof(cached_cover));
         bs_reading_list_free(&app.reading);

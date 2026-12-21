@@ -192,12 +192,52 @@ static void format_date(char out[11], bs_date date)
     snprintf(out, 11, "%04d-%02d-%02d", date.year, date.month, date.day);
 }
 
-static int current_year(void)
+/* Exact proleptic Gregorian day number (1970-01-01 = 0), immune to DST. */
+static int64_t days_from_civil(bs_date date)
+{
+    int64_t y = date.year - (date.month <= 2);
+    int64_t era = (y >= 0 ? y : y - 399) / 400;
+    unsigned yoe = (unsigned)(y - era * 400);
+    unsigned doy = (153u * (unsigned)(date.month + (date.month > 2 ? -3 : 9)) + 2u) / 5u
+                   + (unsigned)date.day - 1u;
+    unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
+    return era * 146097 + (int64_t)doe - 719468;
+}
+
+static bs_date civil_from_days(int64_t z)
+{
+    z += 719468;
+    int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+    unsigned doe = (unsigned)(z - era * 146097);
+    unsigned yoe = (doe - doe / 1460u + doe / 36524u - doe / 146096u) / 365u;
+    int64_t y = (int64_t)yoe + era * 400;
+    unsigned doy = doe - (365u * yoe + yoe / 4u - yoe / 100u);
+    unsigned mp = (5u * doy + 2u) / 153u;
+    unsigned d = doy - (153u * mp + 2u) / 5u + 1u;
+    unsigned m = mp < 10u ? mp + 3u : mp - 9u;
+    bs_date out;
+    out.year = (int)(y + (m <= 2u));
+    out.month = (int)m;
+    out.day = (int)d;
+    return out;
+}
+
+static int compare_i64(const void *a, const void *b)
+{
+    int64_t l = *(const int64_t *)a;
+    int64_t r = *(const int64_t *)b;
+    return (l > r) - (l < r);
+}
+
+static void current_local_ym(int *year, int *month)
 {
     time_t now = time(NULL);
     struct tm local;
     localtime_r(&now, &local);
-    return local.tm_year + 1900;
+    if (year)
+        *year = local.tm_year + 1900;
+    if (month)
+        *month = local.tm_mon + 1;
 }
 
 static void normalize_title(const char *title, char out[BS_TITLE_MAX])
@@ -1241,6 +1281,20 @@ void bs_reading_list_free(bs_reading_list *list)
     memset(list, 0, sizeof(*list));
 }
 
+static int push_day(int64_t **days, size_t *count, size_t *cap, int64_t day)
+{
+    if (*count == *cap) {
+        size_t next = *cap ? *cap * 2 : 64;
+        int64_t *grown = realloc(*days, next * sizeof(*grown));
+        if (!grown)
+            return -1;
+        *days = grown;
+        *cap = next;
+    }
+    (*days)[(*count)++] = day;
+    return 0;
+}
+
 int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
 {
     clear_error(error);
@@ -1250,30 +1304,118 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
     out->days = is_leap(year) ? 366 : 365;
     out->start_weekday = weekday((bs_date){year, 1, 1});
 
+    int now_year = 0, now_month = 0;
+    current_local_ym(&now_year, &now_month);
+    unsigned char month_days[31];
+    memset(month_days, 0, sizeof(month_days));
+
+    int64_t *all_days = NULL;
+    size_t all_count = 0, all_cap = 0;
+
     sqlite3_stmt *statement = NULL;
     const char *sql =
         "SELECT date(end_time,'unixepoch','localtime') FROM sessions"
-        " WHERE strftime('%Y',end_time,'unixepoch','localtime')=printf('%04d',?1)"
         " GROUP BY 1 HAVING SUM(active_seconds)>=60";
     if (sqlite3_prepare_v2(context->stats, sql, -1, &statement, NULL) != SQLITE_OK)
         return sql_fail(error, context->stats, "Could not load reading year");
-    sqlite3_bind_int(statement, 1, year);
     while (sqlite3_step(statement) == SQLITE_ROW) {
         bs_date date;
-        if (parse_date((const char *)sqlite3_column_text(statement, 0), &date)
-            && date.year == year)
+        if (!parse_date((const char *)sqlite3_column_text(statement, 0), &date))
+            continue;
+        if (date.year == year)
             out->heat[day_of_year(date) - 1] = 1;
+        if (date.year == now_year && date.month == now_month
+            && date.day >= 1 && date.day <= 31)
+            month_days[date.day - 1] = 1;
+        if (push_day(&all_days, &all_count, &all_cap,
+                     days_from_civil(date)) != 0) {
+            sqlite3_finalize(statement);
+            free(all_days);
+            return fail(error, 4, "Out of memory");
+        }
     }
     sqlite3_finalize(statement);
 
     finished_list finished;
-    if (finished_books(context, 0, &finished, error) != 0)
+    if (finished_books(context, 0, &finished, error) != 0) {
+        free(all_days);
         return -1;
+    }
     size_t i;
-    for (i = 0; i < finished.count; ++i)
-        if (finished.items[i].day.year == year)
-            out->heat[day_of_year(finished.items[i].day) - 1] = 2;
+    for (i = 0; i < finished.count; ++i) {
+        bs_date day = finished.items[i].day;
+        if (day.year == year) {
+            out->heat[day_of_year(day) - 1] = 2;
+            ++out->books_finished;
+        }
+        if (day.year == now_year && day.month == now_month
+            && day.day >= 1 && day.day <= 31)
+            month_days[day.day - 1] = 1;
+        if (push_day(&all_days, &all_count, &all_cap,
+                     days_from_civil(day)) != 0) {
+            finished_free(&finished);
+            free(all_days);
+            return fail(error, 4, "Out of memory");
+        }
+    }
     finished_free(&finished);
+
+    for (i = 0; i < 31; ++i)
+        if (month_days[i])
+            ++out->month_days_read;
+
+    /* All-time longest streak across full reading history (deduplicated). */
+    if (all_count > 0) {
+        qsort(all_days, all_count, sizeof(*all_days), compare_i64);
+        int run_all = 1;
+        int best_all = 1;
+        int64_t best_all_start = all_days[0];
+        int64_t run_start = all_days[0];
+        int64_t prev = all_days[0];
+        for (i = 1; i < all_count; ++i) {
+            if (all_days[i] == prev)
+                continue;
+            if (all_days[i] == prev + 1) {
+                ++run_all;
+            } else {
+                run_all = 1;
+                run_start = all_days[i];
+            }
+            prev = all_days[i];
+            if (run_all > best_all) {
+                best_all = run_all;
+                best_all_start = run_start;
+            }
+        }
+        out->longest_streak = best_all;
+        format_date(out->longest_streak_start, civil_from_days(best_all_start));
+    }
+    free(all_days);
+
+    /* Total reading seconds for the requested calendar year & current month. */
+    const char *year_secs_sql =
+        "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+        " WHERE strftime('%Y',end_time,'unixepoch','localtime')=printf('%04d',?1)";
+    if (sqlite3_prepare_v2(context->stats, year_secs_sql, -1, &statement, NULL)
+        == SQLITE_OK) {
+        sqlite3_bind_int(statement, 1, year);
+        if (sqlite3_step(statement) == SQLITE_ROW)
+            out->year_seconds = sqlite3_column_int64(statement, 0);
+    }
+    sqlite3_finalize(statement);
+
+    const char *month_secs_sql =
+        "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+        " WHERE strftime('%Y-%m',end_time,'unixepoch','localtime')"
+        " =printf('%04d-%02d',?1,?2)";
+    if (sqlite3_prepare_v2(context->stats, month_secs_sql, -1, &statement, NULL)
+        == SQLITE_OK) {
+        sqlite3_bind_int(statement, 1, now_year);
+        sqlite3_bind_int(statement, 2, now_month);
+        if (sqlite3_step(statement) == SQLITE_ROW)
+            out->month_seconds = sqlite3_column_int64(statement, 0);
+    }
+    sqlite3_finalize(statement);
 
     int run = 0;
     int best_start_day = 0;
@@ -1291,7 +1433,7 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
     }
     if (best_start_day)
         format_date(out->best_streak_start, date_from_day(year, best_start_day));
-    if (current_year() == year) {
+    if (now_year == year) {
         overall_stats overall;
         stats_overall(context->stats, &overall);
         out->current_streak = overall.streak_days;

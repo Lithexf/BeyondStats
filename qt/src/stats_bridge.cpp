@@ -1,7 +1,10 @@
 #include "stats_bridge.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QEventLoop>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
@@ -53,20 +56,109 @@ StatsBridge::StatsBridge(QObject *parent) : QObject(parent)
     bs_context_open(&context_, stats_db_path(), explorer_db_path(), &error);
     bs_update_read_current(&update_);
     inverted_ = isScreenInverted();
-    auto *poll = new QTimer(this);
-    connect(poll, &QTimer::timeout, this, [this] {
+    inversionTimer_ = new QTimer(this);
+    connect(inversionTimer_, &QTimer::timeout, this, [this] {
         bool now = isScreenInverted();
         if (now != inverted_) {
             inverted_ = now;
             emit invertedChanged();
         }
+        checkDataModified();
     });
-    poll->start(2000);
+    inversionTimer_->start(2000);
+    setupDataWatcher();
 }
 
 StatsBridge::~StatsBridge()
 {
+    if (inversionTimer_)
+        inversionTimer_->stop();
+    if (debounceTimer_)
+        debounceTimer_->stop();
+    if (watcher_) {
+        watcher_->disconnect(this);
+        const QStringList files = watcher_->files();
+        if (!files.isEmpty())
+            watcher_->removePaths(files);
+        const QStringList dirs = watcher_->directories();
+        if (!dirs.isEmpty())
+            watcher_->removePaths(dirs);
+    }
     bs_context_close(context_);
+}
+
+QString StatsBridge::currentDataFingerprint() const
+{
+    const QString statsPath = QString::fromUtf8(stats_db_path());
+    const QString explorerPath = QString::fromUtf8(explorer_db_path());
+    const QStringList paths = {
+        statsPath, statsPath + QStringLiteral("-wal"),
+        explorerPath, explorerPath + QStringLiteral("-wal")
+    };
+    QString out;
+    for (const QString &path : paths) {
+        QFileInfo info(path);
+        if (info.exists()) {
+            out += QString::number(info.size()) + QLatin1Char(':')
+                + QString::number(info.lastModified().toMSecsSinceEpoch())
+                + QLatin1Char(';');
+        } else {
+            out += QStringLiteral("-;");
+        }
+    }
+    return out;
+}
+
+void StatsBridge::refreshWatchedPaths()
+{
+    if (!watcher_)
+        return;
+    const QString statsPath = QString::fromUtf8(stats_db_path());
+    const QString explorerPath = QString::fromUtf8(explorer_db_path());
+    const QStringList candidates = {
+        statsPath,
+        statsPath + QStringLiteral("-wal"),
+        QFileInfo(statsPath).absolutePath(),
+        explorerPath,
+        explorerPath + QStringLiteral("-wal"),
+        QFileInfo(explorerPath).absolutePath()
+    };
+    const QStringList watchedFiles = watcher_->files();
+    const QStringList watchedDirs = watcher_->directories();
+    for (const QString &path : candidates) {
+        if (path.isEmpty() || !QFileInfo::exists(path))
+            continue;
+        if (!watchedFiles.contains(path) && !watchedDirs.contains(path))
+            watcher_->addPath(path);
+    }
+}
+
+void StatsBridge::setupDataWatcher()
+{
+    dataFingerprint_ = currentDataFingerprint();
+    watcher_ = new QFileSystemWatcher(this);
+    debounceTimer_ = new QTimer(this);
+    debounceTimer_->setSingleShot(true);
+    debounceTimer_->setInterval(400);
+    connect(debounceTimer_, &QTimer::timeout, this, &StatsBridge::checkDataModified);
+    auto scheduleCheck = [this](const QString &) {
+        refreshWatchedPaths();
+        if (debounceTimer_ && !debounceTimer_->isActive())
+            debounceTimer_->start();
+    };
+    connect(watcher_, &QFileSystemWatcher::fileChanged, this, scheduleCheck);
+    connect(watcher_, &QFileSystemWatcher::directoryChanged, this, scheduleCheck);
+    refreshWatchedPaths();
+}
+
+void StatsBridge::checkDataModified()
+{
+    refreshWatchedPaths();
+    const QString fingerprint = currentDataFingerprint();
+    if (fingerprint != dataFingerprint_) {
+        dataFingerprint_ = fingerprint;
+        emit dataChanged();
+    }
 }
 
 QVariantMap StatsBridge::autostartStatus()
@@ -287,6 +379,15 @@ QVariantMap StatsBridge::year(int value)
     out[QStringLiteral("bestStreak")] = stats.best_streak;
     out[QStringLiteral("bestStreakStart")] =
         QString::fromLatin1(stats.best_streak_start);
+    out[QStringLiteral("monthDaysRead")] = stats.month_days_read;
+    out[QStringLiteral("monthSecs")] = qlonglong(stats.month_seconds);
+    out[QStringLiteral("monthHours")] = double(stats.month_seconds) / 3600.0;
+    out[QStringLiteral("yearSecs")] = qlonglong(stats.year_seconds);
+    out[QStringLiteral("yearHours")] = double(stats.year_seconds) / 3600.0;
+    out[QStringLiteral("booksFinished")] = stats.books_finished;
+    out[QStringLiteral("longestStreak")] = stats.longest_streak;
+    out[QStringLiteral("longestStreakStart")] =
+        QString::fromLatin1(stats.longest_streak_start);
     return out;
 }
 
