@@ -1,4 +1,5 @@
 #include "stats_model.h"
+#include "stats_db.h"
 #include "tracker.h"
 #include "miniz.h"
 
@@ -93,6 +94,132 @@ static void make_cbz(const char *path)
     assert(mz_zip_writer_end(&zip));
 }
 
+static void make_epub_percent(const char *path)
+{
+    static const char container[] =
+        "<container><rootfiles><rootfile full-path='OPS/content.opf'/>"
+        "</rootfiles></container>";
+    static const char opf[] =
+        "<package><metadata>"
+        "<!-- <meta name='cover' content='wrong'/> -->"
+        "</metadata><manifest>"
+        "<item id='cover' alt='desc href=\"wrong.png\"'"
+        " properties='svg cover-image' href='../images/my%20cover.png'"
+        " media-type='image/png'/>"
+        "</manifest></package>";
+    static const unsigned char png[] = {
+        0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00,0x00,0x00,0x0d,
+        0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,
+        0x08,0x06,0x00,0x00,0x00,0x1f,0x15,0xc4,0x89,0x00,0x00,0x00,
+        0x0d,0x49,0x44,0x41,0x54,0x08,0xd7,0x63,0xf8,0xcf,0xc0,0xf0,
+        0x1f,0x00,0x05,0x00,0x01,0xff,0x89,0x99,0x3d,0x1d,0x00,0x00,
+        0x00,0x00,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82
+    };
+    mz_zip_archive zip;
+    memset(&zip, 0, sizeof(zip));
+    assert(mz_zip_writer_init_file(&zip, path, 0));
+    assert(mz_zip_writer_add_mem(&zip, "META-INF/container.xml", container,
+                                 sizeof(container) - 1, MZ_DEFAULT_COMPRESSION));
+    assert(mz_zip_writer_add_mem(&zip, "OPS/content.opf", opf,
+                                 sizeof(opf) - 1, MZ_DEFAULT_COMPRESSION));
+    assert(mz_zip_writer_add_mem(&zip, "images/my cover.png", png, sizeof(png),
+                                 MZ_DEFAULT_COMPRESSION));
+    assert(mz_zip_writer_finalize_archive(&zip));
+    assert(mz_zip_writer_end(&zip));
+}
+
+static void make_cbz_macosx(const char *path)
+{
+    static const unsigned char junk[] = {0x00, 0x05, 0x16, 0x07};
+    static const unsigned char png[] = {
+        0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00,0x00,0x00,0x0d,
+        0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,
+        0x08,0x06,0x00,0x00,0x00,0x1f,0x15,0xc4,0x89,0x00,0x00,0x00,
+        0x0d,0x49,0x44,0x41,0x54,0x08,0xd7,0x63,0xf8,0xcf,0xc0,0xf0,
+        0x1f,0x00,0x05,0x00,0x01,0xff,0x89,0x99,0x3d,0x1d,0x00,0x00,
+        0x00,0x00,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82
+    };
+    static const unsigned char jpg[] = {0xff, 0xd8, 0xff, 0xd9};
+    mz_zip_archive zip;
+    memset(&zip, 0, sizeof(zip));
+    assert(mz_zip_writer_init_file(&zip, path, 0));
+    assert(mz_zip_writer_add_mem(&zip, "__MACOSX/._001.jpg", junk, sizeof(junk),
+                                 MZ_DEFAULT_COMPRESSION));
+    assert(mz_zip_writer_add_mem(&zip, "._000.png", junk, sizeof(junk),
+                                 MZ_DEFAULT_COMPRESSION));
+    assert(mz_zip_writer_add_mem(&zip, "002.jpg", jpg, sizeof(jpg),
+                                 MZ_DEFAULT_COMPRESSION));
+    assert(mz_zip_writer_add_mem(&zip, "001.png", png, sizeof(png),
+                                 MZ_DEFAULT_COMPRESSION));
+    assert(mz_zip_writer_finalize_archive(&zip));
+    assert(mz_zip_writer_end(&zip));
+}
+
+static void make_fb2_gz(const char *path)
+{
+    static const char fb2[] =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\""
+        " xmlns:xl=\"http://www.w3.org/1999/xlink\">\n"
+        "<description><title-info><coverpage>"
+        "<!-- <image xl:href=\"#wrong.png\"/> -->"
+        "<image xl:href=\"#cover.png\"/>"
+        "</coverpage></title-info></description>\n"
+        "<binary id=\"cover.png\" content-type=\"IMAGE/PNG\">"
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQI12P4"
+        "z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+        "</binary>\n"
+        "</FictionBook>\n";
+    size_t fb2_len = sizeof(fb2) - 1;
+    size_t comp_len = 0;
+    void *comp = tdefl_compress_mem_to_heap(fb2, fb2_len, &comp_len,
+                                            TDEFL_DEFAULT_MAX_PROBES);
+    assert(comp != NULL && comp_len > 0);
+    unsigned char hdr[10] = {0x1f, 0x8b, 8, 0x08, 0, 0, 0, 0, 0, 3};
+    static const char fname[] = "book.fb2";
+    mz_uint32 crc = (mz_uint32)mz_crc32(MZ_CRC32_INIT,
+                                        (const unsigned char *)fb2, fb2_len);
+    mz_uint32 isize = (mz_uint32)fb2_len;
+    unsigned char trailer[8] = {
+        (unsigned char)(crc & 0xffu),
+        (unsigned char)((crc >> 8) & 0xffu),
+        (unsigned char)((crc >> 16) & 0xffu),
+        (unsigned char)((crc >> 24) & 0xffu),
+        (unsigned char)(isize & 0xffu),
+        (unsigned char)((isize >> 8) & 0xffu),
+        (unsigned char)((isize >> 16) & 0xffu),
+        (unsigned char)((isize >> 24) & 0xffu)
+    };
+    FILE *f = fopen(path, "wb");
+    assert(f);
+    assert(fwrite(hdr, 1, sizeof(hdr), f) == sizeof(hdr));
+    assert(fwrite(fname, 1, sizeof(fname), f) == sizeof(fname));
+    assert(fwrite(comp, 1, comp_len, f) == comp_len);
+    assert(fwrite(trailer, 1, sizeof(trailer), f) == sizeof(trailer));
+    assert(fclose(f) == 0);
+    mz_free(comp);
+}
+
+static void make_fb2_zip(const char *path)
+{
+    static const char fb2[] =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<FictionBook><description><title-info><coverpage>"
+        "<image href=\"#cover.png\"/>"
+        "</coverpage></title-info></description>\n"
+        "<binary id=\"cover.png\" content-type=\"image/png\">"
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQI12P4"
+        "z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+        "</binary></FictionBook>\n";
+    mz_zip_archive zip;
+    memset(&zip, 0, sizeof(zip));
+    assert(mz_zip_writer_init_file(&zip, path, 0));
+    assert(mz_zip_writer_add_mem(&zip, "nested/story.fb2", fb2,
+                                 sizeof(fb2) - 1, MZ_DEFAULT_COMPRESSION));
+    assert(mz_zip_writer_finalize_archive(&zip));
+    assert(mz_zip_writer_end(&zip));
+}
+
 int main(void)
 {
     char explorer_path[128];
@@ -103,25 +230,57 @@ int main(void)
     char fb2_name[64];
     char cbz_path[128];
     char cbz_name[64];
+    char epub_pct_path[128];
+    char epub_pct_name[64];
+    char cbz_mac_path[128];
+    char cbz_mac_name[64];
+    char fb2_gz_path[128];
+    char fb2_gz_name[64];
+    char fb2_zip_path[128];
+    char fb2_zip_name[64];
+    char streak_stats_path[128];
     snprintf(explorer_path, sizeof(explorer_path), "/tmp/bs_model_%ld_explorer.db",
              (long)getpid());
     snprintf(stats_path, sizeof(stats_path), "/tmp/bs_model_%ld_stats.db",
              (long)getpid());
+    snprintf(streak_stats_path, sizeof(streak_stats_path),
+             "/tmp/bs_model_%ld_streak.db", (long)getpid());
     snprintf(epub_name, sizeof(epub_name), "bs_model_%ld.epub", (long)getpid());
     snprintf(epub_path, sizeof(epub_path), "/tmp/%s", epub_name);
     snprintf(fb2_name, sizeof(fb2_name), "bs_model_%ld.fb2", (long)getpid());
     snprintf(fb2_path, sizeof(fb2_path), "/tmp/%s", fb2_name);
     snprintf(cbz_name, sizeof(cbz_name), "bs_model_%ld.cbz", (long)getpid());
     snprintf(cbz_path, sizeof(cbz_path), "/tmp/%s", cbz_name);
+    snprintf(epub_pct_name, sizeof(epub_pct_name), "bs_model_%ld_pct.epub",
+             (long)getpid());
+    snprintf(epub_pct_path, sizeof(epub_pct_path), "/tmp/%s", epub_pct_name);
+    snprintf(cbz_mac_name, sizeof(cbz_mac_name), "bs_model_%ld_mac.cbz",
+             (long)getpid());
+    snprintf(cbz_mac_path, sizeof(cbz_mac_path), "/tmp/%s", cbz_mac_name);
+    snprintf(fb2_gz_name, sizeof(fb2_gz_name), "bs_model_%ld.FB2.GZ",
+             (long)getpid());
+    snprintf(fb2_gz_path, sizeof(fb2_gz_path), "/tmp/%s", fb2_gz_name);
+    snprintf(fb2_zip_name, sizeof(fb2_zip_name), "bs_model_%ld.fb2.zip",
+             (long)getpid());
+    snprintf(fb2_zip_path, sizeof(fb2_zip_path), "/tmp/%s", fb2_zip_name);
     unlink(explorer_path);
     unlink(stats_path);
+    unlink(streak_stats_path);
     unlink(epub_path);
     unlink(fb2_path);
     unlink(cbz_path);
+    unlink(epub_pct_path);
+    unlink(cbz_mac_path);
+    unlink(fb2_gz_path);
+    unlink(fb2_zip_path);
     unlink("/tmp/bs_model_cache/covers/aa.png");
     unlink("/tmp/bs_model_cache/covers/dd.png");
     unlink("/tmp/bs_model_cache/covers/ee.png");
     unlink("/tmp/bs_model_cache/covers/ee.jpg");
+    unlink("/tmp/bs_model_cache/covers/f1.png");
+    unlink("/tmp/bs_model_cache/covers/f2.png");
+    unlink("/tmp/bs_model_cache/covers/f3.png");
+    unlink("/tmp/bs_model_cache/covers/f4.png");
     rmdir("/tmp/bs_model_cache/covers");
     unlink("/tmp/bs_model_cache/cbz-cover-fix");
     rmdir("/tmp/bs_model_cache");
@@ -155,12 +314,13 @@ int main(void)
         " (2,1,'p',0,100,100,0,1,strftime('%s','2024-02-29 18:00:00')),"
         " (3,1,'p',1699999900,200,200,1699999800,1,strftime('%s','2024-01-15 10:00:00'));"
     );
-    char update[512];
-    snprintf(update, sizeof(update),
+    char update[2048];
+    int un = snprintf(update, sizeof(update),
              "UPDATE folders SET name='/tmp';UPDATE files SET filename='%s'"
              " WHERE book_id=1;UPDATE files SET filename='%s'"
              " WHERE book_id=3;INSERT INTO files VALUES"
              " (99,1,x'ee',1,'%s',1)", epub_name, fb2_name, cbz_name);
+    assert(un > 0 && (size_t)un < sizeof(update));
     sql(explorer, update);
     sqlite3_close(explorer);
     make_epub(epub_path);
@@ -350,11 +510,166 @@ int main(void)
                   "/tmp/bs_model_firmware_covers/1bb.png") == 0);
     bs_year_books_free(&books);
 
+    /* WP-05 regressions: .fb2.gz, .fb2.zip, EPUB %20 href + XML comments,
+     * CBZ __MACOSX/._ skip, NULL filename, percent clamp, books_settings dedup,
+     * same_book() non-collision ("Dune" vs "Dune Messiah"), unread desync,
+     * multi-book 40s+40s Calendar day, multi-digit storageid & safe_cache_key,
+     * bs_load_year() graceful degradation, and future-date / >366d streak. */
+    make_fb2_gz(fb2_gz_path);
+    make_fb2_zip(fb2_zip_path);
+    make_epub_percent(epub_pct_path);
+    make_cbz_macosx(cbz_mac_path);
+
+    assert(sqlite3_open(explorer_path, &explorer) == SQLITE_OK);
+    un = snprintf(update, sizeof(update),
+             "INSERT INTO books_impl VALUES"
+             " (10,'GzBook','Author'),(11,'ZipBook','Author'),"
+             " (12,'PctBook','Author'),(13,'MacCbz','Author'),"
+             " (14,'NullFile','Author'),(15,'PdfBook','Author'),"
+             " (20,'Dune','Frank Herbert'),(21,'Dune Messiah','Frank Herbert'),"
+             " (50,'UnmarkedUnread','Author');"
+             "INSERT INTO files VALUES"
+             " (10,1,x'f1',1,'%s',10),(11,1,x'f2',1,'%s',10),"
+             " (12,1,x'f3',1,'%s',10),(13,1,x'f4',1,'%s',10),"
+             " (14,1,x'f5',1,NULL,10),(15,1,x'f6',1,'manual.pdf',10),"
+             " (20,1,x'a1',1,'dune.epub',10),(21,1,x'a2',1,'dune2.epub',10),"
+             " (50,1,x'a3',1,'unread.epub',10);",
+             fb2_gz_name, fb2_zip_name, epub_pct_name, cbz_mac_name);
+    assert(un > 0 && (size_t)un < sizeof(update));
+    sql(explorer, update);
+    sql(explorer,
+        "INSERT INTO books_settings VALUES"
+        " (10,1,'p',1710000100,150,100,1710000010,0,0),"
+        " (10,2,'p',1710000100,10,100,1710000010,0,0),"
+        " (11,1,'p',1710000100,-5,100,1710000009,0,0),"
+        " (12,1,'p',1710000100,50,100,1710000008,0,0),"
+        " (13,1,'p',1710000100,50,100,1710000007,0,0),"
+        " (14,1,'p',1710000100,10,100,1710000006,0,0),"
+        " (15,1,'p',1710000100,10,100,1710000005,0,0),"
+        " (20,1,'p',0,100,100,0,1,strftime('%s','2025-03-10 12:00:00')),"
+        " (21,1,'p',0,100,100,0,1,strftime('%s','2025-03-11 12:00:00')),"
+        " (50,1,'p',0,10,100,0,0,0);");
+    sqlite3_close(explorer);
+
+    /* Reading list: deduped books_settings (id 10 once with profile 1 cpage=150),
+     * percent clamped to [0, 100], .fb2.gz / .fb2.zip / %20 EPUB / __MACOSX CBZ
+     * extracted cleanly, NULL filename & .pdf do not crash or mis-extract. */
+    bs_reading_list reading;
+    assert(bs_load_reading_books(context, &reading, &error) == 0);
+    assert(reading.count == 7); /* ids 10,11,12,13,14,15 + original id 1 */
+    assert(strcmp(reading.books[0].title, "GzBook") == 0);
+    assert(reading.books[0].percent == 100);
+    assert(reading.books[0].left_seconds == 0);
+    assert(strcmp(reading.books[0].cover_path,
+                  "/tmp/bs_model_cache/covers/f1.png") == 0);
+    assert(access("/tmp/bs_model_cache/covers/f1.png", R_OK) == 0);
+    assert(strcmp(reading.books[1].title, "ZipBook") == 0);
+    assert(reading.books[1].percent == 0);
+    assert(strcmp(reading.books[1].cover_path,
+                  "/tmp/bs_model_cache/covers/f2.png") == 0);
+    assert(strcmp(reading.books[2].title, "PctBook") == 0);
+    assert(strcmp(reading.books[2].cover_path,
+                  "/tmp/bs_model_cache/covers/f3.png") == 0);
+    assert(strcmp(reading.books[3].title, "MacCbz") == 0);
+    assert(strcmp(reading.books[3].cover_path,
+                  "/tmp/bs_model_cache/covers/f4.png") == 0);
+    assert(strcmp(reading.books[4].title, "NullFile") == 0);
+    assert(reading.books[4].cover_path[0] == '\0');
+    assert(strcmp(reading.books[5].title, "PdfBook") == 0);
+    assert(reading.books[5].cover_path[0] == '\0');
+    bs_reading_list_free(&reading);
+
+    /* Unread desync + same_book() non-collision ("Dune" vs "Dune Messiah")
+     * + multi-digit storageid cover & tainted cover key rejection. */
+    {
+        sqlite3 *stdb = NULL;
+        assert(sqlite3_open(stats_path, &stdb) == SQLITE_OK);
+        sql(stdb,
+            "INSERT OR REPLACE INTO books"
+            " (book_id,title,author,cover,cpage,npage,completed,completed_ts,last_seen)"
+            " VALUES"
+            " (10,'GzBook','Author','',100,100,0,0,0),"
+            " (11,'ZipBook','Author','',100,100,0,0,0),"
+            " (50,'UnmarkedUnread','Author','',100,100,1,"
+            "  strftime('%s','2025-03-12 12:00:00'),0),"
+            " (60,'MultiDigitStorage','Author','12dd',100,100,1,"
+            "  strftime('%s','2025-04-01 12:00:00'),0),"
+            " (61,'BadKeyBook','Author','../evil',100,100,1,"
+            "  strftime('%s','2025-04-02 12:00:00'),0);"
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,recovered)"
+            " VALUES"
+            " (10,strftime('%s','2024-02-10 10:00:00'),strftime('%s','2024-02-10 10:00:40'),40,0),"
+            " (11,strftime('%s','2024-02-10 11:00:00'),strftime('%s','2024-02-10 11:00:40'),40,0),"
+            " (10,strftime('%s','2024-02-11 10:00:00'),strftime('%s','2024-02-11 10:00:20'),20,0),"
+            " (11,strftime('%s','2024-02-11 11:00:00'),strftime('%s','2024-02-11 11:00:20'),20,0);");
+        sqlite3_close(stdb);
+    }
+    assert(bs_load_year_books(context, 2025, &books, &error) == 0);
+    /* Dune + Dune Messiah in March (UnmarkedUnread excluded!), plus 2 in April. */
+    assert(books.month_count[2] == 2);
+    assert(strcmp(books.month[2][0].title, "Dune") == 0);
+    assert(strcmp(books.month[2][1].title, "Dune Messiah") == 0);
+    assert(books.month_count[3] == 2);
+    assert(strcmp(books.month[3][0].cover_path,
+                  "/tmp/bs_model_cache/covers/dd.png") == 0);
+    assert(books.month[3][1].cover_path[0] == '\0');
+    assert(books.total == 4);
+    bs_year_books_free(&books);
+
+    /* Calendar multi-book 40s + 40s = 80s day qualifies; 20s + 20s = 40s does not. */
+    assert(bs_load_month(context, 2024, 2, &month, &error) == 0);
+    assert(month.day[9].seconds == 80 && month.day[9].book_count == 2);
+    assert(month.day[10].seconds == 0 && month.day[10].book_count == 0);
+    bs_month_free(&month);
+
+    /* bs_load_year() degrades gracefully when explorer-3.db is unavailable. */
+    {
+        bs_context *local_ctx = NULL;
+        assert(bs_context_open(&local_ctx, stats_path,
+                               "/tmp/bs_model_nonexistent_explorer.db",
+                               &error) == 0);
+        assert(bs_load_year(local_ctx, 2024, &year, &error) == 0);
+        assert(year.books_finished == 2);
+        assert(year.heat[40] == 1); /* 2024-02-10 (day 41): 40s + 40s >= 60s */
+        assert(year.heat[41] == 0); /* 2024-02-11 (day 42): 20s + 20s < 60s */
+        bs_context_close(local_ctx);
+    }
+
+    /* AUD-025: future-dated session must not break current streak, and streaks
+     * longer than 366 days must not be truncated by LIMIT 366. */
+    {
+        tracker st_tr;
+        assert(tracker_init(&st_tr, streak_stats_path, explorer_path) == 0);
+        sql(st_tr.stats,
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,recovered)"
+            " VALUES"
+            " (1,strftime('%s','now'),strftime('%s','now'),120,0),"
+            " (1,strftime('%s','now','-1 days'),strftime('%s','now','-1 days'),120,0),"
+            " (1,strftime('%s','now','+5 days'),strftime('%s','now','+5 days'),300,0);");
+        overall_stats os;
+        assert(stats_overall(st_tr.stats, &os) == 0);
+        assert(os.streak_days == 2);
+
+        sql(st_tr.stats, "DELETE FROM sessions");
+        sql(st_tr.stats,
+            "WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM d WHERE n<369)"
+            " INSERT INTO sessions(book_id,start_time,end_time,active_seconds,recovered)"
+            " SELECT 1, strftime('%s','now','-'||n||' days'),"
+            "           strftime('%s','now','-'||n||' days'), 120, 0 FROM d;");
+        assert(stats_overall(st_tr.stats, &os) == 0);
+        assert(os.streak_days == 370);
+        tracker_close(&st_tr);
+    }
+
     bs_context_close(context);
     unlink("/tmp/bs_model_cache/covers/aa.png");
     unlink("/tmp/bs_model_cache/covers/dd.png");
     unlink("/tmp/bs_model_cache/covers/ee.png");
     unlink("/tmp/bs_model_cache/covers/ee.jpg");
+    unlink("/tmp/bs_model_cache/covers/f1.png");
+    unlink("/tmp/bs_model_cache/covers/f2.png");
+    unlink("/tmp/bs_model_cache/covers/f3.png");
+    unlink("/tmp/bs_model_cache/covers/f4.png");
     rmdir("/tmp/bs_model_cache/covers");
     unlink("/tmp/bs_model_cache/cbz-cover-fix");
     rmdir("/tmp/bs_model_cache");
@@ -363,8 +678,13 @@ int main(void)
     unlink(epub_path);
     unlink(fb2_path);
     unlink(cbz_path);
+    unlink(epub_pct_path);
+    unlink(cbz_mac_path);
+    unlink(fb2_gz_path);
+    unlink(fb2_zip_path);
     unlink(explorer_path);
     unlink(stats_path);
+    unlink(streak_stats_path);
     puts("all stats-model tests ok");
     return 0;
 }

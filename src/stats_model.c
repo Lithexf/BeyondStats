@@ -29,6 +29,7 @@ typedef struct {
 } bs_date;
 
 typedef struct {
+    int64_t book_id;
     bs_date day;
     char title[BS_TITLE_MAX];
     char words[BS_TITLE_MAX];
@@ -88,6 +89,8 @@ static int is_leap(int year)
     return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
 }
 
+static int safe_cache_key(const char *key);
+
 /* v1.3.1: CBZ covers were extracted from a random ZIP entry instead of the
  * alphabetically first image.  Delete cached covers for CBZ books that still
  * exist on the device so resolve_cover re-extracts them with the fixed order. */
@@ -110,7 +113,7 @@ static void invalidate_cbz_covers(const bs_context *context)
         ok = 1;
         while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
             const char *key = (const char *)sqlite3_column_text(st, 0);
-            if (!key || !*key)
+            if (!safe_cache_key(key))
                 continue;
             char path[BS_PATH_MAX];
             size_t e;
@@ -262,12 +265,16 @@ static void normalize_title(const char *title, char out[BS_TITLE_MAX])
 
 static int same_book(const char *a, const char *b)
 {
-    size_t alen = strlen(a);
-    size_t blen = strlen(b);
-    size_t short_len = alen < blen ? alen : blen;
-    const char *longer = alen < blen ? b : a;
-    return short_len > 0 && memcmp(a, b, short_len) == 0
-        && (alen == blen || longer[short_len] == ' ');
+    return a && b && *a != '\0' && strcmp(a, b) == 0;
+}
+
+static int ends_with_ci(const char *s, const char *suffix)
+{
+    if (!s || !suffix)
+        return 0;
+    size_t slen = strlen(s);
+    size_t suflen = strlen(suffix);
+    return slen >= suflen && strcasecmp(s + slen - suflen, suffix) == 0;
 }
 
 static int safe_cache_key(const char *key)
@@ -369,45 +376,195 @@ static void xml_decode(char *text)
     *write = '\0';
 }
 
-static int xml_attr(const char *tag, size_t tag_len, const char *name,
-                    char *out, size_t out_size)
+static int hex_digit(char c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+    return -1;
+}
+
+static void percent_decode(char *text)
+{
+    char *read = text;
+    char *write = text;
+    while (*read) {
+        if (read[0] == '%' && read[1] && read[2]) {
+            int hi = hex_digit(read[1]);
+            int lo = hex_digit(read[2]);
+            if (hi >= 0 && lo >= 0) {
+                unsigned char byte = (unsigned char)((hi << 4) | lo);
+                if (byte != '\0')
+                    *write++ = (char)byte;
+                read += 3;
+                continue;
+            }
+        }
+        *write++ = *read++;
+    }
+    *write = '\0';
+}
+
+/* Advance *cursor to the next XML tag '<...>', skipping XML comments and CDATA
+ * sections and respecting quotes inside tag attributes. */
+static int next_xml_tag(const char **cursor, const char *end,
+                        const char **tag_start, const char **tag_end)
+{
+    const char *p = *cursor;
+    while (p < end && (p = memchr(p, '<', (size_t)(end - p))) != NULL) {
+        if (end - p >= 4 && memcmp(p, "<!--", 4) == 0) {
+            const char *q = p + 4;
+            const char *close = NULL;
+            while ((size_t)(end - q) >= 3) {
+                if (q[0] == '-' && q[1] == '-' && q[2] == '>') {
+                    close = q + 3;
+                    break;
+                }
+                ++q;
+            }
+            if (!close) {
+                *cursor = end;
+                return 0;
+            }
+            p = close;
+            continue;
+        }
+        if (end - p >= 9 && memcmp(p, "<![CDATA[", 9) == 0) {
+            const char *q = p + 9;
+            const char *close = NULL;
+            while ((size_t)(end - q) >= 3) {
+                if (q[0] == ']' && q[1] == ']' && q[2] == '>') {
+                    close = q + 3;
+                    break;
+                }
+                ++q;
+            }
+            if (!close) {
+                *cursor = end;
+                return 0;
+            }
+            p = close;
+            continue;
+        }
+        const char *q = p + 1;
+        char in_quote = 0;
+        while (q < end) {
+            if (in_quote) {
+                if (*q == in_quote)
+                    in_quote = 0;
+            } else if (*q == '\'' || *q == '"') {
+                in_quote = *q;
+            } else if (*q == '>') {
+                break;
+            }
+            ++q;
+        }
+        if (q >= end) {
+            *cursor = end;
+            return 0;
+        }
+        *tag_start = p + 1;
+        *tag_end = q;
+        *cursor = q + 1;
+        return 1;
+    }
+    *cursor = end;
+    return 0;
+}
+
+static int xml_attr_ex(const char *tag, size_t tag_len, const char *name,
+                       int match_local, char *out, size_t out_size)
 {
     const char *p = tag;
     const char *end = tag + tag_len;
     size_t name_len = strlen(name);
+
+    /* Skip element tag name before parsing attributes. */
+    while (p < end && !isspace((unsigned char)*p) && *p != '/' && *p != '>')
+        ++p;
+
     while (p < end) {
-        while (p < end && isspace((unsigned char)*p))
+        while (p < end && (isspace((unsigned char)*p) || *p == '/'))
             ++p;
-        const char *start = p;
+        if (p >= end)
+            break;
+        const char *attr_start = p;
         while (p < end && (isalnum((unsigned char)*p) || *p == '-'
-                           || *p == '_' || *p == ':'))
+                           || *p == '_' || *p == ':' || *p == '.'))
             ++p;
-        if ((size_t)(p - start) != name_len || memcmp(start, name, name_len)) {
-            while (p < end && !isspace((unsigned char)*p))
-                ++p;
+        const char *attr_end = p;
+        if (attr_end == attr_start) {
+            ++p;
             continue;
         }
         while (p < end && isspace((unsigned char)*p))
             ++p;
-        if (p >= end || *p++ != '=')
+        if (p >= end || *p != '=')
             continue;
+        ++p;
         while (p < end && isspace((unsigned char)*p))
             ++p;
         if (p >= end || (*p != '\'' && *p != '"'))
             continue;
         char quote = *p++;
-        start = p;
+        const char *val_start = p;
         while (p < end && *p != quote)
             ++p;
         if (p >= end)
             return 0;
-        size_t n = (size_t)(p - start);
-        if (n >= out_size)
-            n = out_size - 1;
-        memcpy(out, start, n);
-        out[n] = '\0';
-        xml_decode(out);
-        return 1;
+        const char *val_end = p;
+        ++p;
+
+        const char *cmp_start = attr_start;
+        if (match_local) {
+            const char *q;
+            for (q = attr_start; q < attr_end; ++q)
+                if (*q == ':')
+                    cmp_start = q + 1;
+        }
+        if ((size_t)(attr_end - cmp_start) == name_len
+            && memcmp(cmp_start, name, name_len) == 0) {
+            if (out_size == 0)
+                return 1;
+            size_t n = (size_t)(val_end - val_start);
+            if (n >= out_size)
+                n = out_size - 1;
+            memcpy(out, val_start, n);
+            out[n] = '\0';
+            xml_decode(out);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int xml_attr(const char *tag, size_t tag_len, const char *name,
+                    char *out, size_t out_size)
+{
+    return xml_attr_ex(tag, tag_len, name, 0, out, out_size);
+}
+
+static int xml_attr_local(const char *tag, size_t tag_len, const char *name,
+                          char *out, size_t out_size)
+{
+    return xml_attr_ex(tag, tag_len, name, 1, out, out_size);
+}
+
+static int has_xml_token(const char *list, const char *token)
+{
+    size_t tok_len = strlen(token);
+    const char *p = list;
+    while (*p) {
+        while (*p && isspace((unsigned char)*p))
+            ++p;
+        const char *start = p;
+        while (*p && !isspace((unsigned char)*p))
+            ++p;
+        if ((size_t)(p - start) == tok_len && memcmp(start, token, tok_len) == 0)
+            return 1;
     }
     return 0;
 }
@@ -431,16 +588,15 @@ static int find_first_attr(const char *xml, size_t length, const char *tag_name,
 {
     const char *p = xml;
     const char *end = xml + length;
-    while (p < end && (p = memchr(p, '<', (size_t)(end - p))) != NULL) {
-        const char *close = memchr(p, '>', (size_t)(end - p));
-        if (!close)
-            break;
-        ++p;
-        if (p < close && *p != '/' && *p != '!' && *p != '?'
-            && local_tag_is(p, (size_t)(close - p), tag_name)
-            && xml_attr(p, (size_t)(close - p), attr, out, out_size))
+    const char *tag_start = NULL;
+    const char *tag_end = NULL;
+    while (next_xml_tag(&p, end, &tag_start, &tag_end)) {
+        if (tag_start < tag_end && *tag_start != '/' && *tag_start != '!'
+            && *tag_start != '?'
+            && local_tag_is(tag_start, (size_t)(tag_end - tag_start), tag_name)
+            && xml_attr(tag_start, (size_t)(tag_end - tag_start), attr,
+                        out, out_size))
             return 1;
-        p = close + 1;
     }
     return 0;
 }
@@ -461,69 +617,64 @@ static int opf_cover_href(const char *xml, size_t length, char *href,
     char cover_id[128] = "";
     const char *p = xml;
     const char *end = xml + length;
-    while (p < end && (p = memchr(p, '<', (size_t)(end - p))) != NULL) {
-        const char *close = memchr(p, '>', (size_t)(end - p));
-        if (!close)
-            break;
-        ++p;
-        size_t tag_len = (size_t)(close - p);
-        if (local_tag_is(p, tag_len, "meta")) {
+    const char *tag_start = NULL;
+    const char *tag_end = NULL;
+    while (next_xml_tag(&p, end, &tag_start, &tag_end)) {
+        if (tag_start >= tag_end || *tag_start == '/' || *tag_start == '!'
+            || *tag_start == '?')
+            continue;
+        size_t tag_len = (size_t)(tag_end - tag_start);
+        if (local_tag_is(tag_start, tag_len, "meta")) {
             char name[64];
-            if (xml_attr(p, tag_len, "name", name, sizeof(name))
+            if (xml_attr(tag_start, tag_len, "name", name, sizeof(name))
                 && strcmp(name, "cover") == 0)
-                xml_attr(p, tag_len, "content", cover_id, sizeof(cover_id));
-        } else if (local_tag_is(p, tag_len, "item")) {
+                xml_attr(tag_start, tag_len, "content", cover_id, sizeof(cover_id));
+        } else if (local_tag_is(tag_start, tag_len, "item")) {
             char props[256] = "";
             char item_href[BS_PATH_MAX] = "";
-            xml_attr(p, tag_len, "properties", props, sizeof(props));
-            xml_attr(p, tag_len, "href", item_href, sizeof(item_href));
-            if (*item_href && strstr(props, "cover-image")) {
+            xml_attr(tag_start, tag_len, "properties", props, sizeof(props));
+            xml_attr(tag_start, tag_len, "href", item_href, sizeof(item_href));
+            if (*item_href && has_xml_token(props, "cover-image")) {
                 snprintf(href, href_size, "%s", item_href);
                 return 1;
             }
         }
-        p = close + 1;
     }
 
     p = xml;
-    while (*cover_id && p < end
-           && (p = memchr(p, '<', (size_t)(end - p))) != NULL) {
-        const char *close = memchr(p, '>', (size_t)(end - p));
-        if (!close)
-            break;
-        ++p;
-        size_t tag_len = (size_t)(close - p);
-        if (local_tag_is(p, tag_len, "item")) {
+    while (*cover_id && next_xml_tag(&p, end, &tag_start, &tag_end)) {
+        if (tag_start >= tag_end || *tag_start == '/' || *tag_start == '!'
+            || *tag_start == '?')
+            continue;
+        size_t tag_len = (size_t)(tag_end - tag_start);
+        if (local_tag_is(tag_start, tag_len, "item")) {
             char id[128] = "";
-            xml_attr(p, tag_len, "id", id, sizeof(id));
+            xml_attr(tag_start, tag_len, "id", id, sizeof(id));
             if (strcmp(id, cover_id) == 0
-                && xml_attr(p, tag_len, "href", href, href_size))
+                && xml_attr(tag_start, tag_len, "href", href, href_size))
                 return 1;
         }
-        p = close + 1;
     }
 
     /* Common malformed EPUB fallback: image item whose id contains cover. */
     p = xml;
-    while (p < end && (p = memchr(p, '<', (size_t)(end - p))) != NULL) {
-        const char *close = memchr(p, '>', (size_t)(end - p));
-        if (!close)
-            break;
-        ++p;
-        size_t tag_len = (size_t)(close - p);
-        if (local_tag_is(p, tag_len, "item")) {
+    while (next_xml_tag(&p, end, &tag_start, &tag_end)) {
+        if (tag_start >= tag_end || *tag_start == '/' || *tag_start == '!'
+            || *tag_start == '?')
+            continue;
+        size_t tag_len = (size_t)(tag_end - tag_start);
+        if (local_tag_is(tag_start, tag_len, "item")) {
             char id[128] = "";
             char type[64] = "";
-            xml_attr(p, tag_len, "id", id, sizeof(id));
-            xml_attr(p, tag_len, "media-type", type, sizeof(type));
+            xml_attr(tag_start, tag_len, "id", id, sizeof(id));
+            xml_attr(tag_start, tag_len, "media-type", type, sizeof(type));
             size_t i;
             for (i = 0; id[i]; ++i)
                 id[i] = (char)tolower((unsigned char)id[i]);
-            if (strstr(id, "cover") && strncmp(type, "image/", 6) == 0
-                && xml_attr(p, tag_len, "href", href, href_size))
+            if (strstr(id, "cover") && strncasecmp(type, "image/", 6) == 0
+                && xml_attr(tag_start, tag_len, "href", href, href_size))
                 return 1;
         }
-        p = close + 1;
     }
     return 0;
 }
@@ -603,23 +754,32 @@ static int extract_epub_cover(const char *epub, const char *key,
     mz_free(opf_xml);
 
     char entry[BS_PATH_MAX] = "";
+    char decoded_href[BS_PATH_MAX] = "";
     if (ok) {
         char *fragment = strchr(href, '#');
         if (fragment)
             *fragment = '\0';
-        ok = normalized_zip_path(opf, href, entry);
+        snprintf(decoded_href, sizeof(decoded_href), "%s", href);
+        percent_decode(decoded_href);
+        ok = normalized_zip_path(opf, decoded_href, entry);
     }
 
     size_t image_size = 0;
     void *image = ok ? zip_entry(&zip, entry, &image_size) : NULL;
-    if (!image && ok && strcmp(entry, href) != 0)
-        image = zip_entry(&zip, href, &image_size);
+    if (!image && ok && strcmp(entry, decoded_href) != 0
+        && safe_zip_path(decoded_href))
+        image = zip_entry(&zip, decoded_href, &image_size);
+    if (!image && ok && strcmp(decoded_href, href) != 0) {
+        char raw_entry[BS_PATH_MAX] = "";
+        if (normalized_zip_path(opf, href, raw_entry))
+            image = zip_entry(&zip, raw_entry, &image_size);
+    }
     ok = image != NULL && image_size > 0;
     if (ok) {
         mkdir(STATS_DIR, 0755);
         mkdir(COVER_CACHE_DIR, 0755);
         snprintf(out, BS_PATH_MAX, COVER_CACHE_DIR "/%s%s", key,
-                 cover_extension(href));
+                 cover_extension(decoded_href));
         ok = write_cover(out, image, image_size);
     }
     mz_free(image);
@@ -627,6 +787,26 @@ static int extract_epub_cover(const char *epub, const char *key,
     if (!ok)
         out[0] = '\0';
     return ok;
+}
+
+static int is_cbz_junk_entry(const char *filename)
+{
+    if (!filename || !*filename)
+        return 1;
+    const char *p = filename;
+    while (*p) {
+        const char *slash = strpbrk(p, "/\\");
+        size_t len = slash ? (size_t)(slash - p) : strlen(p);
+        if (slash && len == 8 && strncasecmp(p, "__MACOSX", 8) == 0)
+            return 1;
+        if (!slash) {
+            if (len >= 2 && p[0] == '.' && p[1] == '_')
+                return 1;
+            break;
+        }
+        p = slash + 1;
+    }
+    return 0;
 }
 
 static int extract_cbz_cover(const char *cbz, const char *key,
@@ -651,7 +831,8 @@ static int extract_cbz_cover(const char *cbz, const char *key,
         mz_zip_archive_file_stat stat;
         if (!mz_zip_reader_file_stat(&zip, i, &stat) || stat.m_is_directory
             || !stat.m_is_supported || stat.m_uncomp_size == 0
-            || stat.m_uncomp_size > BS_COVER_LIMIT)
+            || stat.m_uncomp_size > BS_COVER_LIMIT
+            || is_cbz_junk_entry(stat.m_filename))
             continue;
         const char *extension = cover_extension(stat.m_filename);
         if (!strcmp(extension, ".img"))
@@ -729,6 +910,149 @@ static int read_plain_file(const char *path, char **data, size_t *size)
     return 1;
 }
 
+typedef struct {
+    char *data;
+    size_t size;
+    size_t cap;
+    size_t limit;
+} gzip_buf;
+
+static int gzip_put_cb(const void *chunk, int len, void *user)
+{
+    gzip_buf *buf = user;
+    if (len < 0)
+        return 0;
+    size_t n = (size_t)len;
+    if (n == 0)
+        return 1;
+    if (n > buf->limit || buf->size > buf->limit - n)
+        return 0;
+    if (buf->size + n + 1 > buf->cap) {
+        size_t next = buf->cap ? buf->cap * 2 : 4096;
+        while (next < buf->size + n + 1) {
+            if (next >= buf->limit + 1) {
+                next = buf->limit + 1;
+                break;
+            }
+            next = next > (buf->limit + 1) / 2 ? buf->limit + 1 : next * 2;
+        }
+        char *grown = realloc(buf->data, next);
+        if (!grown)
+            return 0;
+        buf->data = grown;
+        buf->cap = next;
+    }
+    memcpy(buf->data + buf->size, chunk, n);
+    buf->size += n;
+    buf->data[buf->size] = '\0';
+    return 1;
+}
+
+/* Decompress an RFC 1952 gzip stream (such as .fb2.gz) using miniz's raw
+ * inflate callback API so memory growth is strictly capped at BS_COVER_LIMIT
+ * during inflation and the CRC-32 / ISIZE trailer is verified. */
+static int read_gzip_file(const char *path, char **data, size_t *size)
+{
+    char *raw = NULL;
+    size_t raw_size = 0;
+    *data = NULL;
+    *size = 0;
+    if (!read_plain_file(path, &raw, &raw_size))
+        return 0;
+
+    const unsigned char *u = (const unsigned char *)raw;
+    if (raw_size < 18 || u[0] != 0x1fu || u[1] != 0x8bu || u[2] != 8u
+        || (u[3] & 0xe0u) != 0u) {
+        free(raw);
+        return 0;
+    }
+
+    unsigned char flg = u[3];
+    size_t pos = 10;
+    if (flg & 0x04u) { /* FEXTRA */
+        if (pos + 2 > raw_size) {
+            free(raw);
+            return 0;
+        }
+        size_t xlen = (size_t)u[pos] | ((size_t)u[pos + 1] << 8);
+        pos += 2;
+        if (xlen > raw_size - pos) {
+            free(raw);
+            return 0;
+        }
+        pos += xlen;
+    }
+    if (flg & 0x08u) { /* FNAME */
+        while (pos < raw_size && u[pos] != 0)
+            ++pos;
+        if (pos >= raw_size) {
+            free(raw);
+            return 0;
+        }
+        ++pos;
+    }
+    if (flg & 0x10u) { /* FCOMMENT */
+        while (pos < raw_size && u[pos] != 0)
+            ++pos;
+        if (pos >= raw_size) {
+            free(raw);
+            return 0;
+        }
+        ++pos;
+    }
+    if (flg & 0x02u) { /* FHCRC */
+        if (pos + 2 > raw_size) {
+            free(raw);
+            return 0;
+        }
+        mz_uint32 hcrc = (mz_uint32)mz_crc32(MZ_CRC32_INIT, u, pos) & 0xffffu;
+        mz_uint32 expect_hcrc =
+            (mz_uint32)u[pos] | ((mz_uint32)u[pos + 1] << 8);
+        if (hcrc != expect_hcrc) {
+            free(raw);
+            return 0;
+        }
+        pos += 2;
+    }
+    if (pos + 8 > raw_size) {
+        free(raw);
+        return 0;
+    }
+
+    size_t deflate_len = raw_size - pos - 8;
+    if (deflate_len == 0) {
+        free(raw);
+        return 0;
+    }
+
+    gzip_buf buf = {NULL, 0, 0, BS_COVER_LIMIT};
+    size_t in_size = deflate_len;
+    int rc = tinfl_decompress_mem_to_callback(u + pos, &in_size, gzip_put_cb,
+                                              &buf, 0);
+    if (rc != 1 || !buf.data || buf.size == 0) {
+        free(buf.data);
+        free(raw);
+        return 0;
+    }
+
+    const unsigned char *trailer = u + raw_size - 8;
+    mz_uint32 expect_crc = MZ_READ_LE32(trailer);
+    mz_uint32 expect_isize = MZ_READ_LE32(trailer + 4);
+    mz_uint32 actual_crc = (mz_uint32)mz_crc32(
+        MZ_CRC32_INIT, (const unsigned char *)buf.data, buf.size);
+    if (actual_crc != expect_crc
+        || (mz_uint32)(buf.size & 0xffffffffu) != expect_isize) {
+        free(buf.data);
+        free(raw);
+        return 0;
+    }
+
+    free(raw);
+    *data = buf.data;
+    *size = buf.size;
+    return 1;
+}
+
 static int extract_fb2_cover(const char *path, const char *key,
                              char out[BS_PATH_MAX])
 {
@@ -739,73 +1063,66 @@ static int extract_fb2_cover(const char *path, const char *key,
 
     char *xml = NULL;
     size_t xml_size = 0;
-    const char *dot = strrchr(path, '.');
-    int is_zip = dot && (!strcasecmp(dot, ".zip") || !strcasecmp(dot, ".gz"));
+    int xml_is_mz = 0;
 
-    if (is_zip) {
+    if (ends_with_ci(path, ".zip")) {
         mz_zip_archive zip;
         memset(&zip, 0, sizeof(zip));
         if (!mz_zip_reader_init_file(&zip, path, 0))
             return 0;
-        int count = (int)mz_zip_reader_get_num_files(&zip);
-        int i;
+        mz_uint count = mz_zip_reader_get_num_files(&zip);
+        mz_uint i;
         for (i = 0; i < count; ++i) {
-            char name[BS_PATH_MAX];
-            mz_zip_reader_get_filename(&zip, (mz_uint)i, name, sizeof(name));
-            size_t n = strlen(name);
-            if (n >= 4 && !strcasecmp(name + n - 4, ".fb2")) {
-                xml = zip_entry(&zip, name, &xml_size);
+            mz_zip_archive_file_stat st;
+            if (!mz_zip_reader_file_stat(&zip, i, &st) || st.m_is_directory
+                || !st.m_is_supported || st.m_uncomp_size == 0
+                || st.m_uncomp_size > BS_COVER_LIMIT)
+                continue;
+            if (ends_with_ci(st.m_filename, ".fb2")) {
+                xml = mz_zip_reader_extract_to_heap(&zip, i, &xml_size, 0);
+                xml_is_mz = 1;
                 break;
             }
         }
         mz_zip_reader_end(&zip);
+    } else if (ends_with_ci(path, ".gz")) {
+        read_gzip_file(path, &xml, &xml_size);
     } else {
         read_plain_file(path, &xml, &xml_size);
     }
-    if (!xml || !xml_size)
+    if (!xml || !xml_size) {
+        if (xml_is_mz)
+            mz_free(xml);
+        else
+            free(xml);
         return 0;
+    }
 
     /* Find <image ... href="#id"/> inside <coverpage> */
     char cover_id[256] = "";
-    const char *cp = xml;
-    const char *cp_end = NULL;
+    const char *p = xml;
     const char *end = xml + xml_size;
-    while (cp < end && (cp = memchr(cp, '<', (size_t)(end - cp))) != NULL) {
-        const char *close = memchr(cp, '>', (size_t)(end - cp));
-        if (!close) break;
-        ++cp;
-        if (local_tag_is(cp, (size_t)(close - cp), "coverpage")) {
-            cp_end = close + 1;
-            break;
-        }
-        cp = close + 1;
-    }
-    if (cp_end) {
-        const char *limit = end;
-        /* Scan forward for </coverpage> to bound the search */
-        const char *s = cp_end;
-        while (s < end && (s = memchr(s, '<', (size_t)(end - s))) != NULL) {
-            if (s + 1 < end && s[1] == '/'
-                && local_tag_is(s + 2,
-                                (size_t)(end - s - 2 > 64 ? 64 : end - s - 2),
-                                "coverpage")) {
-                limit = s;
+    const char *tag_start = NULL;
+    const char *tag_end = NULL;
+    int in_coverpage = 0;
+    while (next_xml_tag(&p, end, &tag_start, &tag_end)) {
+        if (tag_start >= tag_end || *tag_start == '!' || *tag_start == '?')
+            continue;
+        size_t tag_len = (size_t)(tag_end - tag_start);
+        if (!in_coverpage) {
+            if (*tag_start != '/' && tag_end[-1] != '/'
+                && local_tag_is(tag_start, tag_len, "coverpage"))
+                in_coverpage = 1;
+        } else {
+            if (*tag_start == '/') {
+                if (tag_len > 1
+                    && local_tag_is(tag_start + 1, tag_len - 1, "coverpage"))
+                    break;
+            } else if (local_tag_is(tag_start, tag_len, "image")) {
+                xml_attr_local(tag_start, tag_len, "href", cover_id,
+                               sizeof(cover_id));
                 break;
             }
-            const char *c = memchr(s + 1, '>', (size_t)(end - s - 1));
-            s = c ? c + 1 : end;
-        }
-        s = cp_end;
-        while (s < limit && (s = memchr(s, '<', (size_t)(limit - s))) != NULL) {
-            const char *close = memchr(s, '>', (size_t)(limit - s));
-            if (!close) break;
-            ++s;
-            if (local_tag_is(s, (size_t)(close - s), "image")) {
-                if (!xml_attr(s, (size_t)(close - s), "l:href", cover_id, sizeof(cover_id)))
-                    xml_attr(s, (size_t)(close - s), "xlink:href", cover_id, sizeof(cover_id));
-                break;
-            }
-            s = close + 1;
         }
     }
 
@@ -816,22 +1133,22 @@ static int extract_fb2_cover(const char *path, const char *key,
     int ok = 0;
     if (*binary_id) {
         /* Find <binary id="binary_id" ...>base64</binary> */
-        const char *p = xml;
-        while (p < end && (p = memchr(p, '<', (size_t)(end - p))) != NULL) {
-            const char *close = memchr(p, '>', (size_t)(end - p));
-            if (!close) break;
-            ++p;
-            if (*p == '/' || *p == '!' || *p == '?') { p = close + 1; continue; }
-            if (!local_tag_is(p, (size_t)(close - p), "binary")) {
-                p = close + 1; continue;
-            }
+        p = xml;
+        while (next_xml_tag(&p, end, &tag_start, &tag_end)) {
+            if (tag_start >= tag_end || *tag_start == '/' || *tag_start == '!'
+                || *tag_start == '?' || tag_end[-1] == '/')
+                continue;
+            size_t tag_len = (size_t)(tag_end - tag_start);
+            if (!local_tag_is(tag_start, tag_len, "binary"))
+                continue;
             char id[256] = "";
-            xml_attr(p, (size_t)(close - p), "id", id, sizeof(id));
-            if (strcmp(id, binary_id) != 0) { p = close + 1; continue; }
+            xml_attr(tag_start, tag_len, "id", id, sizeof(id));
+            if (strcmp(id, binary_id) != 0)
+                continue;
             char content_type[64] = "";
-            xml_attr(p, (size_t)(close - p), "content-type", content_type,
+            xml_attr(tag_start, tag_len, "content-type", content_type,
                      sizeof(content_type));
-            const char *b64_start = close + 1;
+            const char *b64_start = p;
             const char *b64_end = memchr(b64_start, '<', (size_t)(end - b64_start));
             if (!b64_end) break;
             size_t b64_len = (size_t)(b64_end - b64_start);
@@ -841,6 +1158,9 @@ static int extract_fb2_cover(const char *path, const char *key,
             if (!image) break;
             size_t image_size = base64_decode(b64_start, b64_len, image, max_decoded);
             if (image_size > 0) {
+                size_t ci;
+                for (ci = 0; content_type[ci]; ++ci)
+                    content_type[ci] = (char)tolower((unsigned char)content_type[ci]);
                 mkdir(STATS_DIR, 0755);
                 mkdir(COVER_CACHE_DIR, 0755);
                 const char *ext = ".img";
@@ -848,6 +1168,12 @@ static int extract_fb2_cover(const char *path, const char *key,
                     ext = ".jpg";
                 else if (strstr(content_type, "png"))
                     ext = ".png";
+                else if (strstr(content_type, "gif"))
+                    ext = ".gif";
+                else if (strstr(content_type, "bmp"))
+                    ext = ".bmp";
+                else
+                    ext = cover_extension(binary_id);
                 snprintf(out, BS_PATH_MAX, COVER_CACHE_DIR "/%s%s", key, ext);
                 ok = write_cover(out, image, image_size);
             }
@@ -855,98 +1181,172 @@ static int extract_fb2_cover(const char *path, const char *key,
             break;
         }
     }
-    free(xml);
+    if (xml_is_mz)
+        mz_free(xml);
+    else
+        free(xml);
     if (!ok) out[0] = '\0';
     return ok;
 }
 
-static int remembered_cover_key(sqlite3 *stats, const char *title,
-                                char key[128])
+static int remembered_cover_key(sqlite3 *stats, int64_t bookid,
+                                const char *title, char key[128])
 {
     sqlite3_stmt *statement = NULL;
     key[0] = '\0';
+    if (!stats)
+        return 0;
+    if (bookid > 0) {
+        const char *id_sql =
+            "SELECT cover FROM books WHERE book_id=?1"
+            " AND cover IS NOT NULL AND cover<>'' LIMIT 1";
+        if (sqlite3_prepare_v2(stats, id_sql, -1, &statement, NULL) == SQLITE_OK) {
+            sqlite3_bind_int64(statement, 1, bookid);
+            if (sqlite3_step(statement) == SQLITE_ROW) {
+                const char *val = (const char *)sqlite3_column_text(statement, 0);
+                if (safe_cache_key(val))
+                    snprintf(key, 128, "%s", val);
+            }
+        }
+        sqlite3_finalize(statement);
+        if (*key != '\0')
+            return 1;
+    }
+    if (!title || !*title)
+        return 0;
+    statement = NULL;
     const char *sql =
         "SELECT cover FROM books WHERE lower(trim(title))=lower(trim(?1))"
         " AND cover IS NOT NULL AND cover<>'' LIMIT 1";
-    if (!stats || sqlite3_prepare_v2(stats, sql, -1, &statement, NULL) != SQLITE_OK)
+    if (sqlite3_prepare_v2(stats, sql, -1, &statement, NULL) != SQLITE_OK)
         return 0;
     sqlite3_bind_text(statement, 1, title, -1, SQLITE_TRANSIENT);
-    if (sqlite3_step(statement) == SQLITE_ROW)
-        snprintf(key, 128, "%s", sqlite3_column_text(statement, 0));
+    if (sqlite3_step(statement) == SQLITE_ROW) {
+        const char *val = (const char *)sqlite3_column_text(statement, 0);
+        if (safe_cache_key(val))
+            snprintf(key, 128, "%s", val);
+    }
     sqlite3_finalize(statement);
     return *key != '\0';
 }
 
-static void resolve_cover(sqlite3 *explorer, sqlite3 *stats, const char *title,
-                          char out[BS_PATH_MAX], char source[BS_PATH_MAX])
+static void resolve_cover_rows(sqlite3_stmt *statement,
+                               char remembered[128],
+                               char remembered_hash[128],
+                               char fallback[BS_PATH_MAX],
+                               char out[BS_PATH_MAX],
+                               char source[BS_PATH_MAX])
+{
+    while (sqlite3_step(statement) == SQLITE_ROW) {
+        const char *path = (const char *)sqlite3_column_text(statement, 0);
+        /* Our own cache is keyed by the hash alone. The same book is
+         * indexed once per storage, so the firmware's "<storageid><hash>"
+         * would give one book two keys and flip between them whenever the
+         * row order changes -- orphaning the cached image each time. */
+        const char *key = (const char *)sqlite3_column_text(statement, 1);
+        const char *fw_key = (const char *)sqlite3_column_text(statement, 2);
+        if (source && !*source && path && *path)
+            snprintf(source, BS_PATH_MAX, "%s", path);
+        if (safe_cache_key(key) && safe_cache_key(fw_key)) {
+            snprintf(remembered, 128, "%s", fw_key);
+            snprintf(remembered_hash, 128, "%s", key);
+            if (!*fallback && !cached_cover(key, fallback)) {
+                snprintf(fallback, BS_PATH_MAX, COVER_DIR "/%s.png", fw_key);
+                if (!file_exists(fallback))
+                    fallback[0] = '\0';
+            }
+            if (!path || !*path)
+                continue;
+            if (ends_with_ci(path, ".fb2") || ends_with_ci(path, ".fb2.zip")
+                || ends_with_ci(path, ".fb2.gz")) {
+                if (extract_fb2_cover(path, key, out))
+                    break;
+            } else if (ends_with_ci(path, ".cbz")) {
+                if (extract_cbz_cover(path, key, out))
+                    break;
+            } else if (ends_with_ci(path, ".epub")) {
+                if (extract_epub_cover(path, key, out))
+                    break;
+            }
+        }
+    }
+}
+
+static void resolve_cover(sqlite3 *explorer, sqlite3 *stats, int64_t bookid,
+                          const char *title, char out[BS_PATH_MAX],
+                          char source[BS_PATH_MAX])
 {
     sqlite3_stmt *statement = NULL;
     char remembered[128] = "";
+    char remembered_hash[128] = "";
     char fallback[BS_PATH_MAX] = "";
     out[0] = '\0';
     if (source)
         source[0] = '\0';
-    if (!title || !*title)
+    if (bookid <= 0 && (!title || !*title))
         return;
 
-    const char *sql =
-        "SELECT IFNULL(fo.name,'')||'/'||f.filename,"
-        " lower(hex(f.fast_hash)),"
-        " f.storageid||lower(hex(f.fast_hash))"
-        " FROM books_impl b JOIN files f ON f.book_id=b.id"
-        " LEFT JOIN folders fo ON fo.id=f.folder_id"
-        " WHERE lower(trim(b.title))=lower(trim(?1))"
-        " ORDER BY f.modification_time DESC,f.storageid ASC";
-    if (explorer
-        && sqlite3_prepare_v2(explorer, sql, -1, &statement, NULL) == SQLITE_OK) {
-        sqlite3_bind_text(statement, 1, title, -1, SQLITE_TRANSIENT);
-        while (sqlite3_step(statement) == SQLITE_ROW) {
-            const char *path = (const char *)sqlite3_column_text(statement, 0);
-            /* Our own cache is keyed by the hash alone. The same book is
-             * indexed once per storage, so the firmware's "<storageid><hash>"
-             * would give one book two keys and flip between them whenever the
-             * row order changes -- orphaning the cached image each time. */
-            const char *key = (const char *)sqlite3_column_text(statement, 1);
-            const char *fw_key = (const char *)sqlite3_column_text(statement, 2);
-            if (source && !*source)
-                snprintf(source, BS_PATH_MAX, "%s", path ? path : "");
-            if (safe_cache_key(key) && safe_cache_key(fw_key)) {
-                snprintf(remembered, sizeof(remembered), "%s", fw_key);
-                if (!*fallback && !cached_cover(key, fallback)) {
-                    snprintf(fallback, sizeof(fallback), COVER_DIR "/%s.png",
-                             fw_key);
-                    if (!file_exists(fallback))
-                        fallback[0] = '\0';
-                }
-                const char *ext = strrchr(path, '.');
-                int is_fb2 = ext && !strcasecmp(ext, ".fb2");
-                int is_fb2z = !is_fb2 && path[0]
-                    && (strstr(path, ".fb2.zip") || strstr(path, ".fb2.gz"));
-                if (is_fb2 || is_fb2z) {
-                    if (extract_fb2_cover(path, key, out))
-                        break;
-                } else if (ext && !strcasecmp(ext, ".cbz")) {
-                    if (extract_cbz_cover(path, key, out))
-                        break;
-                } else {
-                    if (extract_epub_cover(path, key, out))
-                        break;
-                }
-            }
+    if (explorer && bookid > 0) {
+        const char *id_sql =
+            "SELECT IFNULL(fo.name,'')||'/'||f.filename,"
+            " lower(hex(f.fast_hash)),"
+            " f.storageid||lower(hex(f.fast_hash))"
+            " FROM files f LEFT JOIN folders fo ON fo.id=f.folder_id"
+            " WHERE f.book_id=?1"
+            " ORDER BY f.modification_time DESC,f.storageid ASC";
+        if (sqlite3_prepare_v2(explorer, id_sql, -1, &statement, NULL)
+            == SQLITE_OK) {
+            sqlite3_bind_int64(statement, 1, bookid);
+            resolve_cover_rows(statement, remembered, remembered_hash,
+                               fallback, out, source);
         }
+        sqlite3_finalize(statement);
+        statement = NULL;
     }
-    sqlite3_finalize(statement);
+
+    if (!*out && explorer && title && *title) {
+        const char *sql =
+            "SELECT IFNULL(fo.name,'')||'/'||f.filename,"
+            " lower(hex(f.fast_hash)),"
+            " f.storageid||lower(hex(f.fast_hash))"
+            " FROM books_impl b JOIN files f ON f.book_id=b.id"
+            " LEFT JOIN folders fo ON fo.id=f.folder_id"
+            " WHERE lower(trim(b.title))=lower(trim(?1))"
+            " ORDER BY f.modification_time DESC,f.storageid ASC";
+        if (sqlite3_prepare_v2(explorer, sql, -1, &statement, NULL)
+            == SQLITE_OK) {
+            sqlite3_bind_text(statement, 1, title, -1, SQLITE_TRANSIENT);
+            resolve_cover_rows(statement, remembered, remembered_hash,
+                               fallback, out, source);
+        }
+        sqlite3_finalize(statement);
+    }
 
     if (!*out && *fallback)
         snprintf(out, BS_PATH_MAX, "%s", fallback);
     if (!*out && !*remembered)
-        remembered_cover_key(stats, title, remembered);
-    if (!*out && *remembered) {
-        /* books.cover holds the firmware's name; the hash inside it is our own
-         * cache key. Try the whole string too, for keys written before the
-         * split was understood. */
-        const char *hash = remembered[0] && remembered[1] ? remembered + 1 : remembered;
-        if (!cached_cover(hash, out) && !cached_cover(remembered, out)) {
+        remembered_cover_key(stats, bookid, title, remembered);
+    if (!*out && safe_cache_key(remembered)) {
+        /* Try the exact hash when known, the full remembered key, then strip
+         * a 1..4 digit storageid prefix before falling back to firmware cache. */
+        int found = 0;
+        if (safe_cache_key(remembered_hash))
+            found = cached_cover(remembered_hash, out);
+        if (!found)
+            found = cached_cover(remembered, out);
+        if (!found) {
+            size_t skip;
+            for (skip = 1;
+                 skip <= 4 && isdigit((unsigned char)remembered[skip - 1])
+                 && remembered[skip] != '\0';
+                 ++skip) {
+                if (cached_cover(remembered + skip, out)) {
+                    found = 1;
+                    break;
+                }
+            }
+        }
+        if (!found) {
             snprintf(out, BS_PATH_MAX, COVER_DIR "/%s.png", remembered);
             if (!file_exists(out))
                 out[0] = '\0';
@@ -960,8 +1360,8 @@ static void finished_free(finished_list *list)
     memset(list, 0, sizeof(*list));
 }
 
-static int finished_add(finished_list *list, bs_date day, const char *title,
-                        int has_file)
+static int finished_add(finished_list *list, int64_t book_id, bs_date day,
+                        const char *title, int has_file)
 {
     char words[BS_TITLE_MAX];
     normalize_title(title, words);
@@ -976,6 +1376,7 @@ static int finished_add(finished_list *list, bs_date day, const char *title,
             return -1;
         list->items = grown;
         memset(&list->items[list->count], 0, sizeof(*list->items));
+        list->items[list->count].book_id = book_id;
         list->items[list->count].day = day;
         snprintf(list->items[list->count].title, BS_TITLE_MAX, "%s", title);
         snprintf(list->items[list->count].words, BS_TITLE_MAX, "%s", words);
@@ -989,6 +1390,8 @@ static int finished_add(finished_list *list, bs_date day, const char *title,
     int old_day = book->day.year * 10000 + book->day.month * 100 + book->day.day;
     if (new_day < old_day)
         book->day = day;
+    if (book_id > 0 && (book->book_id <= 0 || (has_file && !book->has_file)))
+        book->book_id = book_id;
     if (has_file && !book->has_file) {
         snprintf(book->title, BS_TITLE_MAX, "%s", title);
         snprintf(book->words, BS_TITLE_MAX, "%s", words);
@@ -997,17 +1400,35 @@ static int finished_add(finished_list *list, bs_date day, const char *title,
     return 0;
 }
 
-static int finished_collect(sqlite3_stmt *statement, finished_list *out)
+/* Returns 0 on SQLITE_DONE, -1 on SQLite error/busy, -2 on OOM. */
+static int finished_collect(sqlite3_stmt *statement, sqlite3_stmt *unread_check,
+                            finished_list *out)
 {
-    while (sqlite3_step(statement) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
         bs_date day;
-        const char *date = (const char *)sqlite3_column_text(statement, 0);
-        const char *title = (const char *)sqlite3_column_text(statement, 1);
-        if (parse_date(date, &day)
-            && finished_add(out, day, title, sqlite3_column_int(statement, 2)) != 0)
-            return -1;
+        int64_t book_id = sqlite3_column_int64(statement, 0);
+        const char *date = (const char *)sqlite3_column_text(statement, 1);
+        const char *title = (const char *)sqlite3_column_text(statement, 2);
+        if (!parse_date(date, &day))
+            continue;
+        if (unread_check && book_id > 0) {
+            int skip = 0;
+            sqlite3_reset(unread_check);
+            sqlite3_clear_bindings(unread_check);
+            sqlite3_bind_int64(unread_check, 1, book_id);
+            if (sqlite3_step(unread_check) == SQLITE_ROW
+                && sqlite3_column_int(unread_check, 0) == 0)
+                skip = 1;
+            sqlite3_reset(unread_check);
+            if (skip)
+                continue;
+        }
+        if (finished_add(out, book_id, day, title ? title : "?",
+                         sqlite3_column_int(statement, 3)) != 0)
+            return -2;
     }
-    return 0;
+    return rc == SQLITE_DONE ? 0 : -1;
 }
 
 static int finished_compare(const void *a, const void *b)
@@ -1020,59 +1441,113 @@ static int finished_compare(const void *a, const void *b)
 }
 
 static int finished_books(bs_context *context, int with_covers,
-                          finished_list *out, bs_error *error)
+                          int allow_local_only, finished_list *out,
+                          bs_error *error)
 {
     memset(out, 0, sizeof(*out));
     sqlite3 *db = open_explorer(context);
-    if (!db)
+    if (!db && !allow_local_only)
         return fail(error, 3, "Firmware library database is unavailable");
-    const char *sql =
-        "SELECT date(s.completed_ts,'unixepoch','localtime'),IFNULL(b.title,'?'),"
-        " EXISTS(SELECT 1 FROM files f WHERE f.book_id=b.id)"
-        " FROM books_settings s JOIN books_impl b ON b.id=s.bookid"
-        " WHERE s.completed=1 AND s.completed_ts>0 ORDER BY s.completed_ts";
+
     sqlite3_stmt *statement = NULL;
-    if (sqlite3_prepare_v2(db, sql, -1, &statement, NULL) != SQLITE_OK) {
-        sql_fail(error, db, "Unsupported firmware library schema");
-        sqlite3_close(db);
-        return -1;
+    sqlite3_stmt *unread_check = NULL;
+    if (db) {
+        const char *sql =
+            "SELECT b.id, date(s.completed_ts,'unixepoch','localtime'),"
+            " IFNULL(b.title,'?'),"
+            " EXISTS(SELECT 1 FROM files f WHERE f.book_id=b.id)"
+            " FROM ("
+            "   SELECT bookid, completed, completed_ts,"
+            "     ROW_NUMBER() OVER ("
+            "       PARTITION BY bookid ORDER BY profileid ASC, rowid ASC"
+            "     ) AS rn"
+            "   FROM books_settings"
+            " ) s JOIN books_impl b ON b.id=s.bookid"
+            " WHERE s.rn=1 AND s.completed=1 AND s.completed_ts>0"
+            " ORDER BY s.completed_ts";
+        if (sqlite3_prepare_v2(db, sql, -1, &statement, NULL) != SQLITE_OK) {
+            if (!allow_local_only) {
+                sql_fail(error, db, "Unsupported firmware library schema");
+                sqlite3_close(db);
+                return -1;
+            }
+            sqlite3_close(db);
+            db = NULL;
+        } else {
+            int collect_rc = finished_collect(statement, NULL, out);
+            sqlite3_finalize(statement);
+            statement = NULL;
+            if (collect_rc == -2) {
+                sqlite3_close(db);
+                finished_free(out);
+                return fail(error, 4, "Out of memory");
+            }
+            if (collect_rc != 0) {
+                if (!allow_local_only) {
+                    sql_fail(error, db, "Could not load finished books");
+                    sqlite3_close(db);
+                    finished_free(out);
+                    return -1;
+                }
+                sqlite3_close(db);
+                db = NULL;
+                finished_free(out);
+            }
+        }
     }
 
-    if (finished_collect(statement, out) != 0) {
-        sqlite3_finalize(statement);
-        sqlite3_close(db);
-        finished_free(out);
-        return fail(error, 4, "Out of memory");
+    if (db) {
+        const char *unread_sql =
+            "SELECT completed FROM books_settings"
+            " WHERE bookid=?1 ORDER BY profileid ASC, rowid ASC LIMIT 1";
+        if (sqlite3_prepare_v2(db, unread_sql, -1, &unread_check, NULL)
+            != SQLITE_OK) {
+            if (!allow_local_only) {
+                sql_fail(error, db, "Unsupported firmware library schema");
+                sqlite3_close(db);
+                finished_free(out);
+                return -1;
+            }
+            unread_check = NULL;
+        }
     }
-    sqlite3_finalize(statement);
 
     const char *saved_sql =
-        "SELECT date(completed_ts,'unixepoch','localtime'),IFNULL(title,'?'),0"
+        "SELECT book_id, date(completed_ts,'unixepoch','localtime'),"
+        " IFNULL(title,'?'), 0"
         " FROM books WHERE completed=1 AND completed_ts>0 ORDER BY completed_ts";
     if (sqlite3_prepare_v2(context->stats, saved_sql, -1, &statement, NULL)
         != SQLITE_OK) {
-        sqlite3_close(db);
+        sqlite3_finalize(unread_check);
+        if (db)
+            sqlite3_close(db);
         finished_free(out);
         return sql_fail(error, context->stats,
                         "Could not load saved finished books");
     }
-    if (finished_collect(statement, out) != 0) {
-        sqlite3_finalize(statement);
-        sqlite3_close(db);
-        finished_free(out);
-        return fail(error, 4, "Out of memory");
-    }
+    int saved_rc = finished_collect(statement, unread_check, out);
     sqlite3_finalize(statement);
+    sqlite3_finalize(unread_check);
+    if (saved_rc != 0) {
+        if (db)
+            sqlite3_close(db);
+        finished_free(out);
+        if (saved_rc == -2)
+            return fail(error, 4, "Out of memory");
+        return sql_fail(error, context->stats,
+                        "Could not load saved finished books");
+    }
     if (out->count > 1)
         qsort(out->items, out->count, sizeof(*out->items), finished_compare);
 
     if (with_covers) {
         size_t i;
         for (i = 0; i < out->count; ++i)
-            resolve_cover(db, context->stats, out->items[i].title,
-                          out->items[i].cover_path, NULL);
+            resolve_cover(db, context->stats, out->items[i].book_id,
+                          out->items[i].title, out->items[i].cover_path, NULL);
     }
-    sqlite3_close(db);
+    if (db)
+        sqlite3_close(db);
     return 0;
 }
 
@@ -1124,7 +1599,7 @@ int bs_load_overall(bs_context *context, bs_overall *out, bs_error *error)
     out->streak_days = overall.streak_days;
 
     finished_list finished;
-    if (finished_books(context, 0, &finished, error) != 0)
+    if (finished_books(context, 0, 0, &finished, error) != 0)
         return -1;
     out->books_finished = (int)finished.count;
     finished_free(&finished);
@@ -1157,17 +1632,21 @@ int bs_load_overall(bs_context *context, bs_overall *out, bs_error *error)
 static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
                         int64_t bookid, const char *title, const char *author,
                         int cpage, int npage, int completed,
-                        const char *cover_key)
+                        const char *cover_key, double fallback_pages_per_min)
 {
     out->ok = 1;
-    snprintf(out->title, sizeof(out->title), "%s", title);
-    snprintf(out->author, sizeof(out->author), "%s", author);
+    snprintf(out->title, sizeof(out->title), "%s", title ? title : "");
+    snprintf(out->author, sizeof(out->author), "%s", author ? author : "");
     double progress = completed ? 1.0
         : (npage > 0 ? (double)cpage / npage : 0.0);
-    out->percent = (int)(progress * 100 + 0.5);
+    if (progress < 0.0)
+        progress = 0.0;
+    else if (progress > 1.0)
+        progress = 1.0;
+    out->percent = (int)(progress * 100.0 + 0.5);
     out->completed = completed != 0;
     if (explorer)
-        resolve_cover(explorer, stats, title, out->cover_path, NULL);
+        resolve_cover(explorer, stats, bookid, title, out->cover_path, NULL);
     if (!*out->cover_path && safe_cache_key(cover_key)) {
         snprintf(out->cover_path, sizeof(out->cover_path), COVER_DIR "/%s.png",
                  cover_key);
@@ -1179,9 +1658,13 @@ static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
     stats_book_progress(stats, bookid, &out->book_seconds, &pages_per_minute,
                         &tracked_pages);
     if (pages_per_minute <= 0) {
-        overall_stats overall;
-        stats_overall(stats, &overall);
-        pages_per_minute = overall.pages_per_min;
+        if (fallback_pages_per_min >= 0.0) {
+            pages_per_minute = fallback_pages_per_min;
+        } else {
+            overall_stats overall;
+            stats_overall(stats, &overall);
+            pages_per_minute = overall.pages_per_min;
+        }
     }
     if (pages_per_minute > 0 && npage > 0) {
         /* Pages completed before current page (1-based cpage), minus pages
@@ -1215,7 +1698,7 @@ int bs_load_current_book(bs_context *context, bs_current_book *out,
     sqlite3 *explorer = open_explorer(context);
     enrich_book(out, explorer, context->stats, state.bookid, state.title,
                 state.author, state.cpage, state.npage, state.completed,
-                state.cover);
+                state.cover, -1.0);
     if (explorer)
         sqlite3_close(explorer);
     return 0;
@@ -1236,8 +1719,14 @@ int bs_load_reading_books(bs_context *context, bs_reading_list *out,
         "  IFNULL(b.title,''), IFNULL(b.author,''),"
         "  IFNULL((SELECT f.storageid || lower(hex(f.fast_hash)) FROM files f"
         "          WHERE f.book_id = s.bookid ORDER BY f.storageid LIMIT 1), '')"
-        " FROM books_settings s JOIN books_impl b ON b.id = s.bookid"
-        " WHERE s.opentime > 0 AND s.completed = 0"
+        " FROM ("
+        "   SELECT bookid, cpage, npage, opentime, completed,"
+        "     ROW_NUMBER() OVER ("
+        "       PARTITION BY bookid ORDER BY profileid ASC, rowid ASC"
+        "     ) AS rn"
+        "   FROM books_settings"
+        " ) s JOIN books_impl b ON b.id = s.bookid"
+        " WHERE s.rn = 1 AND s.opentime > 0 AND s.completed = 0"
         "  AND EXISTS(SELECT 1 FROM files f WHERE f.book_id = s.bookid)"
         " ORDER BY s.opentime DESC";
     sqlite3_stmt *st = NULL;
@@ -1246,7 +1735,10 @@ int bs_load_reading_books(bs_context *context, bs_reading_list *out,
         sqlite3_close(explorer);
         return -1;
     }
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    overall_stats overall;
+    stats_overall(context->stats, &overall);
+    int rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         bs_current_book *grown = realloc(out->books,
             (out->count + 1) * sizeof(*grown));
         if (!grown) {
@@ -1258,17 +1750,27 @@ int bs_load_reading_books(bs_context *context, bs_reading_list *out,
         out->books = grown;
         bs_current_book *book = &out->books[out->count];
         memset(book, 0, sizeof(*book));
+        const char *title = (const char *)sqlite3_column_text(st, 3);
+        const char *author = (const char *)sqlite3_column_text(st, 4);
+        const char *cover = (const char *)sqlite3_column_text(st, 5);
         enrich_book(book, explorer, context->stats,
                     sqlite3_column_int64(st, 0),
-                    (const char *)sqlite3_column_text(st, 3),
-                    (const char *)sqlite3_column_text(st, 4),
+                    title ? title : "",
+                    author ? author : "",
                     sqlite3_column_int(st, 1),
                     sqlite3_column_int(st, 2),
                     0,
-                    (const char *)sqlite3_column_text(st, 5));
+                    cover ? cover : "",
+                    overall.pages_per_min);
         ++out->count;
     }
     sqlite3_finalize(st);
+    if (rc != SQLITE_DONE) {
+        sql_fail(error, explorer, "Could not load reading books");
+        sqlite3_close(explorer);
+        bs_reading_list_free(out);
+        return -1;
+    }
     sqlite3_close(explorer);
     return 0;
 }
@@ -1318,13 +1820,14 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
         " GROUP BY 1 HAVING SUM(active_seconds)>=60";
     if (sqlite3_prepare_v2(context->stats, sql, -1, &statement, NULL) != SQLITE_OK)
         return sql_fail(error, context->stats, "Could not load reading year");
-    while (sqlite3_step(statement) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
         bs_date date;
         if (!parse_date((const char *)sqlite3_column_text(statement, 0), &date))
             continue;
         if (date.year == year)
             out->heat[day_of_year(date) - 1] = 1;
-        if (date.year == now_year && date.month == now_month
+        if (year == now_year && date.year == now_year && date.month == now_month
             && date.day >= 1 && date.day <= 31)
             month_days[date.day - 1] = 1;
         if (push_day(&all_days, &all_count, &all_cap,
@@ -1335,9 +1838,13 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
         }
     }
     sqlite3_finalize(statement);
+    if (rc != SQLITE_DONE) {
+        free(all_days);
+        return sql_fail(error, context->stats, "Could not load reading year");
+    }
 
     finished_list finished;
-    if (finished_books(context, 0, &finished, error) != 0) {
+    if (finished_books(context, 0, 1, &finished, error) != 0) {
         free(all_days);
         return -1;
     }
@@ -1348,7 +1855,7 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
             out->heat[day_of_year(day) - 1] = 2;
             ++out->books_finished;
         }
-        if (day.year == now_year && day.month == now_month
+        if (year == now_year && day.year == now_year && day.month == now_month
             && day.day >= 1 && day.day <= 31)
             month_days[day.day - 1] = 1;
         if (push_day(&all_days, &all_count, &all_cap,
@@ -1360,9 +1867,11 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
     }
     finished_free(&finished);
 
-    for (i = 0; i < 31; ++i)
-        if (month_days[i])
-            ++out->month_days_read;
+    if (year == now_year) {
+        for (i = 0; i < 31; ++i)
+            if (month_days[i])
+                ++out->month_days_read;
+    }
 
     /* All-time longest streak across full reading history (deduplicated). */
     if (all_count > 0) {
@@ -1404,18 +1913,20 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
     }
     sqlite3_finalize(statement);
 
-    const char *month_secs_sql =
-        "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-        " WHERE strftime('%Y-%m',end_time,'unixepoch','localtime')"
-        " =printf('%04d-%02d',?1,?2)";
-    if (sqlite3_prepare_v2(context->stats, month_secs_sql, -1, &statement, NULL)
-        == SQLITE_OK) {
-        sqlite3_bind_int(statement, 1, now_year);
-        sqlite3_bind_int(statement, 2, now_month);
-        if (sqlite3_step(statement) == SQLITE_ROW)
-            out->month_seconds = sqlite3_column_int64(statement, 0);
+    if (year == now_year) {
+        const char *month_secs_sql =
+            "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+            " WHERE strftime('%Y-%m',end_time,'unixepoch','localtime')"
+            " =printf('%04d-%02d',?1,?2)";
+        if (sqlite3_prepare_v2(context->stats, month_secs_sql, -1, &statement, NULL)
+            == SQLITE_OK) {
+            sqlite3_bind_int(statement, 1, now_year);
+            sqlite3_bind_int(statement, 2, now_month);
+            if (sqlite3_step(statement) == SQLITE_ROW)
+                out->month_seconds = sqlite3_column_int64(statement, 0);
+        }
+        sqlite3_finalize(statement);
     }
-    sqlite3_finalize(statement);
 
     int run = 0;
     int best_start_day = 0;
@@ -1462,20 +1973,36 @@ int bs_load_month(bs_context *context, int year, int month, bs_month *out,
     out->days = days_in_month(year, month);
     out->first_weekday = weekday((bs_date){year, month, 1});
     const char *sql =
-        "SELECT CAST(strftime('%d',s.end_time,'unixepoch','localtime') AS INTEGER),"
-        " MIN(IFNULL(b.title,'?')),MAX(IFNULL(b.cover,'')),SUM(s.active_seconds)"
-        " FROM sessions s LEFT JOIN books b ON b.book_id=s.book_id"
-        " WHERE strftime('%Y-%m',s.end_time,'unixepoch','localtime')"
-        " =printf('%04d-%02d',?1,?2)"
-        " GROUP BY 1,lower(trim(IFNULL(b.title,'?')))"
-        " HAVING SUM(s.active_seconds)>=60 ORDER BY 1,4 DESC";
+        "WITH month_sessions AS ("
+        "  SELECT CAST(strftime('%d',s.end_time,'unixepoch','localtime') AS INTEGER) AS day_num,"
+        "         s.book_id,"
+        "         IFNULL(b.title,'?') AS title,"
+        "         IFNULL(b.cover,'') AS cover,"
+        "         s.active_seconds"
+        "  FROM sessions s LEFT JOIN books b ON b.book_id=s.book_id"
+        "  WHERE strftime('%Y-%m',s.end_time,'unixepoch','localtime')"
+        "        =printf('%04d-%02d',?1,?2)"
+        "),"
+        "qualifying_days AS ("
+        "  SELECT day_num FROM month_sessions"
+        "  GROUP BY day_num"
+        "  HAVING SUM(active_seconds)>=60"
+        ")"
+        "SELECT m.day_num, MIN(m.title), MAX(m.cover), SUM(m.active_seconds),"
+        "       MIN(m.book_id)"
+        " FROM month_sessions m"
+        " JOIN qualifying_days q ON q.day_num = m.day_num"
+        " GROUP BY m.day_num, lower(trim(m.title))"
+        " HAVING SUM(m.active_seconds)>0"
+        " ORDER BY m.day_num, 4 DESC";
     sqlite3_stmt *statement = NULL;
     if (sqlite3_prepare_v2(context->stats, sql, -1, &statement, NULL) != SQLITE_OK)
         return sql_fail(error, context->stats, "Could not load reading month");
     sqlite3_bind_int(statement, 1, year);
     sqlite3_bind_int(statement, 2, month);
     sqlite3 *explorer = open_explorer(context);
-    while (sqlite3_step(statement) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
         int day = sqlite3_column_int(statement, 0);
         if (day < 1 || day > out->days)
             continue;
@@ -1492,11 +2019,12 @@ int bs_load_month(bs_context *context, int year, int month, bs_month *out,
         target->books = grown;
         bs_book *book = &target->books[target->book_count++];
         memset(book, 0, sizeof(*book));
-        snprintf(book->title, sizeof(book->title), "%s",
-                 sqlite3_column_text(statement, 1));
+        const char *title = (const char *)sqlite3_column_text(statement, 1);
+        snprintf(book->title, sizeof(book->title), "%s", title ? title : "?");
         book->seconds = sqlite3_column_int64(statement, 3);
-        resolve_cover(explorer, context->stats, book->title, book->cover_path,
-                      book->source_path);
+        int64_t book_id = sqlite3_column_int64(statement, 4);
+        resolve_cover(explorer, context->stats, book_id, book->title,
+                      book->cover_path, book->source_path);
         if (!*book->cover_path) {
             const char *key = (const char *)sqlite3_column_text(statement, 2);
             if (safe_cache_key(key)) {
@@ -1511,6 +2039,10 @@ int bs_load_month(bs_context *context, int year, int month, bs_month *out,
     sqlite3_finalize(statement);
     if (explorer)
         sqlite3_close(explorer);
+    if (rc != SQLITE_DONE) {
+        bs_month_free(out);
+        return sql_fail(error, context->stats, "Could not load reading month");
+    }
     return 0;
 }
 
@@ -1532,7 +2064,7 @@ int bs_load_year_books(bs_context *context, int year, bs_year_books *out,
         return fail(error, 1, "Invalid finished-books request");
     memset(out, 0, sizeof(*out));
     finished_list finished;
-    if (finished_books(context, 1, &finished, error) != 0)
+    if (finished_books(context, 1, 0, &finished, error) != 0)
         return -1;
     size_t i;
     for (i = 0; i < finished.count; ++i) {
