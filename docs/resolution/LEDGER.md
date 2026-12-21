@@ -107,5 +107,6 @@ remediation of InkView/Qt/UI/docs remains in the earlier commits.
 - Local: `sh tools/check.sh` → passes; deliberate `processEvents(` probe failed
   as expected and was reverted.
 - Local: ShellCheck on all shipped/tooling shell scripts → clean.
-- GitHub Actions run `50827959587` on `459f6d0`: `Host tests` success and
-  `Build and package release` success.
+- GitHub Actions run `50830141589` on `3c9a177`: `Host tests` success and
+  `Build and package release` success after adding the consistency test,
+  compression-ratio cap, previous-release pointer, and signature hook.
