@@ -35,12 +35,29 @@ public:
     InvertedCoverProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
 
     QImage requestImage(const QString &id, QSize *size,
-                        const QSize &) override
+                        const QSize &requestedSize) override
     {
+        if (id.isEmpty())
+            return {};
         const QString url = QUrl::fromPercentEncoding(id.toUtf8());
-        QImage image(QUrl(url).toLocalFile());
+        const QString localFile = QUrl(url).toLocalFile();
+        if (localFile.isEmpty())
+            return {};
+        QImage image(localFile);
+        if (image.isNull())
+            return {};
         if (size)
             *size = image.size();
+        if (requestedSize.width() > 0 && requestedSize.height() > 0) {
+            image = image.scaled(requestedSize, Qt::KeepAspectRatio,
+                                 Qt::SmoothTransformation);
+        } else if (requestedSize.width() > 0) {
+            image = image.scaledToWidth(requestedSize.width(),
+                                        Qt::SmoothTransformation);
+        } else if (requestedSize.height() > 0) {
+            image = image.scaledToHeight(requestedSize.height(),
+                                         Qt::SmoothTransformation);
+        }
         image.invertPixels();
         return image;
     }

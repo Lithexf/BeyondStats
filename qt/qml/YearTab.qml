@@ -7,21 +7,24 @@ Item {
 
     property var yb: ({ months: [], total: 0 })
     property int yearNum: new Date().getFullYear()
-    readonly property int thisYear: new Date().getFullYear()
-    readonly property int monthCount: yearNum === thisYear
-                                      ? new Date().getMonth() + 1 : 12
+    property int thisYear: new Date().getFullYear()
+    property int thisMonth: new Date().getMonth() + 1
+    readonly property int monthCount: Math.max(
+        1, yearNum === thisYear ? thisMonth : 12)
+    readonly property bool hasError: stats.lastError !== ""
     readonly property var monthNames: Tr.monthsShort
     readonly property var monthNamesFull: Tr.monthsFull
+
+    signal monthSelected(string title, var books)
 
     function openMonth(idx) {
         var books = ((yb.months || [])[idx]) || [];
         if (books.length === 0)
             return;
-        monthDialog.title = monthNamesFull[idx] + " " + yearNum + "  ·  "
-                            + books.length + (books.length === 1
-                                ? Tr.t(" Buch", " book") : Tr.t(" Bücher", " books"));
-        monthDialog.books = books;
-        monthDialog.visible = true;
+        var title = monthNamesFull[idx] + " " + yearNum + "  ·  "
+                    + books.length + (books.length === 1
+                        ? Tr.t(" Buch", " book") : Tr.t(" Bücher", " books"));
+        monthSelected(title, books);
     }
     readonly property real sideMargin: GlobalValues.defaultViewSideMargin
 
@@ -35,16 +38,32 @@ Item {
     }
 
     function shiftYear(delta) {
-        yearNum += delta;
+        var next = yearNum + delta;
+        if (next < 2015 || next > thisYear)
+            return;
+        yearNum = next;
         refresh();
     }
 
     function refresh() {
-        yb = stats.yearBooks(yearNum);
+        var now = new Date();
+        thisYear = now.getFullYear();
+        thisMonth = now.getMonth() + 1;
+        var data = stats.yearBooks(yearNum);
+        if (data && typeof data === "object" && data.months)
+            yb = data;
     }
 
     Component.onCompleted: refresh()
     onVisibleChanged: if (visible) refresh()
+
+    Connections {
+        target: stats
+        function onDataChanged() {
+            if (tab.visible)
+                tab.refresh();
+        }
+    }
 
     Column {
         id: header
@@ -122,9 +141,36 @@ Item {
         }
     }
 
+    Column {
+        visible: tab.hasError
+        anchors.centerIn: parent
+        width: parent.width - 2 * tab.sideMargin
+        spacing: Global.dp(8)
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.Heading4
+            color: GlobalValues.defaultTextColor
+            wrapMode: Text.Wrap
+            text: Tr.t("Statistiken konnten nicht geladen werden",
+                       "Could not load statistics")
+        }
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.BodyS
+            color: GlobalValues.defaultDisabledTextColor
+            wrapMode: Text.Wrap
+            text: stats.lastError
+        }
+    }
+
     // Month rows: height adapts so everything is visible without scrolling
     Item {
         id: rowsArea
+        visible: !tab.hasError
 
         anchors.top: header.bottom
         anchors.topMargin: Global.dp(10)
@@ -135,8 +181,9 @@ Item {
         anchors.leftMargin: tab.sideMargin
         anchors.rightMargin: tab.sideMargin
 
-        readonly property real rowH: height / tab.monthCount
-        readonly property real barH: Math.min(Global.dp(44), rowH - Global.dp(8))
+        readonly property real rowH: height / Math.max(1, tab.monthCount)
+        readonly property real barH: Math.max(
+            Global.dp(8), Math.min(Global.dp(44), rowH - Global.dp(8)))
 
         Repeater {
             model: tab.monthCount
@@ -185,8 +232,12 @@ Item {
                 Row {
                     anchors.left: monthLabel.right
                     anchors.leftMargin: Global.dp(6)
+                    anchors.right: parent.right
+                    anchors.rightMargin: Global.dp(6)
                     anchors.verticalCenter: parent.verticalCenter
+                    height: Math.max(Global.dp(4), rowsArea.barH - Global.dp(6))
                     spacing: Global.dp(4)
+                    clip: true
 
                     Repeater {
                         model: books
@@ -195,15 +246,18 @@ Item {
                             required property var modelData
 
                             width: height * 0.7
-                            height: rowsArea.barH - Global.dp(6)
+                            height: parent.height
 
                             Image {
                                 id: mini
+                                readonly property string coverUrl: modelData.coverUrl || ""
                                 anchors.fill: parent
-                                source: stats.inverted
-                                        ? "image://inverted-cover/" + encodeURIComponent(modelData.coverUrl || "")
-                                        : modelData.coverUrl || ""
-                                visible: source != "" && status === Image.Ready
+                                source: coverUrl !== ""
+                                        ? (stats.inverted
+                                           ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
+                                           : coverUrl)
+                                        : ""
+                                visible: coverUrl !== "" && status === Image.Ready
                                 fillMode: Image.PreserveAspectCrop
                             }
 
@@ -229,64 +283,6 @@ Item {
                     anchors.fill: parent
                     enabled: books.length > 0
                     onClicked: tab.openMonth(index)
-                }
-            }
-        }
-    }
-
-    // Month dialog: covers side by side, finish date below
-    PanelDialog {
-        id: monthDialog
-
-        property var books: []
-
-        Flow {
-            width: parent.width
-            spacing: Global.dp(16)
-
-            Repeater {
-                model: monthDialog.books
-
-                Column {
-                    required property var modelData
-                    spacing: Global.dp(6)
-
-                    Item {
-                        width: Global.dp(100)
-                        height: Global.dp(150)
-
-                        Image {
-                            id: dlgCover
-                            anchors.fill: parent
-                            source: stats.inverted
-                                    ? "image://inverted-cover/" + encodeURIComponent(modelData.coverUrl || "")
-                                    : modelData.coverUrl || ""
-                            visible: source != "" && status === Image.Ready
-                            fillMode: Image.PreserveAspectFit
-                        }
-
-                        Rectangle {
-                            visible: !dlgCover.visible
-                            anchors.fill: parent
-                            color: "transparent"
-                            border.width: 1
-                            border.color: GlobalValues.defaultBorderColor
-
-                            StyledText {
-                                anchors.centerIn: parent
-                                styledFont: FontStyles.Heading3
-                                color: GlobalValues.defaultDisabledTextColor
-                                text: (modelData.title || "?").charAt(0)
-                            }
-                        }
-                    }
-
-                    StyledText {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        styledFont: FontStyles.BodyS
-                        color: GlobalValues.defaultTextColor
-                        text: modelData.dateStr || ""
-                    }
                 }
             }
         }

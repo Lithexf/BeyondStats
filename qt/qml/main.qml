@@ -17,6 +17,34 @@ Window {
         releaseNotesDialog.visible = releaseNotesDialog.message !== ""
     }
 
+    function dismissTopDialog() {
+        if (restartDialog.visible) {
+            restartDialog.dismiss()
+            return true
+        }
+        if (releaseNotesDialog.visible) {
+            releaseNotesDialog.dismiss()
+            return true
+        }
+        if (updateDialog.visible) {
+            updateDialog.dismiss()
+            return true
+        }
+        if (settingsDialog.visible) {
+            settingsDialog.dismiss()
+            return true
+        }
+        if (dayDialog.visible) {
+            dayDialog.dismiss()
+            return true
+        }
+        if (monthDialog.visible) {
+            monthDialog.dismiss()
+            return true
+        }
+        return false
+    }
+
     AppHeader {
         id: appHeader
 
@@ -73,6 +101,12 @@ Window {
         height: GlobalValues.defaultListItemHeight
 
         property int current: 0
+        onCurrentChanged: {
+            if (dayDialog.visible)
+                dayDialog.dismiss()
+            if (monthDialog.visible)
+                monthDialog.dismiss()
+        }
 
         Row {
             anchors.fill: parent
@@ -132,12 +166,12 @@ Window {
         focus: true
 
         Keys.onPressed: function (event) {
-            if (event.key === Qt.Key_Back || event.key === Qt.Key_Escape
-                    || event.key === Qt.Key_Home) {
+            if (event.key === Qt.Key_Home) {
                 event.accepted = true;
-                if (releaseNotesDialog.visible)
-                    releaseNotesDialog.dismiss()
-                else
+                Qt.quit();
+            } else if (event.key === Qt.Key_Back || event.key === Qt.Key_Escape) {
+                event.accepted = true;
+                if (!root.dismissTopDialog())
                     Qt.quit();
             }
         }
@@ -155,11 +189,21 @@ Window {
         CalendarTab {
             anchors.fill: parent
             visible: tabBar.current === 2
+            onDaySelected: function (title, entry) {
+                dayDialog.title = title;
+                dayDialog.entry = entry;
+                dayDialog.visible = true;
+            }
         }
 
         YearTab {
             anchors.fill: parent
             visible: tabBar.current === 3
+            onMonthSelected: function (title, books) {
+                monthDialog.title = title;
+                monthDialog.books = books;
+                monthDialog.visible = true;
+            }
         }
     }
 
@@ -246,7 +290,7 @@ Window {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: {
-                        updateDialog.visible = false
+                        updateDialog.dismiss()
                         settingsDialog.refresh()
                         settingsDialog.visible = true
                         stats.installUpdate()
@@ -270,7 +314,7 @@ Window {
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: updateDialog.visible = false
+                    onClicked: updateDialog.dismiss()
                 }
             }
         }
@@ -383,20 +427,26 @@ Window {
                 return Tr.t("Better Stats ist aktuell.", "Better Stats is up to date.")
             if (stats.updateState !== "error")
                 return Tr.t("Noch nicht geprüft.", "Not checked yet.")
-            if (stats.updateError === -1)
+            if (stats.updateErrorKey === "network" || stats.updateError === -1)
                 return Tr.t("Keine WLAN-Verbindung.", "No Wi-Fi connection.")
-            if (stats.updateError === -2)
+            if (stats.updateErrorKey === "download" || stats.updateError === -2)
                 return Tr.t("Download fehlgeschlagen.", "Download failed.")
-            if (stats.updateError === -3)
+            if (stats.updateErrorKey === "response" || stats.updateError === -3)
                 return Tr.t("Release-Antwort ungültig.", "Invalid release response.")
-            if (stats.updateError === -4)
+            if (stats.updateErrorKey === "asset" || stats.updateError === -4)
                 return Tr.t("Kein passendes Update-Paket gefunden.",
                             "No matching update package found.")
-            if (stats.updateError === -5)
+            if (stats.updateErrorKey === "corrupt" || stats.updateError === -5)
                 return Tr.t("Update-Paket ist beschädigt.", "Update package is damaged.")
-            if (stats.updateError === -7)
+            if (stats.updateErrorKey === "unsupported" || stats.updateError === -7)
                 return Tr.t("Diese Firmware unterstützt WLAN-Updates nicht.",
                             "This firmware does not support Wi-Fi updates.")
+            if (stats.updateErrorKey === "settings")
+                return Tr.t("Update-Einstellung konnte nicht gespeichert werden.",
+                            "Could not save update setting.")
+            if (stats.updateErrorKey === "restart")
+                return Tr.t("Update installiert, aber Neustart fehlgeschlagen. Bitte manuell neu starten.",
+                            "Update installed, but restart failed. Please restart manually.")
             return Tr.t("Update konnte nicht installiert werden.",
                         "The update could not be installed.")
         }
@@ -446,11 +496,16 @@ Window {
         }
 
         StyledText {
-            visible: settingsDialog.status.enabled !== true
-                     && settingsDialog.status.message !== ""
+            readonly property bool isThirdPartyNote:
+                settingsDialog.status.message === "KOReader association detected"
+                || settingsDialog.status.message === "Another reader is registered"
+            visible: settingsDialog.status.message !== ""
+                     && (!isThirdPartyNote || settingsDialog.status.enabled !== true)
             width: parent.width
             styledFont: FontStyles.BodyS
-            color: GlobalValues.defaultDisabledTextColor
+            color: isThirdPartyNote
+                   ? GlobalValues.defaultDisabledTextColor
+                   : GlobalValues.defaultTextColor
             wrapMode: Text.Wrap
             text: settingsDialog.status.message === "KOReader association detected"
                 ? Tr.t("KOReader ist eingetragen. Beim Aktivieren bleibt KOReader Standard.",
@@ -512,7 +567,8 @@ Window {
         }
 
         Rectangle {
-            property bool busy: stats.updateState === "checking"
+            property bool busy: stats.updateBusy
+                                || stats.updateState === "checking"
                                 || stats.updateState === "downloading"
                                 || stats.updateState === "restarting"
             width: parent.width
@@ -538,7 +594,7 @@ Window {
         }
 
         Rectangle {
-            visible: stats.updateState === "available"
+            visible: stats.updateState === "available" && !stats.updateBusy
             width: parent.width
             height: visible ? Global.dp(48) : 0
             color: GlobalValues.defaultTextColor
@@ -553,6 +609,131 @@ Window {
             MouseArea {
                 anchors.fill: parent
                 onClicked: stats.installUpdate()
+            }
+        }
+    }
+
+    // Day dialog: covers side by side, only the reading time per book below;
+    // total time is in the title row.
+    PanelDialog {
+        id: dayDialog
+
+        property var entry: ({ secs: 0, books: [] })
+
+        Flow {
+            width: parent.width
+            spacing: Global.dp(16)
+
+            Repeater {
+                model: dayDialog.entry.books || []
+
+                Column {
+                    required property var modelData
+                    spacing: Global.dp(6)
+
+                    Item {
+                        width: Global.dp(100)
+                        height: Global.dp(150)
+
+                        Image {
+                            id: dayDlgCover
+                            readonly property string coverUrl: modelData.coverUrl || ""
+                            anchors.fill: parent
+                            source: coverUrl !== ""
+                                    ? (stats.inverted
+                                       ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
+                                       : coverUrl)
+                                    : ""
+                            visible: coverUrl !== "" && status === Image.Ready
+                            sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
+                            fillMode: Image.PreserveAspectFit
+                        }
+
+                        Rectangle {
+                            visible: !dayDlgCover.visible
+                            anchors.fill: parent
+                            color: "transparent"
+                            border.width: 1
+                            border.color: GlobalValues.defaultBorderColor
+
+                            StyledText {
+                                anchors.centerIn: parent
+                                styledFont: FontStyles.Heading3
+                                color: GlobalValues.defaultDisabledTextColor
+                                text: (modelData.title || "?").charAt(0)
+                            }
+                        }
+                    }
+
+                    StyledText {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        styledFont: FontStyles.BodyS
+                        color: GlobalValues.defaultTextColor
+                        text: Tr.fmtHM(modelData.secs)
+                    }
+                }
+            }
+        }
+    }
+
+    // Month dialog: covers side by side, finish date below
+    PanelDialog {
+        id: monthDialog
+
+        property var books: []
+
+        Flow {
+            width: parent.width
+            spacing: Global.dp(16)
+
+            Repeater {
+                model: monthDialog.books
+
+                Column {
+                    required property var modelData
+                    spacing: Global.dp(6)
+
+                    Item {
+                        width: Global.dp(100)
+                        height: Global.dp(150)
+
+                        Image {
+                            id: monthDlgCover
+                            readonly property string coverUrl: modelData.coverUrl || ""
+                            anchors.fill: parent
+                            source: coverUrl !== ""
+                                    ? (stats.inverted
+                                       ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
+                                       : coverUrl)
+                                    : ""
+                            visible: coverUrl !== "" && status === Image.Ready
+                            sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
+                            fillMode: Image.PreserveAspectFit
+                        }
+
+                        Rectangle {
+                            visible: !monthDlgCover.visible
+                            anchors.fill: parent
+                            color: "transparent"
+                            border.width: 1
+                            border.color: GlobalValues.defaultBorderColor
+
+                            StyledText {
+                                anchors.centerIn: parent
+                                styledFont: FontStyles.Heading3
+                                color: GlobalValues.defaultDisabledTextColor
+                                text: (modelData.title || "?").charAt(0)
+                            }
+                        }
+                    }
+
+                    StyledText {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        styledFont: FontStyles.BodyS
+                        color: GlobalValues.defaultTextColor
+                        text: modelData.dateStr || ""
+                    }
+                }
             }
         }
     }

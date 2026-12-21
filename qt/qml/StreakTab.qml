@@ -14,8 +14,13 @@ Item {
     })
     property int yearNum: new Date().getFullYear()
     property int monthNum: new Date().getMonth() + 1
-    property int activeDayIndex: -1
+    property int dayNum: new Date().getDate()
+    property int hoveredDayIndex: -1
+    property int selectedDayIndex: -1
+    readonly property int activeDayIndex: hoveredDayIndex >= 0
+                                          ? hoveredDayIndex : selectedDayIndex
     property bool hasAutoScrolled: false
+    readonly property bool hasError: stats.lastError !== ""
     readonly property real sideMargin: GlobalValues.defaultViewSideMargin
 
     function fmtHours(hours) {
@@ -115,13 +120,19 @@ Item {
 
     function refresh() {
         var now = new Date();
-        yearNum = now.getFullYear();
+        var newYear = now.getFullYear();
+        if (newYear !== yearNum)
+            hasAutoScrolled = false;
+        yearNum = newYear;
         monthNum = now.getMonth() + 1;
+        dayNum = now.getDate();
         var data = stats.year(yearNum);
-        if (data && typeof data === "object")
+        if (data && typeof data === "object" && (data.ndays || 0) > 0)
             yr = data;
-        if (activeDayIndex >= (yr.ndays || 0))
-            activeDayIndex = -1;
+        if (hoveredDayIndex >= (yr.ndays || 0))
+            hoveredDayIndex = -1;
+        if (selectedDayIndex >= (yr.ndays || 0))
+            selectedDayIndex = -1;
         if (!hasAutoScrolled) {
             hasAutoScrolled = true;
             Qt.callLater(scrollToCurrentWeek);
@@ -132,13 +143,15 @@ Item {
     onVisibleChanged: if (visible) refresh()
     Component.onDestruction: {
         dayRolloverTimer.stop();
-        activeDayIndex = -1;
+        hoveredDayIndex = -1;
+        selectedDayIndex = -1;
     }
 
     Connections {
         target: stats
         function onDataChanged() {
-            tab.refresh();
+            if (tab.visible)
+                tab.refresh();
         }
     }
 
@@ -150,14 +163,42 @@ Item {
         onTriggered: {
             var now = new Date();
             if (now.getFullYear() !== tab.yearNum
-                    || (now.getMonth() + 1) !== tab.monthNum)
+                    || (now.getMonth() + 1) !== tab.monthNum
+                    || now.getDate() !== tab.dayNum)
                 tab.refresh();
+        }
+    }
+
+    Column {
+        visible: tab.hasError
+        anchors.centerIn: parent
+        width: parent.width - 2 * tab.sideMargin
+        spacing: Global.dp(8)
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.Heading4
+            color: GlobalValues.defaultTextColor
+            wrapMode: Text.Wrap
+            text: Tr.t("Statistiken konnten nicht geladen werden",
+                       "Could not load statistics")
+        }
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.BodyS
+            color: GlobalValues.defaultDisabledTextColor
+            wrapMode: Text.Wrap
+            text: stats.lastError
         }
     }
 
     // Top section: 6-metric responsive grid + streak summary
     Column {
         id: headBlock
+        visible: !tab.hasError
 
         anchors.top: parent.top
         anchors.left: parent.left
@@ -247,8 +288,9 @@ Item {
     }
 
     // Legend pinned to the bottom edge
-    Row {
+    Flow {
         id: legend
+        visible: !tab.hasError
 
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Global.dp(14)
@@ -256,7 +298,7 @@ Item {
         anchors.right: parent.right
         anchors.leftMargin: tab.sideMargin
         anchors.rightMargin: tab.sideMargin
-        spacing: Global.dp(18)
+        spacing: Global.dp(16)
 
         Repeater {
             model: [
@@ -300,6 +342,8 @@ Item {
     // scrollable on narrow screens so cells stay legible and evenly sized.
     Item {
         id: heatmapSection
+        visible: !tab.hasError
+        clip: true
 
         anchors.top: headBlock.bottom
         anchors.topMargin: Global.dp(14)
@@ -309,6 +353,9 @@ Item {
         anchors.right: parent.right
         anchors.leftMargin: tab.sideMargin
         anchors.rightMargin: tab.sideMargin
+
+        readonly property real maxFlickH: Math.max(
+            0, height - heatmapHeader.height - Global.dp(18))
 
         Item {
             id: heatmapHeader
@@ -329,10 +376,14 @@ Item {
                        ? GlobalValues.defaultTextColor
                        : GlobalValues.defaultDisabledTextColor
                 elide: Text.ElideRight
-                text: tab.activeDayIndex >= 0
-                      ? tab.tooltipText()
-                      : ((Number(tab.yr.daysRead) || 0)
-                         + Tr.t(" LESETAGE IN ", " READING DAYS IN ") + tab.yearNum)
+                text: {
+                    if (tab.activeDayIndex >= 0)
+                        return tab.tooltipText();
+                    var days = Number(tab.yr.daysRead) || 0;
+                    return days + (days === 1
+                        ? Tr.t(" LESETAG IN ", " READING DAY IN ")
+                        : Tr.t(" LESETAGE IN ", " READING DAYS IN ")) + tab.yearNum;
+                }
             }
 
             Row {
@@ -392,7 +443,7 @@ Item {
             anchors.right: parent.right
             anchors.bottom: scrollTrack.top
             anchors.bottomMargin: scrollTrack.visible ? Global.dp(6) : 0
-            height: heatmap.totalH
+            height: Math.min(heatmap.totalH, heatmapSection.maxFlickH)
             contentWidth: heatmap.totalW
             contentHeight: heatmap.totalH
             flickableDirection: Flickable.HorizontalFlick
@@ -410,16 +461,15 @@ Item {
                 readonly property real labelH: Global.dp(24)
                 readonly property real minCell: Global.dp(16)
                 readonly property real maxCell: Global.dp(24)
-                readonly property real availH:
-                    Math.max(Global.dp(80), heatmapSection.height - Global.dp(46))
+                readonly property real availH: Math.max(0, heatmapSection.maxFlickH)
                 readonly property real cellFromW:
                     heatmapFlick.width / (totalWeeks + (totalWeeks - 1) * 0.18)
                 readonly property real cellFromH:
-                    (availH - labelH) / (7 + 6 * 0.18)
+                    Math.max(0, (availH - labelH) / (7 + 6 * 0.18))
                 readonly property real cell:
                     cellFromW >= minCell
-                    ? Math.max(Global.dp(10), Math.min(cellFromW, Math.min(cellFromH, maxCell)))
-                    : Math.max(Global.dp(12), Math.min(Math.max(minCell, Math.min(cellFromH, maxCell)), cellFromH))
+                    ? Math.max(Global.dp(4), Math.min(cellFromW, cellFromH, maxCell))
+                    : Math.max(Global.dp(4), Math.min(cellFromH, maxCell))
                 readonly property real gap: Math.max(1, cell * 0.18)
                 readonly property real gridH: 7 * cell + 6 * gap
                 readonly property real totalW:
@@ -468,17 +518,17 @@ Item {
                         HoverHandler {
                             onHoveredChanged: {
                                 if (hovered)
-                                    tab.activeDayIndex = index;
-                                else if (tab.activeDayIndex === index)
-                                    tab.activeDayIndex = -1;
+                                    tab.hoveredDayIndex = index;
+                                else if (tab.hoveredDayIndex === index)
+                                    tab.hoveredDayIndex = -1;
                             }
                         }
 
                         MouseArea {
                             anchors.fill: parent
                             onClicked: {
-                                tab.activeDayIndex =
-                                    tab.activeDayIndex === index ? -1 : index;
+                                tab.selectedDayIndex =
+                                    tab.selectedDayIndex === index ? -1 : index;
                             }
                         }
                     }

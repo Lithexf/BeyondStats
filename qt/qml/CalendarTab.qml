@@ -7,26 +7,39 @@ Item {
 
     property int year: new Date().getFullYear()
     property int month: new Date().getMonth() + 1
-    property var m: ({ ndays: 30, firstWeekday: 0, days: [], books: [] })
-    readonly property int thisYear: new Date().getFullYear()
-    readonly property int thisMonth: new Date().getMonth() + 1
+    property var m: ({ ndays: 30, firstWeekday: 0, days: [] })
+    property int thisYear: new Date().getFullYear()
+    property int thisMonth: new Date().getMonth() + 1
+    readonly property bool canGoBack: year > 1970 || (year === 1970 && month > 1)
     readonly property bool canAdvance: year < thisYear
                                        || (year === thisYear
                                            && month < thisMonth)
+    readonly property bool hasError: stats.lastError !== ""
 
     readonly property var monthNames: Tr.monthsFull
 
+    signal daySelected(string title, var entry)
+
     function refresh() {
-        m = stats.month(year, month);
+        var now = new Date();
+        thisYear = now.getFullYear();
+        thisMonth = now.getMonth() + 1;
+        var data = stats.month(year, month);
+        if (data && typeof data === "object" && (data.ndays || 0) > 0)
+            m = data;
     }
 
     function shiftMonth(delta) {
         if (delta > 0 && !canAdvance)
             return;
+        if (delta < 0 && !canGoBack)
+            return;
         var mo = month + delta;
         var y = year;
         if (mo < 1) { mo = 12; y--; }
         if (mo > 12) { mo = 1; y++; }
+        if (y < 1970)
+            return;
         month = mo;
         year = y;
         refresh();
@@ -35,7 +48,16 @@ Item {
     Component.onCompleted: refresh()
     onVisibleChanged: if (visible) refresh()
 
-    readonly property int rows: Math.ceil((m.firstWeekday + m.ndays) / 7)
+    Connections {
+        target: stats
+        function onDataChanged() {
+            if (tab.visible)
+                tab.refresh();
+        }
+    }
+
+    readonly property int rows: Math.max(
+        1, Math.ceil(((m.firstWeekday || 0) + (m.ndays || 0)) / 7))
     readonly property real sideMargin: GlobalValues.defaultViewSideMargin
 
     // Month row with large paging zones
@@ -53,6 +75,7 @@ Item {
             anchors.leftMargin: tab.sideMargin
             styledFont: FontStyles.Heading3
             color: GlobalValues.defaultTextColor
+            opacity: tab.canGoBack ? 1.0 : 0.3
             text: "‹"
         }
 
@@ -78,6 +101,7 @@ Item {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             width: parent.width / 3
+            enabled: tab.canGoBack
             onClicked: tab.shiftMonth(-1)
         }
 
@@ -91,9 +115,36 @@ Item {
         }
     }
 
+    Column {
+        visible: tab.hasError
+        anchors.centerIn: parent
+        width: parent.width - 2 * tab.sideMargin
+        spacing: Global.dp(8)
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.Heading4
+            color: GlobalValues.defaultTextColor
+            wrapMode: Text.Wrap
+            text: Tr.t("Statistiken konnten nicht geladen werden",
+                       "Could not load statistics")
+        }
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.BodyS
+            color: GlobalValues.defaultDisabledTextColor
+            wrapMode: Text.Wrap
+            text: stats.lastError
+        }
+    }
+
     // Weekday headers
     Row {
         id: weekdayRow
+        visible: !tab.hasError
 
         anchors.top: monthRow.bottom
         anchors.left: parent.left
@@ -123,15 +174,16 @@ Item {
     function fmtHM(secs) { return Tr.fmtHM(secs); }
 
     function openDay(day, entry) {
-        dayDialog.title = day + ". " + monthNames[month - 1]
-                          + "  ·  " + fmtHM(entry.secs);
-        dayDialog.entry = entry;
-        dayDialog.visible = true;
+        var dateLabel = Tr.de
+            ? (day + ". " + monthNames[month - 1])
+            : (monthNames[month - 1] + " " + day);
+        daySelected(dateLabel + "  ·  " + fmtHM(entry.secs), entry);
     }
 
     // Grid: the cover of the most-read book per reading day
     Item {
         id: grid
+        visible: !tab.hasError
 
         anchors.top: weekdayRow.bottom
         anchors.topMargin: Global.dp(6)
@@ -191,11 +243,15 @@ Item {
 
                     Image {
                         id: coverImg
+                        readonly property string coverUrl:
+                            cell.topBook ? (cell.topBook.coverUrl || "") : ""
                         anchors.fill: parent
-                        source: stats.inverted
-                                ? "image://inverted-cover/" + encodeURIComponent(cell.topBook ? (cell.topBook.coverUrl || "") : "")
-                                : cell.topBook ? (cell.topBook.coverUrl || "") : ""
-                        visible: source != "" && status === Image.Ready
+                        source: coverUrl !== ""
+                                ? (stats.inverted
+                                   ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
+                                   : coverUrl)
+                                : ""
+                        visible: coverUrl !== "" && status === Image.Ready
                         fillMode: Image.PreserveAspectFit
                         horizontalAlignment: Image.AlignRight
                     }
@@ -240,65 +296,6 @@ Item {
                     anchors.fill: parent
                     enabled: (cell.entry.secs || 0) > 0
                     onClicked: tab.openDay(cell.day, cell.entry)
-                }
-            }
-        }
-    }
-
-    // Day dialog: covers side by side, only the reading time per book below;
-    // total time is in the title row.
-    PanelDialog {
-        id: dayDialog
-
-        property var entry: ({ secs: 0, books: [] })
-
-        Flow {
-            width: parent.width
-            spacing: Global.dp(16)
-
-            Repeater {
-                model: dayDialog.entry.books || []
-
-                Column {
-                    required property var modelData
-                    spacing: Global.dp(6)
-
-                    Item {
-                        width: Global.dp(100)
-                        height: Global.dp(150)
-
-                        Image {
-                            id: dlgCover
-                            anchors.fill: parent
-                            source: stats.inverted
-                                    ? "image://inverted-cover/" + encodeURIComponent(modelData.coverUrl || "")
-                                    : modelData.coverUrl || ""
-                            visible: source != "" && status === Image.Ready
-                            fillMode: Image.PreserveAspectFit
-                        }
-
-                        Rectangle {
-                            visible: !dlgCover.visible
-                            anchors.fill: parent
-                            color: "transparent"
-                            border.width: 1
-                            border.color: GlobalValues.defaultBorderColor
-
-                            StyledText {
-                                anchors.centerIn: parent
-                                styledFont: FontStyles.Heading3
-                                color: GlobalValues.defaultDisabledTextColor
-                                text: (modelData.title || "?").charAt(0)
-                            }
-                        }
-                    }
-
-                    StyledText {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        styledFont: FontStyles.BodyS
-                        color: GlobalValues.defaultTextColor
-                        text: tab.fmtHM(modelData.secs)
-                    }
                 }
             }
         }

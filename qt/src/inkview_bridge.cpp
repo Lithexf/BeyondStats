@@ -1,6 +1,8 @@
 #include "inkview_bridge.h"
 
 #include <dlfcn.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 
 #include <inkview.h>
 
@@ -40,24 +42,52 @@ void rebootPocketBook()
 bool isScreenInverted()
 {
     using GetScreenModeInversion = bool (*)();
-    auto getInversion = reinterpret_cast<GetScreenModeInversion>(
-        dlsym(inkViewLibrary(), "IvGetScreenModeInversion"));
+    static const GetScreenModeInversion getInversion = []() {
+        void *lib = inkViewLibrary();
+        return lib ? reinterpret_cast<GetScreenModeInversion>(
+                         dlsym(lib, "IvGetScreenModeInversion"))
+                   : nullptr;
+    }();
     if (getInversion)
         return getInversion();
 
-    iconfig *cfg = OpenConfig("/mnt/ext1/system/config/global.cfg", nullptr);
-    if (!cfg)
+    static constexpr const char *kGlobalCfg = "/mnt/ext1/system/config/global.cfg";
+    static bool hasCached = false;
+    static bool cachedInverted = false;
+    static time_t cachedMtime = 0;
+    static off_t cachedSize = -1;
+
+    struct stat st {};
+    if (stat(kGlobalCfg, &st) != 0) {
+        hasCached = false;
+        cachedInverted = false;
+        cachedMtime = 0;
+        cachedSize = -1;
         return false;
-    const bool inverted = ReadInt(cfg, "screen_mode_inverted", 0) != 0;
+    }
+    if (hasCached && st.st_mtime == cachedMtime && st.st_size == cachedSize)
+        return cachedInverted;
+
+    iconfig *cfg = OpenConfig(kGlobalCfg, nullptr);
+    if (!cfg)
+        return cachedInverted;
+    cachedInverted = ReadInt(cfg, "screen_mode_inverted", 0) != 0;
     CloseConfigNoSave(cfg);
-    return inverted;
+    cachedMtime = st.st_mtime;
+    cachedSize = st.st_size;
+    hasCached = true;
+    return cachedInverted;
 }
 
 void enableScreenInversion()
 {
     using SetAppCapability = void (*)(int);
-    auto setCapability = reinterpret_cast<SetAppCapability>(
-        dlsym(inkViewLibrary(), "IvSetAppCapability"));
+    static const SetAppCapability setCapability = []() {
+        void *lib = inkViewLibrary();
+        return lib ? reinterpret_cast<SetAppCapability>(
+                         dlsym(lib, "IvSetAppCapability"))
+                   : nullptr;
+    }();
     if (setCapability)
         setCapability(1); // APP_CAPABILITY_SUPPORT_SCREEN_INVERSION
 }

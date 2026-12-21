@@ -1,10 +1,12 @@
 #include "installer.h"
 
+#include <QByteArray>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 
 extern "C" {
 #include "autostart.h"
@@ -12,19 +14,33 @@ extern "C" {
 
 namespace {
 
-constexpr const char *kAppPath = "/mnt/ext1/applications/BetterStats.app";
-constexpr const char *kIconDir = "/mnt/ext1/applications/icons";
+constexpr const char *kDefaultInstallRoot = "/mnt/ext1";
 constexpr const char *kIconRel = "applications/icons/betterstats.bmp";
 constexpr const char *kIconFocusedRel = "applications/icons/betterstats_f.bmp";
-constexpr const char *kIconPath =
-    "/mnt/ext1/applications/icons/betterstats.bmp";
-constexpr const char *kIconFocusedPath =
-    "/mnt/ext1/applications/icons/betterstats_f.bmp";
-constexpr const char *kViewJson =
-    "/mnt/ext1/system/config/desktop/view.json";
-constexpr const char *kBackup =
-    "/mnt/ext1/system/config/desktop/view.json.betterstats-backup";
 constexpr const char *kAppId = "U_betterstats";
+
+QString installRoot()
+{
+    const QByteArray env = qgetenv("BETTERSTATS_INSTALL_ROOT");
+    QString root = env.isEmpty() ? QString::fromLatin1(kDefaultInstallRoot)
+                                 : QString::fromUtf8(env);
+    while (root.size() > 1 && root.endsWith(QLatin1Char('/')))
+        root.chop(1);
+    return root;
+}
+
+bool writeFileAtomically(const QString &path, const QByteArray &data)
+{
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly))
+        return false;
+    const qint64 written = out.write(data);
+    if (written != data.size()) {
+        out.cancelWriting();
+        return false;
+    }
+    return out.commit();
+}
 
 /* Compare rather than skip when the file is already there: the icons ship with
  * the app and change between releases, so an existing install must pick the new
@@ -43,14 +59,19 @@ void writeResourceIfChanged(const QString &resource, const QString &dest)
         if (same)
             return;
     }
-    QFile out(dest);
-    if (out.open(QIODevice::WriteOnly))
-        out.write(data);
+    writeFileAtomically(dest, data);
 }
 
-void patchViewJson()
+void patchViewJson(const QString &rootDir)
 {
-    QFile file{QLatin1String(kViewJson)};
+    const QString viewJsonPath =
+        rootDir + QStringLiteral("/system/config/desktop/view.json");
+    const QString backupPath =
+        rootDir + QStringLiteral("/system/config/desktop/view.json.betterstats-backup");
+    const QString appPath =
+        rootDir + QStringLiteral("/applications/BetterStats.app");
+
+    QFile file{viewJsonPath};
     if (!file.open(QIODevice::ReadOnly))
         return;
     const QByteArray raw = file.readAll();
@@ -63,11 +84,13 @@ void patchViewJson()
     QJsonObject apps = root.value(QStringLiteral("applications")).toObject();
     if (apps.contains(QLatin1String(kAppId)))
         return;
-    if (!QFile::exists(QLatin1String(kBackup)))
-        QFile::copy(QLatin1String(kViewJson), QLatin1String(kBackup));
+    if (!QFile::exists(backupPath)) {
+        if (!QFile::copy(viewJsonPath, backupPath))
+            return;
+    }
 
     QJsonObject entry;
-    entry[QStringLiteral("path")] = QLatin1String(kAppPath);
+    entry[QStringLiteral("path")] = appPath;
     entry[QStringLiteral("title")] = QStringLiteral("Better Stats");
     entry[QStringLiteral("icon")] =
         QJsonObject{{QStringLiteral("path"), QLatin1String(kIconRel)}};
@@ -87,10 +110,8 @@ void patchViewJson()
         view[QStringLiteral("groups")] = groups;
         root[QStringLiteral("view")] = view;
     }
-    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-        file.close();
-    }
+    const QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    writeFileAtomically(viewJsonPath, payload);
 }
 
 AutostartStatus fromCore(const bs_autostart_status &source)
@@ -106,12 +127,14 @@ AutostartStatus fromCore(const bs_autostart_status &source)
 
 void ensureRegistered()
 {
-    QDir().mkpath(QLatin1String(kIconDir));
+    const QString root = installRoot();
+    const QString iconDir = root + QStringLiteral("/applications/icons");
+    QDir().mkpath(iconDir);
     writeResourceIfChanged(QStringLiteral(":/betterstats.bmp"),
-                           QLatin1String(kIconPath));
+                           iconDir + QStringLiteral("/betterstats.bmp"));
     writeResourceIfChanged(QStringLiteral(":/betterstats_f.bmp"),
-                           QLatin1String(kIconFocusedPath));
-    patchViewJson();
+                           iconDir + QStringLiteral("/betterstats_f.bmp"));
+    patchViewJson(root);
 }
 
 AutostartStatus autostartStatus()

@@ -9,20 +9,64 @@ Item {
     property var books: []
     property int bookIdx: 0
     property var book: books.length > 0 ? books[bookIdx] : ({})
+    property string errorMessage: stats.lastError
+    readonly property bool hasError: errorMessage !== "" || stats.lastError !== ""
 
     function refresh() {
-        ov = stats.overall();
-        books = stats.readingBooks();
-        if (bookIdx >= books.length)
-            bookIdx = Math.max(0, books.length - 1);
+        var o = stats.overall();
+        var err = stats.lastError;
+        if (o && Object.keys(o).length > 0)
+            ov = o;
+        var b = stats.readingBooks();
+        if (stats.lastError === "" && err === "") {
+            books = b;
+            if (bookIdx >= books.length)
+                bookIdx = Math.max(0, books.length - 1);
+        }
+        errorMessage = stats.lastError !== "" ? stats.lastError : err;
     }
 
     Component.onCompleted: refresh()
     onVisibleChanged: if (visible) refresh()
 
+    Connections {
+        target: stats
+        function onDataChanged() {
+            if (tab.visible)
+                tab.refresh();
+        }
+    }
+
+    Column {
+        visible: tab.hasError
+        anchors.centerIn: parent
+        width: parent.width - 2 * GlobalValues.defaultViewSideMargin
+        spacing: Global.dp(8)
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.Heading4
+            color: GlobalValues.defaultTextColor
+            wrapMode: Text.Wrap
+            text: Tr.t("Statistiken konnten nicht geladen werden",
+                       "Could not load statistics")
+        }
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.BodyS
+            color: GlobalValues.defaultDisabledTextColor
+            wrapMode: Text.Wrap
+            text: tab.errorMessage !== "" ? tab.errorMessage : stats.lastError
+        }
+    }
+
     // No scrolling: content fits on one screen (tabs instead of a scroll view)
     Item {
         anchors.fill: parent
+        visible: !tab.hasError
 
         Column {
             anchors.top: parent.top
@@ -91,12 +135,16 @@ Item {
 
                     Image {
                         id: cover
-                        source: stats.inverted
-                                ? "image://inverted-cover/" + encodeURIComponent(tab.book.coverUrl || "")
-                                : tab.book.coverUrl || ""
-                        visible: (tab.book.coverUrl || "") !== ""
+                        readonly property string coverUrl: tab.book.coverUrl || ""
+                        source: coverUrl !== ""
+                                ? (stats.inverted
+                                   ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
+                                   : coverUrl)
+                                : ""
+                        visible: coverUrl !== "" && status !== Image.Error
                         width: Global.dp(110)
                         height: Global.dp(165)
+                        sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
                         fillMode: Image.PreserveAspectFit
                     }
 
@@ -128,7 +176,8 @@ Item {
                         StyledText {
                             styledFont: FontStyles.Body
                             color: GlobalValues.defaultTextColor
-                            text: Tr.t("Fortschritt: ", "Progress: ") + (tab.book.percent || 0) + " %"
+                            text: Tr.t("Fortschritt: ", "Progress: ")
+                                  + Math.max(0, Math.min(100, tab.book.percent || 0)) + " %"
                         }
 
                         ProgressBar {
@@ -136,10 +185,12 @@ Item {
                             height: Global.dp(10)
                             minValue: 0
                             maxValue: 100
-                            value: tab.book.percent > 0 && width > 0
-                                   ? Math.max(tab.book.percent,
-                                              maxValue * height / width)
-                                   : 0
+                            value: {
+                                var pct = Math.max(0, Math.min(100, tab.book.percent || 0));
+                                return pct > 0 && width > 0
+                                       ? Math.max(pct, maxValue * height / width)
+                                       : 0;
+                            }
                         }
 
                         StyledText {
@@ -280,7 +331,7 @@ Item {
                         width: Global.dp(110)
                         height: width
 
-                        property real frac: tab.ov.finishedFrac || 0
+                        property real frac: Math.max(0, Math.min(1, Number(tab.ov.finishedFrac) || 0))
 
                         onFracChanged: donutCanvas.requestPaint()
 

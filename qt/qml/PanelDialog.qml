@@ -38,7 +38,7 @@ Item {
         width: Math.min(GlobalValues.defaultDialogWidth,
                         dlg.width - Global.dp(40))
         height: Math.min(
-            Global.dp(88) + contentSlot.implicitHeight
+            Global.dp(96) + contentSlot.implicitHeight
             + (footerSlot.implicitHeight > 0
                ? Global.dp(12) + footerSlot.implicitHeight : 0),
             dlg.height - Global.dp(80))
@@ -57,7 +57,7 @@ Item {
             anchors.topMargin: Global.dp(16)
             anchors.leftMargin: Global.dp(20)
             anchors.rightMargin: Global.dp(20)
-            height: Global.dp(40)
+            height: Global.dp(48)
 
             StyledText {
                 anchors.verticalCenter: parent.verticalCenter
@@ -72,7 +72,7 @@ Item {
             Item {
                 id: closeBox
                 anchors.right: parent.right
-                anchors.top: parent.top
+                anchors.verticalCenter: parent.verticalCenter
                 width: Global.dp(48)
                 height: Global.dp(48)
 
