@@ -241,8 +241,10 @@ int main(void)
                        " FROM sessions WHERE start_time=82500") == 1);
     assert(q1(t.stats, "SELECT date(end_time,'unixepoch','localtime')='1970-01-02'"
                        " FROM sessions WHERE start_time=82800") == 1);
-    /* the new row continues the page count instead of restarting it */
-    assert(q1(t.stats, "SELECT pages_start FROM sessions WHERE start_time=82800") == 22);
+    /* Day 1 keeps the pre-midnight page (20) and Day 2 receives its actual pages (20 -> 22). */
+    assert(q1(t.stats, "SELECT pages_end FROM sessions WHERE start_time=82500") == 20);
+    assert(q1(t.stats, "SELECT pages_start FROM sessions WHERE start_time=82800") == 20);
+    assert(q1(t.stats, "SELECT pages_end FROM sessions WHERE start_time=82800") == 22);
 
     /* A deleted book loses its files row, so the firmware can no longer supply
      * a cover key -- but the image we cached under it is still on disk. The
@@ -526,22 +528,169 @@ int main(void)
     assert(o.session_count == 1);
     assert(o.avg_session_min > 1.332 && o.avg_session_min < 1.334);
 
-    /* Streak: anchored at today, one day of gap ends it, < 60 s/day never counts */
-    ex(t.stats, "DELETE FROM sessions");
-    ex(t.stats, "INSERT INTO sessions (book_id,start_time,end_time,active_seconds)"
-                " VALUES (7, strftime('%s','now','-2 days'),"
-                "            strftime('%s','now','-2 days'), 120)");
-    assert(stats_overall(t.stats, &o) == 0);
-    assert(o.streak_days == 0);
-    ex(t.stats, "DELETE FROM sessions");
-    ex(t.stats, "INSERT INTO sessions (book_id,start_time,end_time,active_seconds)"
-                " VALUES (7, strftime('%s','now'), strftime('%s','now'), 120),"
-                "        (7, strftime('%s','now','-1 days'),"
-                "            strftime('%s','now','-1 days'), 120),"
-                "        (7, strftime('%s','now','-2 days'),"
-                "            strftime('%s','now','-2 days'), 30)");
-    assert(stats_overall(t.stats, &o) == 0);
-    assert(o.streak_days == 2);
+    /* WAL mode, schema version, indexes, and read-only open */
+    assert(q1(t.stats, "PRAGMA user_version") >= 1);
+    assert(q1(t.stats, "SELECT COUNT(*) FROM sqlite_master WHERE type='index'"
+                       " AND name='idx_sessions_end_time'") == 1);
+    assert(q1(t.stats, "SELECT COUNT(*) FROM sqlite_master WHERE type='index'"
+                       " AND name='idx_books_title'") == 1);
+    {
+        tracker ro;
+        assert(tracker_open_readonly(&ro, ST_DB, EXP_DB) == 0);
+        assert(q1(ro.stats, "PRAGMA user_version") >= 1);
+        tracker_close(&ro);
+    }
+
+    /* Unchanged-tick zero-write check: repeated idle observations must not
+     * rewrite the books row or touch flash. */
+    {
+        pb_state idle;
+        memset(&idle, 0, sizeof idle);
+        idle.bookid = 77; idle.opentime = 1500000; idle.position_ts = 1500000;
+        idle.cpage = 12; idle.npage = 200;
+        snprintf(idle.title, sizeof idle.title, "IdleBook");
+        assert(tracker_observe(&t, &idle, 0) == 1);
+        int changes_before = sqlite3_total_changes(t.stats);
+        assert(tracker_observe(&t, &idle, 30) == 0);
+        assert(tracker_observe(&t, &idle, 60) == 0);
+        assert(sqlite3_total_changes(t.stats) == changes_before);
+    }
+    ex(t.stats, "DELETE FROM sessions WHERE book_id=77;"
+                "DELETE FROM books WHERE book_id=77");
+    tracker_clear_active(&t);
+
+    /* Post-midnight daemon restart must preserve Day-2 active_seconds and
+     * Day-1 pages_end instead of wiping Day 2 back to 0. */
+    {
+        pb_state pm;
+        memset(&pm, 0, sizeof pm);
+        pm.bookid = 78; pm.opentime = 82500; pm.position_ts = 82500;
+        pm.cpage = 20; pm.npage = 300;
+        snprintf(pm.title, sizeof pm.title, "PostMidnight");
+        assert(tracker_observe(&t, &pm, 0) == 1);
+        pm.position_ts = 83400; pm.cpage = 28; /* 1970-01-02 00:10 CET */
+        assert(tracker_observe(&t, &pm, 900) == 2);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=78 AND start_time=82500") == 300);
+        assert(q1(t.stats, "SELECT pages_end FROM sessions"
+                           " WHERE book_id=78 AND start_time=82500") == 20);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=78 AND start_time=82800") == 600);
+        assert(q1(t.stats, "SELECT pages_start FROM sessions"
+                           " WHERE book_id=78 AND start_time=82800") == 20);
+        assert(q1(t.stats, "SELECT pages_end FROM sessions"
+                           " WHERE book_id=78 AND start_time=82800") == 28);
+
+        /* Simulate daemon restart while book stays open on Day 2 */
+        tracker_close(&t);
+        assert(tracker_init(&t, ST_DB, EXP_DB) == 0);
+        assert(tracker_observe(&t, &pm, 0) == 1);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=78 AND start_time=82500") == 300);
+        assert(q1(t.stats, "SELECT pages_end FROM sessions"
+                           " WHERE book_id=78 AND start_time=82500") == 20);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=78 AND start_time=82800") == 600);
+        pm.position_ts = 83520; pm.cpage = 30;
+        assert(tracker_observe(&t, &pm, 120) == 2);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=78 AND start_time=82800") == 720);
+        assert(q1(t.stats, "SELECT pages_end FROM sessions"
+                           " WHERE book_id=78 AND start_time=82800") == 30);
+    }
+    ex(t.stats, "DELETE FROM sessions WHERE book_id=78;"
+                "DELETE FROM books WHERE book_id=78");
+    tracker_clear_active(&t);
+
+    /* Multi-day span: Day 1 must stay on Jan 1 (not Jan 3) and cap at Day 1's span. */
+    {
+        pb_state md;
+        memset(&md, 0, sizeof md);
+        md.bookid = 79; md.opentime = 82500; md.position_ts = 82500;
+        md.cpage = 10; md.npage = 300;
+        snprintf(md.title, sizeof md.title, "MultiDay");
+        assert(tracker_observe(&t, &md, 0) == 1);
+        /* Resume 3 days later: 1970-01-04 00:01:40 CET = 82800 + 2*86400 + 100 = 255700 */
+        md.position_ts = 255700; md.cpage = 15;
+        assert(tracker_observe(&t, &md, 400) == 2);
+        assert(q1(t.stats, "SELECT date(end_time,'unixepoch','localtime')='1970-01-01'"
+                           " FROM sessions WHERE book_id=79 AND start_time=82500") == 1);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=79 AND start_time=82500") == 300);
+        assert(q1(t.stats, "SELECT date(end_time,'unixepoch','localtime')='1970-01-04'"
+                           " FROM sessions WHERE book_id=79 AND start_time=255600") == 1);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=79 AND start_time=255600") == 100);
+        assert(q1(t.stats, "SELECT pages_end FROM sessions"
+                           " WHERE book_id=79 AND start_time=82500") == 10);
+        assert(q1(t.stats, "SELECT pages_start FROM sessions"
+                           " WHERE book_id=79 AND start_time=255600") == 10);
+        assert(q1(t.stats, "SELECT pages_end FROM sessions"
+                           " WHERE book_id=79 AND start_time=255600") == 15);
+    }
+    ex(t.stats, "DELETE FROM sessions WHERE book_id=79;"
+                "DELETE FROM books WHERE book_id=79");
+    tracker_clear_active(&t);
+
+    /* TOC jump clamping: jumping 200 pages in one 30 s tick must not grant
+     * 200 pages of budget; fresh session far from prev_pages_end starts at cpage. */
+    {
+        pb_state toc;
+        memset(&toc, 0, sizeof toc);
+        toc.bookid = 81; toc.opentime = 1600000; toc.position_ts = 1600000;
+        toc.cpage = 10; toc.npage = 500;
+        snprintf(toc.title, sizeof toc.title, "TocJump");
+        assert(tracker_observe(&t, &toc, 0) == 1);
+        toc.position_ts = 1600030; toc.cpage = 210; /* 200-page TOC jump in 30 s */
+        assert(tracker_observe(&t, &toc, 30) == 2);
+        /* Leave open 10 hours without turning another page */
+        toc.position_ts = 1636030;
+        assert(tracker_observe(&t, &toc, 36030) == 2);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=81 AND start_time=1600000")
+               == (1 + MAX_PAGES_PER_TICK) * SECONDS_PER_PAGE_CAP);
+
+        /* Next session starts back at page 10 (200 pages away from 210) */
+        toc.opentime = 1700000; toc.position_ts = 1700000; toc.cpage = 10;
+        assert(tracker_observe(&t, &toc, 36030) == 1);
+        assert(q1(t.stats, "SELECT pages_start FROM sessions"
+                           " WHERE book_id=81 AND start_time=1700000") == 10);
+    }
+    ex(t.stats, "DELETE FROM sessions WHERE book_id=81;"
+                "DELETE FROM books WHERE book_id=81");
+    tracker_clear_active(&t);
+
+    /* Streak: anchored at local noon (DST/midnight safe), one day of gap ends it,
+     * < 60 s/day never counts. */
+    {
+        time_t now = time(NULL);
+        struct tm tm0, tm1, tm2;
+        localtime_r(&now, &tm0);
+        tm0.tm_hour = 12; tm0.tm_min = 0; tm0.tm_sec = 0; tm0.tm_isdst = -1;
+        tm1 = tm0; tm1.tm_mday -= 1;
+        tm2 = tm0; tm2.tm_mday -= 2;
+        long d0 = (long)mktime(&tm0);
+        long d1 = (long)mktime(&tm1);
+        long d2 = (long)mktime(&tm2);
+        char sql[512];
+
+        ex(t.stats, "DELETE FROM sessions");
+        snprintf(sql, sizeof sql,
+                 "INSERT INTO sessions (book_id,start_time,end_time,active_seconds)"
+                 " VALUES (7, %ld, %ld, 120)", d2, d2);
+        ex(t.stats, sql);
+        assert(stats_overall(t.stats, &o) == 0);
+        assert(o.streak_days == 0);
+
+        ex(t.stats, "DELETE FROM sessions");
+        snprintf(sql, sizeof sql,
+                 "INSERT INTO sessions (book_id,start_time,end_time,active_seconds)"
+                 " VALUES (7, %ld, %ld, 120), (7, %ld, %ld, 120), (7, %ld, %ld, 30)",
+                 d0, d0, d1, d1, d2, d2);
+        ex(t.stats, sql);
+        assert(stats_overall(t.stats, &o) == 0);
+        assert(o.streak_days == 2);
+    }
 
     tracker_close(&t);
     printf("all tracker tests ok\n");

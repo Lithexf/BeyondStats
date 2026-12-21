@@ -19,6 +19,9 @@
  * measured pace is 90-103 s a page, so this never bites during real reading and
  * only caps the pathological case. */
 #define SECONDS_PER_PAGE_CAP 300
+/* Ceiling on single-tick page delta contribution to cur_row_moved so TOC jumps
+ * do not inflate the page-time budget. */
+#define MAX_PAGES_PER_TICK 20
 /* Settle time after a library write before reading it back; also breaks the
  * self-trigger loop our own read would otherwise cause. */
 #define DEBOUNCE_SECONDS 2
@@ -46,10 +49,14 @@ typedef struct {
     int cur_row_moved;       /* pages moved since, as distance -- back counts too */
     int cur_pages_last;      /* last cpage seen, to measure that distance */
     int64_t cur_row_start; /* start_time of the row we currently write to */
+    int has_last_book;
+    pb_state last_book;      /* cached last upserted book metadata to avoid idle writes */
 } tracker;
 
 /* Opens/creates our own stats DB. 0 = ok. */
 int tracker_init(tracker *t, const char *stats_path, const char *explorer_path);
+/* Opens an already-initialized stats DB read-only without any write lock. 0 = ok. */
+int tracker_open_readonly(tracker *t, const char *stats_path, const char *explorer_path);
 /* Reads the most recently opened book state. 0 = ok, 1 = no book, <0 = error. */
 int tracker_read_state(const char *explorer_path, pb_state *out);
 /* Backfills sessions created while no daemon was running. */
@@ -63,6 +70,8 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present);
  * would lose the in-memory presence counter (book switch, daemon exit). Safe
  * to call when no session is active. */
 void tracker_flush(tracker *t, int64_t present, int64_t end_time);
+/* Clears active in-memory session tracking (e.g. after reader closes). */
+void tracker_clear_active(tracker *t);
 void tracker_close(tracker *t);
 
 #endif
