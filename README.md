@@ -11,6 +11,20 @@ Fork of [nikljuel/better-stats](https://github.com/nikljuel/better-stats). See
 > builds include Qt and InkView fallback UIs; hard-float builds target
 > PB1030/RK3566 hardware.
 
+## Fork highlights
+
+This fork is based on upstream v1.4.5 and adds:
+
+- **Completed shelf** — responsive cover grid with reading days, estimated total reading time, and session count; replaces the Year tab.
+- **Consistent book hours** — Completed extrapolates time from tracked reading speed; Streak's month/year totals use the same estimate, allocated across the dates actually read.
+- **Strictly per-book stats** — Overview's time, session average, and pages/hour follow the selected book.
+- **Reliable sessions** — midnight splits count once, short accidental opens do not skew averages, and reading days are deduplicated.
+- **Working launcher** — app dispatcher, soft-/hard-float launch paths, Qt crash-loop fallback, autostart handling, and an installed launcher logo.
+- **Hardened tracking and updates** — monotonic/idle-safe tracking, database recovery and backups, safer cover extraction, fork-owned OTA with digest/checksum verification and rollback.
+- **Modern foundations** — refreshed SQLite/miniz dependencies, updated UI fixes, live refresh, and CI with tests, sanitizers, fuzzing smoke, and ShellCheck.
+
+The copy-ready changelog is in [FORK_CHANGES.md](FORK_CHANGES.md).
+
 | Overview | Streak | Calendar |
 |:---:|:---:|:---:|
 | ![Overview](docs/images/overview.png) | ![Streak](docs/images/streak.png) | ![Calendar](docs/images/calendar.png) |
