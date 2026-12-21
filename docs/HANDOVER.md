@@ -77,8 +77,8 @@
 - The launcher migrates the former `system/pbreadstats` data directory and
   renames its database/WAL files to `system/beyondstats/beyondstats.db`, so
   existing reading history and settings survive the rebrand.
-- Version and release folder use the total commit count: `v1.5.5-fork.56`
-  corresponds to the 56th repository commit.
+- Version and release folder use the total commit count: `v1.5.6-fork.59`
+  corresponds to the 59th repository commit.
 
 ## Audit 3 remediation (2026-12-21)
 
@@ -97,13 +97,13 @@
 
 ## Current State
 
-Fork build version: **v1.5.5-fork.56** - BeyondStats rebrand/audit-fix release,
-with the commit-count suffix matching the 56th repository commit. Upstream BetterStats
+Fork build version: **v1.5.6-fork.59** - BeyondStats rebrand/audit-fix release,
+with the commit-count suffix matching the 59th repository commit. Upstream BetterStats
 v1.4.5 is kept separately as the reference baseline.
 
 The v1 plan is fully implemented. The v2 re-audit is on branch
 `resolution/main`; its implemented work is verified by GitHub Actions run
-`50879680447` and the refreshed `v1.5.5-fork.56` install bundle is in `to_install/`.
+`50879680447` and the refreshed `v1.5.6-fork.59` install bundle is in `to_install/`.
 The supplied v2 file ends after WP-09, so WP-10 through WP-17 are not defined
 and cannot be executed from it; exact status and remaining partial gates are
 tracked in [audit/resolution/LEDGER.md](../audit/resolution/LEDGER.md).
@@ -180,7 +180,7 @@ tracked in [audit/resolution/LEDGER.md](../audit/resolution/LEDGER.md).
   on-device rendering still need the CI/device smoke checks below.
 - **Build verification:** GitHub Actions run `50879680447` on `5aff4bf`
   passed Linux host tests, ASan/UBSan, tripwires, ShellCheck, Qt soft-float,
-  InkView soft/hard-float compile, and packaging. The `to_install/` v1.5.5-fork.56
+  InkView soft/hard-float compile, and packaging. The `to_install/` v1.5.6-fork.59
   bundle was refreshed from artifact `17473000129`.
 
 ### Resolution Plan v2 re-audit
@@ -300,7 +300,7 @@ Additional checks performed:
 - `Build and package release`: success — SDK fetch, `make qt`, `make hardfp`,
   `make package`, and artifact upload.
 - Artifact `BeyondStats-package` (id `17473000129`) contains
-  `BeyondStats-v1.5.5-fork.56.zip`, SHA-256
+  `BeyondStats-v1.5.6-fork.59.zip`, SHA-256
 `e127cc2e270c49fe435ffe7fb21acaa179a5fa711badcfb3067edae79a06a6a0`.
 - The refreshed bundle was flattened into `to_install/` and re-validated:
   both script checksums and all four `SHA256SUMS` entries match; the three
@@ -312,7 +312,7 @@ Additional checks performed:
 The Linux cross-build and packaging are verified. The following hardware checks
 still need a PocketBook:
 
-1. Copy the files from `to_install/beyondstats-v1.5.5-fork.56/` (`BeyondStats.app`,
+1. Copy the files from `to_install/beyondstats-v1.5.6-fork.59/` (`BeyondStats.app`,
    `beyondstats/` and `icons/`) into the reader's existing `applications` folder. Do NOT
    install from `to_install/original-upstream-v1.4.5/`, which is only the
    unmodified upstream reference release. Then run the on-device
@@ -384,7 +384,7 @@ These are environment facts, not repository requirements:
 - [.github/workflows/ci.yml](../.github/workflows/ci.yml) — Linux test/build/package
   pipeline to run after pushing.
 - `to_install/README_FIRST.txt` — identifies the fork build vs the original
-  upstream reference bundle; `to_install/beyondstats-v1.5.5-fork.56/README_FIRST.txt`
+  upstream reference bundle; `to_install/beyondstats-v1.5.6-fork.59/README_FIRST.txt`
   has installation instructions and validation hashes.
 
 No known unresolved code item remains from the plan; the open work is on-device
