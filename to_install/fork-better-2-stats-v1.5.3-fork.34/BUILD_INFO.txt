@@ -1,0 +1,18 @@
+Build commit: 9ffa0d68b616c62a43b26e8cbd983c55fac00ea2
+Version in manifest/current: v1.5.3-fork.34
+Version rationale: next fork patch release; fork.31 originally marked 31 commits ahead of upstream v1.4.5 (baseline-original is upstream v1.4.5 commit 91a2622).
+GitHub Actions run: 50865983473
+Workflow: CI
+Artifact: BetterStats-package (id 17465821983)
+Package ZIP: BetterStats-v1.5.3-fork.34.zip
+Package ZIP SHA-256: 9fbfcf34b6652c127149fd4cc0800c7ee155e27b6b49d78dbe7ce1c93227bc24
+
+Release file checksums:
+adab4cbb9aa9389a2f5f48a1b2c01c4df266cfa7f5d3825f941ccb3ccbca0931  betterstats-qt-softfp
+f512ea4bd77959ac77030a76a0b1f7bd8af1566483c41bff3b5b5eea66089902  betterstats-inkview-softfp
+451f7673f41c70b324e1fd0316942c64103feaea42980fe22fa46b7b5aac3445  betterstats-inkview-hardfp
+d85dc9d2917eec140109e29f68e73ba1a9723aec4918ed874dbc754ff417d9dd  manifest
+
+Script checksums:
+ecdb03815ed5f91737624da5a9ac23a175ff7f161611294fb8e83bd7acd140cb  BetterStats.app
+2d6994bd61cfb4f3d691858994f0a84553e56bd521c0ef566be2a8e55664f6de  activate-release

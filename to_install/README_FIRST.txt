@@ -5,7 +5,7 @@ For testing the Lithexf fork, install ONLY from:
 
     fork-better-2-stats-v1.5.3-fork.34/
 
-That folder contains the fork build from commit 7e60215 and the v1.5.3-fork.34
+That folder contains the fork build from commit 9ffa0d6 and the v1.5.3-fork.34
 installation instructions.
 
 DO NOT install from:
