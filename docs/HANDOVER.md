@@ -95,6 +95,28 @@
 - Completed-book metadata falls back to firmware `books_settings` when the
   stats `books` row is missing.
 
+## Launcher ghost-entry fix (2026-12-21)
+
+- On-device diagnosis after installing f59: `D:\system\config\desktop\view.json`
+  still contained legacy `U_betterstats` in both `applications` and the
+  `@General` group. Its app and `betterstats*.bmp` files had been deleted by
+  the user, so the firmware showed the stale "Better Stats" tile without an
+  icon. `U_beyondstats` was already correctly registered with the new icons,
+  but the running launcher cached the old view until reboot.
+- Device-side repair: removed `U_betterstats` and its group references directly
+  from the reader's view.json (backup:
+  `system/config/desktop/view.json.pre-beyondstats-cleanup`). After safe eject
+  and reboot the owner confirmed BeyondStats appears in the top app row with
+  its logo.
+- Code fix: `bs_icons_install()` now removes the stale legacy `U_betterstats`
+  registration and all group references **only when**
+  `applications/BetterStats.app` no longer exists. If the old app still
+  exists, its entry is preserved per the owner's manual-cleanup decision.
+  `test/test_icons.c` covers both cases (old entry kept while app exists,
+  removed from applications and every group after it is deleted).
+- Old `betterstats-handler.app` and its extensions.cfg references remain on the
+  device by design; the owner handles legacy cleanup manually.
+
 ## Current State
 
 Fork build version: **v1.5.6-fork.59** - BeyondStats rebrand/audit-fix release,

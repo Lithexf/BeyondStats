@@ -142,6 +142,39 @@ int main(void)
     assert(json_int(db, "SELECT COUNT(*) FROM json_each(?1,'$.view.groups[0].apps')"
                         " WHERE value='U_beyondstats'", repaired) == 1);
     free(repaired);
+
+    /* A legacy entry is preserved while its app exists, then both its
+     * application entry and group references are removed after the user
+     * deletes the old BetterStats app. */
+    snprintf(path, sizeof(path), "%s/applications/BetterStats.app", root);
+    write_all(path, "legacy app");
+    snprintf(path, sizeof(path), "%s/system/config/desktop/view.json", root);
+    write_all(path,
+        "{\"applications\":{\"U_betterstats\":{\"path\":\"/old\","
+        "\"title\":\"Better Stats\"},\"U_beyondstats\":{\"path\":\"/new\"}},"
+        "\"view\":{\"groups\":[{\"title\":\"@General\","
+        "\"apps\":[\"U_betterstats\",\"U_beyondstats\"]},"
+        "{\"title\":\"@Services\",\"apps\":[\"PB_Cloud\",\"U_betterstats\"]}]}}");
+    assert(bs_icons_install(root) == 0);
+    char *legacy_kept = read_all(path, &length);
+    assert(json_int(db, "SELECT json_type(?1,'$.applications.U_betterstats')='object'",
+                    legacy_kept) == 1);
+    snprintf(path, sizeof(path), "%s/applications/BetterStats.app", root);
+    assert(unlink(path) == 0);
+    assert(bs_icons_install(root) == 0);
+    snprintf(path, sizeof(path), "%s/system/config/desktop/view.json", root);
+    char *legacy_gone = read_all(path, &length);
+    assert(json_int(db, "SELECT json_type(?1,'$.applications.U_betterstats') IS NULL",
+                    legacy_gone) == 1);
+    assert(json_int(db, "SELECT COUNT(*) FROM json_each(?1,'$.view.groups') AS g,"
+                        " json_each(g.value,'$.apps') AS a"
+                        " WHERE a.value='U_betterstats'", legacy_gone) == 0);
+    assert(json_int(db, "SELECT COUNT(*) FROM json_each(?1,'$.view.groups[0].apps')"
+                        " WHERE value='U_beyondstats'", legacy_gone) == 1);
+    assert(json_int(db, "SELECT COUNT(*) FROM json_each(?1,'$.view.groups[1].apps')"
+                        " WHERE value='PB_Cloud'", legacy_gone) == 1);
+    free(legacy_kept);
+    free(legacy_gone);
     sqlite3_close(db);
 
     /* Cleanup the temporary tree. */

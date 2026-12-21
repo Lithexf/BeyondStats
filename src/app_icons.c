@@ -170,6 +170,7 @@ static int patch_view_json(const char *root)
     char view_path[PATH_MAX];
     char backup_path[PATH_MAX];
     char app_path[PATH_MAX];
+    char legacy_app_path[PATH_MAX];
     char icon_path[PATH_MAX];
     char focused_path[PATH_MAX];
     if (join_path(view_path, sizeof(view_path), root,
@@ -178,6 +179,8 @@ static int patch_view_json(const char *root)
                      "system/config/desktop/view.json.beyondstats-backup") != 0
         || join_path(app_path, sizeof(app_path), root,
                      "applications/BeyondStats.app") != 0
+        || join_path(legacy_app_path, sizeof(legacy_app_path), root,
+                     "applications/BetterStats.app") != 0
         || join_path(icon_path, sizeof(icon_path), root,
                      "applications/icons/beyondstats.bmp") != 0
         || join_path(focused_path, sizeof(focused_path), root,
@@ -264,6 +267,42 @@ static int patch_view_json(const char *root)
         return -1;
     }
     sqlite3_finalize(statement);
+
+    /* Ghost-entry cleanup: the user may remove the old BetterStats app
+     * manually, but PocketBook keeps its view.json entry (often with missing
+     * icons). Once the old app is gone, drop that stale registration and all
+     * group references. If the old app still exists, preserve it untouched. */
+    if (access(legacy_app_path, F_OK) != 0) {
+        const char *clean_sql =
+            "WITH groups AS ("
+            " SELECT g.key, g.value,"
+            "   json_set(g.value,'$.apps',json("
+            "     (SELECT json_group_array(a.value)"
+            "      FROM json_each(g.value,'$.apps') AS a"
+            "      WHERE a.value!='U_betterstats'))) AS cleaned"
+            " FROM json_each(?1,'$.view.groups') AS g"
+            ")"
+            " SELECT json_set("
+            "   json_remove(?1,'$.applications.U_betterstats'),"
+            "   '$.view.groups',json_group_array(json(cleaned)))"
+            " FROM groups";
+        char *cleaned = NULL;
+        if (sqlite3_prepare_v2(db, clean_sql, -1, &statement, NULL) != SQLITE_OK
+            || sqlite3_bind_text(statement, 1, grouped, -1, SQLITE_TRANSIENT) != SQLITE_OK
+            || sqlite3_step(statement) != SQLITE_ROW
+            || !(text = sqlite3_column_text(statement, 0))
+            || !(cleaned = strdup((const char *)text))) {
+            sqlite3_finalize(statement);
+            sqlite3_close(db);
+            free(updated);
+            free(grouped);
+            free(raw);
+            return -1;
+        }
+        sqlite3_finalize(statement);
+        free(grouped);
+        grouped = cleaned;
+    }
     sqlite3_close(db);
 
     int rc = 0;
