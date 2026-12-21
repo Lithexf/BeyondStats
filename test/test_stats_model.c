@@ -219,6 +219,21 @@ int main(void)
     assert(current.ok && current.percent == 25);
     assert(strcmp(current.title, "Alpha") == 0);
     assert(strcmp(current.author, "Ada") == 0);
+    /* Alpha is at cpage=25/100 with 10 tracked pages (10->20 in 600s = 1 p/min):
+     * 24 completed pages - 10 tracked = 14 untracked pages -> 840s prior. */
+    assert(current.book_seconds == 600);
+    assert(current.prior_seconds == 840);
+    /* Book tracked from page 1 has no untracked prior time. */
+    assert(sqlite3_open(explorer_path, &explorer) == SQLITE_OK);
+    sql(explorer, "UPDATE books_settings SET cpage=11 WHERE bookid=1");
+    sqlite3_close(explorer);
+    assert(bs_load_current_book(context, &current, &error) == 0);
+    assert(current.prior_seconds == 0);
+    /* Restore cpage=25 for remaining checks. */
+    assert(sqlite3_open(explorer_path, &explorer) == SQLITE_OK);
+    sql(explorer, "UPDATE books_settings SET cpage=25 WHERE bookid=1");
+    sqlite3_close(explorer);
+    assert(bs_load_current_book(context, &current, &error) == 0);
     /* Our own cache is keyed by the hash alone, without the storage id: the
      * same book is indexed once per storage, so a key carrying it would give
      * one book two names and orphan the cached image whenever the row order

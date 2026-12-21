@@ -467,6 +467,7 @@ int main(void)
     overall_stats o;
     int64_t book_secs = 0;
     double book_pages_per_min = 0;
+    int book_tracked_pages = 0;
     ex(t.stats, "DELETE FROM sessions;"
                 "UPDATE books SET completed=1,npage=300 WHERE book_id=7;"
                 "INSERT INTO sessions"
@@ -475,9 +476,55 @@ int main(void)
     assert(stats_overall(t.stats, &o) == 0);
     assert(o.books_total == 1 && o.books_finished == 1);
     assert(o.pages_per_min > 0.199 && o.pages_per_min < 0.201);
-    stats_book(t.stats, 7, &book_secs, &book_pages_per_min);
+    stats_book_progress(t.stats, 7, &book_secs, &book_pages_per_min,
+                        &book_tracked_pages);
     assert(book_secs == 300);
+    assert(book_tracked_pages == 1);
     assert(book_pages_per_min > 0.199 && book_pages_per_min < 0.201);
+
+    /* Avg min/session: only books read for strictly > 1 minute (> 60 s) count
+     * as sessions; accidental opens (<= 60 s) and recovered rows are ignored,
+     * and midnight-split rows of the same book re-merge into one session. */
+    ex(t.stats, "DELETE FROM sessions;"
+                "INSERT INTO sessions"
+                " (book_id,start_time,end_time,active_seconds,recovered) VALUES"
+                " (7,1000,1000,0,0),"
+                " (7,2000,2020,20,0),"
+                " (7,3000,3059,59,0),"
+                " (7,4000,4060,60,0),"
+                " (7,5000,6000,1000,1)");
+    assert(stats_overall(t.stats, &o) == 0);
+    assert(o.session_count == 0);
+    assert(o.avg_session_min == 0.0);
+
+    ex(t.stats, "INSERT INTO sessions"
+                " (book_id,start_time,end_time,active_seconds,recovered) VALUES"
+                " (7,10000,10061,61,0),"
+                " (7,20000,20599,599,0)");
+    assert(stats_overall(t.stats, &o) == 0);
+    assert(o.session_count == 2);
+    assert(o.avg_session_min > 5.499 && o.avg_session_min < 5.501);
+
+    /* Midnight split (82799 = 1970-01-01 23:59:59 CET, 82800 = 1970-01-02 00:00:00 CET)
+     * merges into one logical session (600 + 600 = 1200 s = 20 min). */
+    ex(t.stats, "DELETE FROM sessions;"
+                "INSERT INTO sessions"
+                " (book_id,start_time,end_time,active_seconds,recovered) VALUES"
+                " (7,82200,82799,600,0),"
+                " (7,82800,83400,600,0)");
+    assert(stats_overall(t.stats, &o) == 0);
+    assert(o.session_count == 1);
+    assert(o.avg_session_min > 19.999 && o.avg_session_min < 20.001);
+
+    /* Midnight split of 40 s + 40 s = 80 s (> 60 s) counts as one session. */
+    ex(t.stats, "DELETE FROM sessions;"
+                "INSERT INTO sessions"
+                " (book_id,start_time,end_time,active_seconds,recovered) VALUES"
+                " (7,82760,82799,40,0),"
+                " (7,82800,82840,40,0)");
+    assert(stats_overall(t.stats, &o) == 0);
+    assert(o.session_count == 1);
+    assert(o.avg_session_min > 1.332 && o.avg_session_min < 1.334);
 
     /* Streak: anchored at today, one day of gap ends it, < 60 s/day never counts */
     ex(t.stats, "DELETE FROM sessions");

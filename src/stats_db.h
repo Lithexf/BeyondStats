@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <sqlite3.h>
 
+/* A book must be actively read for strictly more than one minute (> 60 s)
+ * to count as a reading session in session_count / avg_session_min. */
+#define MIN_SESSION_SECONDS 60
+
 typedef struct {
     double total_hours;
     int session_count;
@@ -18,5 +22,8 @@ typedef struct {
 int stats_overall(sqlite3 *db, overall_stats *o);
 /* Total time + speed for a book (speed <= 0 if unknown). */
 void stats_book(sqlite3 *db, int64_t bookid, int64_t *secs, double *pages_per_min);
+/* Same as stats_book, also returning net forward tracked pages if non-NULL. */
+void stats_book_progress(sqlite3 *db, int64_t bookid, int64_t *secs,
+                         double *pages_per_min, int *tracked_pages);
 
 #endif

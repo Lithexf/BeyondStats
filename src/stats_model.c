@@ -1135,11 +1135,27 @@ static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
             out->cover_path[0] = '\0';
     }
     double pages_per_minute = 0;
-    stats_book(stats, bookid, &out->book_seconds, &pages_per_minute);
+    int tracked_pages = 0;
+    stats_book_progress(stats, bookid, &out->book_seconds, &pages_per_minute,
+                        &tracked_pages);
     if (pages_per_minute <= 0) {
         overall_stats overall;
         stats_overall(stats, &overall);
         pages_per_minute = overall.pages_per_min;
+    }
+    if (pages_per_minute > 0 && npage > 0) {
+        /* Pages completed before current page (1-based cpage), minus pages
+         * measured by Better Stats. Ignore tiny offsets (< 5 pages and < 5%)
+         * such as flipping past a cover/TOC before the first tracker tick. */
+        int read_pages = completed ? npage : (cpage > 1 ? cpage - 1 : 0);
+        if (read_pages > npage)
+            read_pages = npage;
+        int untracked_pages = read_pages - tracked_pages;
+        if (untracked_pages > 0
+            && (untracked_pages >= 5 || untracked_pages * 20 >= npage)) {
+            out->prior_seconds =
+                (int64_t)(untracked_pages / pages_per_minute * 60.0 + 0.5);
+        }
     }
     if (pages_per_minute > 0 && npage > cpage && !completed)
         out->left_seconds =

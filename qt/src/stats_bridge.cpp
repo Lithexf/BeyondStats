@@ -238,6 +238,7 @@ QVariantMap StatsBridge::currentBook()
     out[QStringLiteral("completed")] = book.completed != 0;
     out[QStringLiteral("coverUrl")] = coverUrl(book.cover_path);
     out[QStringLiteral("bookSecs")] = qlonglong(book.book_seconds);
+    out[QStringLiteral("priorSecs")] = qlonglong(book.prior_seconds);
     out[QStringLiteral("leftSecs")] = qlonglong(book.left_seconds);
     return out;
 }
@@ -259,6 +260,7 @@ QVariantList StatsBridge::readingBooks()
         m[QStringLiteral("completed")] = b.completed != 0;
         m[QStringLiteral("coverUrl")] = coverUrl(b.cover_path);
         m[QStringLiteral("bookSecs")] = qlonglong(b.book_seconds);
+        m[QStringLiteral("priorSecs")] = qlonglong(b.prior_seconds);
         m[QStringLiteral("leftSecs")] = qlonglong(b.left_seconds);
         out.append(m);
     }

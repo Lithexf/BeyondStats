@@ -36,13 +36,55 @@ int stats_overall(sqlite3 *db, overall_stats *o)
     memset(o, 0, sizeof(*o));
     o->total_hours = q_double(db, "SELECT SUM(active_seconds)/3600.0 FROM sessions");
     /* recovered = 1 is a wall-clock estimate, not measured reading: it stays in
-     * the totals but must not skew the derived metrics. */
-    o->session_count = (int)q_double(db,
-        "SELECT COUNT(*) FROM sessions WHERE active_seconds >= 60 AND recovered = 0");
-    if (o->session_count > 0)
-        o->avg_session_min = q_double(db,
-            "SELECT AVG(active_seconds)/60.0 FROM sessions"
-            " WHERE active_seconds >= 60 AND recovered = 0");
+     * the totals but must not skew the derived metrics.
+     * Re-merge rows that tracker.c split across local midnight (same book,
+     * contiguous timestamps crossing a local date boundary), then count only
+     * sessions strictly longer than MIN_SESSION_SECONDS (> 1 minute) so
+     * accidental or brief book opens do not distort avg_session_min. */
+    {
+        sqlite3_stmt *sst = NULL;
+        const char *session_sql =
+            "WITH ordered AS ("
+            "  SELECT book_id, start_time, end_time, active_seconds,"
+            "    LAG(end_time) OVER ("
+            "      PARTITION BY book_id ORDER BY start_time"
+            "    ) AS prev_end"
+            "  FROM sessions"
+            "  WHERE recovered = 0"
+            "),"
+            "flagged AS ("
+            "  SELECT book_id, start_time, active_seconds,"
+            "    CASE WHEN prev_end + 1 = start_time"
+            "      AND date(prev_end,'unixepoch','localtime')"
+            "          != date(start_time,'unixepoch','localtime')"
+            "    THEN 0 ELSE 1 END AS is_new"
+            "  FROM ordered"
+            "),"
+            "grouped AS ("
+            "  SELECT book_id, active_seconds,"
+            "    SUM(is_new) OVER ("
+            "      PARTITION BY book_id ORDER BY start_time"
+            "      ROWS UNBOUNDED PRECEDING"
+            "    ) AS grp"
+            "  FROM flagged"
+            "),"
+            "logical_sessions AS ("
+            "  SELECT book_id, SUM(active_seconds) AS active_seconds"
+            "  FROM grouped"
+            "  GROUP BY book_id, grp"
+            ")"
+            "SELECT COUNT(*), IFNULL(AVG(active_seconds)/60.0, 0.0)"
+            " FROM logical_sessions"
+            " WHERE active_seconds > ?1";
+        if (sqlite3_prepare_v2(db, session_sql, -1, &sst, NULL) == SQLITE_OK) {
+            sqlite3_bind_int(sst, 1, MIN_SESSION_SECONDS);
+            if (sqlite3_step(sst) == SQLITE_ROW) {
+                o->session_count = sqlite3_column_int(sst, 0);
+                o->avg_session_min = sqlite3_column_double(sst, 1);
+            }
+        }
+        sqlite3_finalize(sst);
+    }
     double mins = q_double(db,
         "SELECT SUM(s.active_seconds)/60.0 FROM sessions s"
         " JOIN books b ON b.book_id=s.book_id"
@@ -112,10 +154,13 @@ int stats_overall(sqlite3 *db, overall_stats *o)
     return 0;
 }
 
-void stats_book(sqlite3 *db, int64_t bookid, int64_t *secs, double *pages_per_min)
+void stats_book_progress(sqlite3 *db, int64_t bookid, int64_t *secs,
+                         double *pages_per_min, int *tracked_pages)
 {
     *secs = 0;
     *pages_per_min = 0;
+    if (tracked_pages)
+        *tracked_pages = 0;
     sqlite3_stmt *st = NULL;
     const char *sql =
         "SELECT IFNULL(SUM(s.active_seconds),0),"
@@ -134,9 +179,16 @@ void stats_book(sqlite3 *db, int64_t bookid, int64_t *secs, double *pages_per_mi
             *secs = sqlite3_column_int64(st, 0);
             double pages = sqlite3_column_double(st, 1);
             double s = sqlite3_column_double(st, 2);
+            if (tracked_pages)
+                *tracked_pages = (int)pages;
             if (s > 0)
                 *pages_per_min = pages / (s / 60.0);
         }
     }
     sqlite3_finalize(st);
+}
+
+void stats_book(sqlite3 *db, int64_t bookid, int64_t *secs, double *pages_per_min)
+{
+    stats_book_progress(db, bookid, secs, pages_per_min, NULL);
 }

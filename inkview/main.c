@@ -460,6 +460,8 @@ static void draw_overview(void)
                        ARROW_RIGHT);
     }
 
+    int text_bottom = top + dp(60);
+
     if (cur && cur->ok) {
         draw_cover(cur->cover_path, cur->title,
                    book_x, top, cover_w, cover_h);
@@ -470,7 +472,7 @@ static void draw_overview(void)
         text(info_x, top + dp(48), info_w, dp(34), cur->author,
              ALIGN_LEFT | VALIGN_TOP | DOTS);
 
-        char value[64];
+        char value[96];
         snprintf(value, sizeof(value), "%s: %d %%",
                  tr("Fortschritt", "Progress"), cur->percent);
         set_font(app.body, BLACK);
@@ -487,17 +489,50 @@ static void draw_overview(void)
         }
 
         char formatted[32];
-        format_time(cur->book_seconds, formatted);
-        snprintf(value, sizeof(value), "%s: %s", tr("Gelesen", "Read"), formatted);
+        int line_y = bar_y + dp(18);
         set_font(app.small, 0x888888);
-        text(info_x, bar_y + dp(18), info_w, dp(28), value,
-             ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+        if (cur->prior_seconds > 0) {
+            format_time(cur->book_seconds + cur->prior_seconds, formatted);
+            snprintf(value, sizeof(value), "%s%s",
+                     tr("Gelesen: ca. ", "Read: ~"), formatted);
+            text(info_x, line_y, info_w, dp(26), value,
+                 ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+            line_y += dp(26);
+            set_font(app.tiny, 0x888888);
+            if (cur->book_seconds > 0) {
+                char prior_fmt[32];
+                format_time(cur->book_seconds, formatted);
+                format_time(cur->prior_seconds, prior_fmt);
+                snprintf(value, sizeof(value), "%s %s%s%s",
+                         formatted,
+                         tr("erfasst · ca. ", "tracked · ~"),
+                         prior_fmt,
+                         tr(" davor", " prior"));
+            } else {
+                snprintf(value, sizeof(value), "%s",
+                         tr("Geschätzt aus Lesetempo",
+                            "Estimated from reading speed"));
+            }
+            text(info_x, line_y, info_w, dp(22), value,
+                 ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+            line_y += dp(24);
+            set_font(app.small, 0x888888);
+        } else {
+            format_time(cur->book_seconds, formatted);
+            snprintf(value, sizeof(value), "%s: %s",
+                     tr("Gelesen", "Read"), formatted);
+            text(info_x, line_y, info_w, dp(28), value,
+                 ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+            line_y += dp(30);
+        }
         if (cur->left_seconds > 0) {
             format_time(cur->left_seconds, formatted);
             snprintf(value, sizeof(value), "%s %s", tr("Noch ca.", "About"), formatted);
-            text(info_x, bar_y + dp(48), info_w, dp(28), value,
+            text(info_x, line_y, info_w, dp(28), value,
                  ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+            line_y += dp(28);
         }
+        text_bottom = line_y;
     } else {
         set_font(app.body, 0x888888);
         text(margin, top, app.width - margin * 2, dp(60),
@@ -506,9 +541,6 @@ static void draw_overview(void)
     }
 
     int cover_bottom = top + cover_h;
-    int text_bottom = (cur && cur->ok)
-        ? (top + dp(126) + (cur->left_seconds > 0 ? dp(76) : dp(46)))
-        : top + dp(60);
     int section_bottom = imax(cover_bottom, text_bottom);
 
     if (multi) {

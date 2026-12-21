@@ -50,6 +50,7 @@ typedef struct {
     int percent;
     int completed;
     int64_t book_seconds;
+    int64_t prior_seconds; /* estimated reading time for untracked earlier pages */
     int64_t left_seconds;
 } bs_current_book;
 
