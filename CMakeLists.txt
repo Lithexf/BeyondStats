@@ -45,7 +45,7 @@ set_target_properties(BetterStats PROPERTIES
 target_include_directories(BetterStats PRIVATE vendor src qt/src)
 target_compile_definitions(BetterStats PRIVATE
   SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
-  BETTERSTATS_RELEASE_NOTES_VERSION="${BETTERSTATS_VERSION}")
+  BETTERSTATS_RELEASE_NOTES_VERSION="v1.3.2")
 target_link_libraries(BetterStats PRIVATE m pthread dl)
 
 # Qt-free fallback and daemon. The default builder produces the classic
@@ -74,7 +74,7 @@ set_target_properties(BetterStatsInkView PROPERTIES
 target_include_directories(BetterStatsInkView PRIVATE vendor src)
 target_compile_definitions(BetterStatsInkView PRIVATE
   SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
-  BETTERSTATS_RELEASE_NOTES_VERSION="${BETTERSTATS_VERSION}")
+  BETTERSTATS_RELEASE_NOTES_VERSION="v1.3.2")
 target_link_libraries(BetterStatsInkView PRIVATE PocketBook::InkView m pthread dl)
 
 # Keep warnings actionable: third-party amalgamations are not project code.

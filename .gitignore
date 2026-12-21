@@ -2,7 +2,7 @@
 build*/
 *.app
 !packaging/BetterStats.app
-!to_install/our-build-v1.3.2/BetterStats.app
+!to_install/fork-better-2-stats-v1.5.0-fork.31/BetterStats.app
 
 # Reference-only upstream binaries stay local: GitHub push protection flags
 # false-positive Google OAuth strings embedded in these old ELF files.
