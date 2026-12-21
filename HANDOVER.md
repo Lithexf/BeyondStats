@@ -1,0 +1,170 @@
+# Better Stats — Engineering Handover
+
+**Date:** 2026-12-21  
+**Repository:** `C:\Users\marti\Desktop\programming\ebook`  
+**Plan:** [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md) (matches the attached `RESOLUTION_PLAN.pdf`)
+
+## Current State
+
+The work described in the resolution plan is implemented and committed on `main`.
+The working tree was clean when this handover was written. The final handover
+commit only adds this document.
+
+| Work package | Status | Commit / notes |
+|---|---|---|
+| WP-01 Build, launcher, line endings, Makefile, CI | Complete | `d55e5a6` |
+| WP-02 OTA updater / SHA-256 / atomic activation | Complete | `2aed565` |
+| WP-03 Tracker integrity, midnight splits, WAL, idle writes | Complete | `a3d8787` |
+| WP-04 Daemon singleton, poll/self-pipe, inotify, reader tracking | Complete | `bc11a95` |
+| WP-05 Cover extractors, `same_book`, finished/streak consistency | Complete | `60d8cea` |
+| WP-06 InkView stubs, leak, clipping, covers, scaling, hit testing | Complete | `58dc323` |
+| WP-07 Qt/QML bridge, dialogs, atomic `view.json`, live refresh | Complete | `68859d2` |
+| WP-08 Autostart handler, config parser, reader-type enum | Complete | `c839d2b`; final enum wiring fixed in `8e7a482` |
+| WP-09 Cleanup, vendor upgrades, documentation sync | Complete | `6f7ca80` |
+
+### Work completed in the final pass
+
+1. **`8e7a482` — WP-08 follow-up**
+   - The core already exposed `third_party_reader`, but the Qt bridge did not
+     export it and both UIs still compared English `message` strings.
+   - `AutostartStatus` now carries `thirdPartyReader`; `autostartMap()` exposes
+     it as `thirdPartyReader`; InkView and `main.qml` now branch on the enum
+     value instead of status prose.
+
+2. **`6f7ca80` — WP-09**
+   - Removed dead APIs/state: `StatsBridge::currentBook()`,
+     `bs_load_current_book()`, `stats_book()`, `bs_book.source_path`,
+     `overall_stats.{books_total,books_finished,week_pages}`, and the unused
+     `today_pages` / `week_secs` fields and queries.
+   - Added [src/db_util.h](src/db_util.h) for shared strict date parsing,
+     calendar helpers, and the read-only `explorer-3.db` opener. Removed the
+     duplicated implementations from tracker/stats model/stats DB.
+   - Moved vendored code from `qt/third_party/` to [vendor/](vendor/) and
+     updated `Makefile` and `CMakeLists.txt`.
+   - Upgraded SQLite to **3.55.0** and miniz to **3.1.2**.
+   - Added `-DSQLITE_DQS=0` to host tests, CMake targets, and the hard-float
+     build. Project sources are compiled with `-Wall -Wextra`; the vendor
+     amalgamations are exempted with `-w`.
+   - Updated [README.md](README.md), [BUILDING.md](BUILDING.md), and
+     [KOREADER.md](KOREADER.md) to remove the old nonexistent-daemon claims and
+     document the actual tracking model, metrics, fork links, and build layout.
+   - Regenerated the stale Overview and Streak previews in [docs/](docs/);
+     README now labels previews as illustrative sample data.
+   - Extended [test/test_tracker.c](test/test_tracker.c) to cover the shared
+     strict date parser, including impossible dates such as `2024-02-31`.
+   - Updated [test/test_stats_model.c](test/test_stats_model.c) to exercise the
+     reading-books API instead of the removed single-current-book API.
+
+## Verification Already Performed
+
+Run on a Windows host using a local MSYS2 install with GCC 16.2.0 and GNU Make
+4.4.1. All eight host suites pass via `make test`:
+
+- `test_tracker`
+- `test_daemon`
+- `test_file_handler_config`
+- `test_autostart`
+- `test_stats_model`
+- `test_sha256`
+- `test_updater`
+- `test_launcher.sh`
+
+The suite also passes with the test compiler flags upgraded to
+`-Wall -Wextra -Werror`; no warnings came from project sources. The only
+compiler diagnostic is miniz's upstream `#pragma message` about stdio file I/O.
+
+Additional checks performed:
+
+- `git status --short` was empty after the code commits.
+- Searches for the removed dead symbols return no hits in project source.
+- Searches for QML/InkView comparisons against the autostart message strings
+  return no hits.
+- `vendor/sqlite3.h` reports `SQLITE_VERSION "3.55.0"`.
+- `Makefile` and `CMakeLists.txt` both contain `-DSQLITE_DQS=0`.
+- No upstream `nikljuel/better-stats` references remain in `src/` or `test/`.
+- No `processEvents` remains in the stats bridge and no
+  `QIODevice::Truncate` remains in the installer.
+- All four QML tabs have `onDataChanged` handlers guarded by visibility.
+
+## Not Yet Verified
+
+This host has **no Docker engine and no usable WSL/Linux VM**, so the
+cross-compilation/package acceptance commands were not executed:
+
+```sh
+make sdk
+make qt
+make hardfp
+make package
+```
+
+The following still need a Linux/Docker/CI environment or real hardware:
+
+1. Build the Qt soft-float, InkView soft-float, and InkView hard-float targets
+   with the pinned SDK/toolchains and confirm zero warnings/errors.
+2. Run `make test`, `make package`, and the launcher/packaging checks on Linux.
+3. Exercise the CI workflow after pushing (`main` has local commits only).
+4. Run the on-device golden-path smoke test from the end of
+   [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md):
+   install ZIP, verify Overview/Streak metrics, read EPUB/FB2/CBZ, check
+   phantom-time behavior, dark-mode covers, Back-key dialog handling, and OTA
+   installation.
+5. Specifically exercise the newly wired autostart reader-type enum in Qt and
+   InkView settings, since host tests cover the C enum values but not the UI
+   presentation.
+
+## Useful Commands
+
+On Linux/WSL with Docker available:
+
+```sh
+make test
+make sdk
+make qt
+make hardfp
+make package
+```
+
+Expected test output ends with:
+
+```text
+all tracker tests ok
+all daemon tests ok
+all file-handler config tests ok
+all autostart tests ok
+all stats-model tests ok
+all sha256 tests ok
+all updater tests ok
+all launcher tests ok
+```
+
+## Local Windows Toolchain Notes
+
+These are environment facts, not repository requirements:
+
+- MSYS2 was installed with Scoop at
+  `C:\Users\marti\scoop\apps\msys2\current`.
+- The MSYS2 root mount was configured with `acl,override` so `chmod`/`X_OK`
+  tests work on NTFS.
+- The host suite was run with `MSYS=winsymlinks:nativestrict` so symlink
+  rejection tests create real links.
+- A normal Linux host/CI run does not need any of these MSYS2 adjustments.
+
+## Key Files for the Next Engineer
+
+- [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md) — original acceptance
+  criteria and verification commands.
+- [audit/AUDIT_REPORT.md](audit/AUDIT_REPORT.md) — full finding descriptions.
+- [Makefile](Makefile) — host tests, cross builds, packaging.
+- [CMakeLists.txt](CMakeLists.txt) — Qt/InkView target definitions and vendor
+  source list.
+- [src/db_util.h](src/db_util.h) — shared date/database helpers added in WP-09.
+- [qt/src/installer.cpp](qt/src/installer.cpp) and
+  [qt/qml/main.qml](qt/qml/main.qml) — Qt autostart enum plumbing.
+- [inkview/main.c](inkview/main.c) — InkView autostart enum usage and rendered
+  settings description.
+- [.github/workflows/ci.yml](.github/workflows/ci.yml) — Linux test/build/package
+  pipeline to run after pushing.
+
+No known unresolved code item remains from the plan; the open work is build and
+device verification listed above.
