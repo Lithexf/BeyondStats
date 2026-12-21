@@ -3,10 +3,10 @@ BeyondStats test bundles - WHICH ONE TO INSTALL
 
 For testing BeyondStats, install ONLY from:
 
-    beyondstats-v1.5.4-fork.54/
+    beyondstats-v1.5.5-fork.56/
 
-That folder contains the BeyondStats build from commit cf0003f and the
-v1.5.4-fork.54 installation instructions.
+That folder contains the BeyondStats build from commit 5aff4bf and the
+v1.5.5-fork.56 installation instructions.
 
 DO NOT install from:
 

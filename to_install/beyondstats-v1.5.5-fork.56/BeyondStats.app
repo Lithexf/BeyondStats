@@ -13,6 +13,25 @@ legacy_dir="$root/system/pbreadstats"
 if [ -d "$legacy_dir" ] && [ ! -e "$stats_dir" ]; then
     mv "$legacy_dir" "$stats_dir" 2>/dev/null || :
 fi
+# Recover when the destination already exists (for example after an interrupted
+# first launch), or when moving the directory was not possible. Never overwrite
+# an existing BeyondStats database: the new file is the authoritative one.
+if [ -d "$legacy_dir" ] && [ -d "$stats_dir" ]; then
+    for suffix in "" "-wal" "-shm"; do
+        old_file="$legacy_dir/betterstats.db$suffix"
+        new_file="$stats_dir/beyondstats.db$suffix"
+        if [ -f "$old_file" ] && [ ! -e "$new_file" ]; then
+            if mv "$old_file" "$new_file" 2>/dev/null; then
+                :
+            elif cp "$old_file" "$new_file" 2>/dev/null; then
+                if command -v cmp >/dev/null 2>&1; then
+                    cmp -s "$old_file" "$new_file" || rm -f "$new_file"
+                fi
+                [ -f "$new_file" ] && rm -f "$old_file" || :
+            fi
+        fi
+    done
+fi
 if [ -d "$stats_dir" ]; then
     for suffix in "" "-wal" "-shm"; do
         legacy_db="$stats_dir/betterstats.db$suffix"
