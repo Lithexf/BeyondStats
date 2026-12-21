@@ -2,5 +2,5 @@ FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf \
-       libc6-dev-armhf-cross \
+       libc6-dev-armhf-cross zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
