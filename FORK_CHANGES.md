@@ -2,9 +2,9 @@
 
 *Compared with upstream BetterStats v1.4.5; current build: `v1.5.2-fork.33`.*
 
-- **New Completed shelf** — replaced the Year tab with a responsive cover grid and per-book detail: days read, estimated time, and session count.
+- **New Completed shelf** — replaced the Year tab with a responsive cover grid and per-book detail: days read, estimated completion time (i have installed the app while i was 40% into a book, so i made function that is able to estimate the reading speed from before i had the app - meaning it can calculate the reading time, even if it wasnt recorded), and session count.
 - **Truly per-book Overview** — today’s time, average session, and pages/hour follow the selected book; missing pace shows `—`, not another book’s speed.
-- **Smarter sessions** — midnight-split reads count as one logical session; reading days use deduplicated local dates.
+- **Smarter sessions** — midnight-split reads count as one logical session; reading days use deduplicated local dates, - i modified the session listener so a session is only counted if you have a book open for 1min or more, so it doesn track accidental openings.
 - **Launcher, actually working** — restored the app dispatcher, soft-/hard-float launch paths, Qt crash-loop fallback, and a new launcher logo installed/repaired for both Qt and InkView.
 - **Safer OTA updates** — fork-owned release feed, pinned asset URLs, enforced digest/checksums, archive/path hardening, atomic activation, and rollback pointer.
 - **More reliable tracking** — singleton daemon, monotonic timing, midnight-safe recovery, migration backups, and fixes for phantom reading time.
