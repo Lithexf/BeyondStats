@@ -7,8 +7,10 @@
 ## Current State
 
 The work described in the resolution plan is implemented and committed on `main`.
-The handover was added in `89b3a16`; the armel linker follow-up commit also
-records that fix here.
+GitHub Actions run
+[50820458971](https://github.com/Lithexf/ereader--better-2-stats/actions/runs/50820458971)
+passed both the host-test job and the Linux build/package job on commit
+`3cace1e`. The resulting first-test install bundle is in `to_install/`.
 
 | Work package | Status | Commit / notes |
 |---|---|---|
@@ -55,7 +57,7 @@ records that fix here.
    - Updated [test/test_stats_model.c](test/test_stats_model.c) to exercise the
      reading-books API instead of the removed single-current-book API.
 
-3. **Armel linker CI follow-up (this commit)**
+3. **`8ed5836` — armel linker CI follow-up**
    - The first Linux CI run reached 100% linking of the Qt target, then failed
      on armel with undefined `std::__atomic_futex_unsigned_base` symbols.
    - `QThread::create()` in Qt 6.8 expands to `std::async`, whose `std::future`
@@ -66,7 +68,13 @@ records that fix here.
      `FunctionThread : QThread` subclass. It preserves the worker-thread
      behavior and `finished`/`deleteLater` cleanup without using
      `std::async`/`std::future`.
-   - This needs a fresh CI run to confirm the link and subsequent package steps.
+   - The next CI run linked both soft-float targets successfully.
+
+4. **`3cace1e` — hardfp CI build follow-up**
+   - The hardfp compile initially failed because `inkview.h` includes `zlib.h`,
+     while the cross-build image had dropped `zlib1g-dev` as apparently unused.
+   - Restored the header package in `tools/Dockerfile.hardfp`. The hardfp build
+     and final ZIP packaging then passed in CI.
 
 ## Verification Already Performed
 
@@ -99,30 +107,33 @@ Additional checks performed:
   `QIODevice::Truncate` remains in the installer.
 - All four QML tabs have `onDataChanged` handlers guarded by visibility.
 
-## Not Yet Verified
+### Linux CI build and package evidence
 
-This host has **no Docker engine and no usable WSL/Linux VM**, so the
-cross-compilation/package acceptance commands were not executed:
+- Workflow run: `50820458971`, commit
+  `3cace1e2bda0f041a918ce86fe9ff05e1f3aa4fe`.
+- `Host tests`: success (Linux, all eight suites).
+- `Build and package release`: success — SDK fetch, `make qt`, `make hardfp`,
+  `make package`, and artifact upload.
+- Artifact `BetterStats-package` (id `17446806552`) contains
+  `BetterStats-3cace1e.zip`, SHA-256
+  `d4f438dc6274e92e74275e3f91ae81e15863f6fa07213600f041e07a9d65719d`.
+- The generated bundle was extracted into `to_install/` and validated:
+  both script checksums and all four `SHA256SUMS` entries match; the three
+  executables are ARM EABI5 ELF files (two soft-float, one hard-float with VFP
+  argument registers); scripts use LF endings and have mode `0755` in the ZIP.
 
-```sh
-make sdk
-make qt
-make hardfp
-make package
-```
+## Remaining Device Verification
 
-The following still need a Linux/Docker/CI environment or real hardware:
+The Linux cross-build and packaging are verified. The following hardware checks
+still need a PocketBook:
 
-1. Build the Qt soft-float, InkView soft-float, and InkView hard-float targets
-   with the pinned SDK/toolchains and confirm zero warnings/errors.
-2. Run `make test`, `make package`, and the launcher/packaging checks on Linux.
-3. Exercise the CI workflow after pushing (`main` has local commits only).
-4. Run the on-device golden-path smoke test from the end of
+1. Install the `to_install/applications` contents and run the on-device
+   golden-path smoke test from the end of
    [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md):
    install ZIP, verify Overview/Streak metrics, read EPUB/FB2/CBZ, check
    phantom-time behavior, dark-mode covers, Back-key dialog handling, and OTA
    installation.
-5. Specifically exercise the newly wired autostart reader-type enum in Qt and
+2. Specifically exercise the newly wired autostart reader-type enum in Qt and
    InkView settings, since host tests cover the C enum values but not the UI
    presentation.
 
@@ -178,6 +189,8 @@ These are environment facts, not repository requirements:
   settings description.
 - [.github/workflows/ci.yml](.github/workflows/ci.yml) — Linux test/build/package
   pipeline to run after pushing.
+- `to_install/README_FIRST.txt` — installation instructions and validation
+  hashes for the first-test build (generated artifact, not a tracked source).
 
-No known unresolved code item remains from the plan; the open work is build and
-device verification listed above.
+No known unresolved code item remains from the plan; the open work is on-device
+verification listed above.
