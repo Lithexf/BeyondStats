@@ -152,4 +152,18 @@ grep -q '^softfp:$' "$calls" && { echo "unexpected softfp fallback after recover
 BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=2100 run_launcher
 grep -q '^qt$' "$calls"
 
+# Interrupted first launch left an empty new directory: recover the legacy DB
+# and its WAL/SHM files without overwriting anything already in BeyondStats.
+rm -rf "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
+mkdir -p "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
+printf 'legacy-db\n' > "$tmp/system/pbreadstats/betterstats.db"
+printf 'legacy-wal\n' > "$tmp/system/pbreadstats/betterstats.db-wal"
+printf 'legacy-shm\n' > "$tmp/system/pbreadstats/betterstats.db-shm"
+: > "$calls"
+BEYONDSTATS_QT_TEST=ready run_launcher
+grep -q '^legacy-db$' "$tmp/system/beyondstats/beyondstats.db"
+test -f "$tmp/system/beyondstats/beyondstats.db-wal"
+test -f "$tmp/system/beyondstats/beyondstats.db-shm"
+test ! -e "$tmp/system/pbreadstats/betterstats.db"
+
 echo "all launcher tests ok"

@@ -46,7 +46,7 @@ set_target_properties(BeyondStats PROPERTIES
 target_include_directories(BeyondStats PRIVATE vendor src qt/src)
 target_compile_definitions(BeyondStats PRIVATE
   SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
-  BEYONDSTATS_RELEASE_NOTES_VERSION="v1.3.2")
+  )
 target_link_libraries(BeyondStats PRIVATE m pthread dl)
 
 # Qt-free fallback and daemon. The default builder produces the classic
@@ -76,7 +76,7 @@ set_target_properties(BeyondStatsInkView PROPERTIES
 target_include_directories(BeyondStatsInkView PRIVATE vendor src)
 target_compile_definitions(BeyondStatsInkView PRIVATE
   SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
-  BEYONDSTATS_RELEASE_NOTES_VERSION="v1.3.2")
+  )
 target_link_libraries(BeyondStatsInkView PRIVATE PocketBook::InkView m pthread dl)
 
 # Keep warnings actionable: third-party amalgamations are not project code.

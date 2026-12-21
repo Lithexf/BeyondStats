@@ -1700,12 +1700,12 @@ typedef struct {
     int npage;
 } finished_metadata;
 
-static void load_finished_metadata(sqlite3 *stats, int64_t bookid,
+static void load_finished_metadata(bs_context *context, int64_t bookid,
                                    finished_metadata *metadata)
 {
     memset(metadata, 0, sizeof(*metadata));
     sqlite3_stmt *meta = NULL;
-    if (sqlite3_prepare_v2(stats,
+    if (sqlite3_prepare_v2(context->stats,
             "SELECT IFNULL(author,''),IFNULL(cpage,0),IFNULL(npage,0),"
             " IFNULL(cover,'') FROM books WHERE book_id=?1",
             -1, &meta, NULL) != SQLITE_OK)
@@ -1722,6 +1722,37 @@ static void load_finished_metadata(sqlite3 *stats, int64_t bookid,
                  value ? value : "");
     }
     sqlite3_finalize(meta);
+    if (metadata->npage <= 0) {
+        /* A firmware-only completion may not have reached stats.books yet
+         * (daemon not run). Use the firmware page count so its prior-time
+         * estimate matches Completed once the daemon catches up. */
+        sqlite3 *explorer = bs_open_explorer(context->explorer_path);
+        if (!explorer)
+            return;
+        const char *sql =
+            "SELECT IFNULL(b.author,''), IFNULL(s.cpage,0), IFNULL(s.npage,0)"
+            " FROM (SELECT bookid,cpage,npage,"
+            "   ROW_NUMBER() OVER (PARTITION BY bookid"
+            "   ORDER BY profileid ASC, rowid ASC) AS rn"
+            "   FROM books_settings) s"
+            " LEFT JOIN books_impl b ON b.id=s.bookid"
+            " WHERE s.bookid=?1 AND s.rn=1";
+        if (sqlite3_prepare_v2(explorer, sql, -1, &meta, NULL) == SQLITE_OK) {
+            sqlite3_bind_int64(meta, 1, bookid);
+            if (sqlite3_step(meta) == SQLITE_ROW) {
+                if (!*metadata->author) {
+                    const char *value =
+                        (const char *)sqlite3_column_text(meta, 0);
+                    snprintf(metadata->author, sizeof(metadata->author), "%s",
+                             value ? value : "");
+                }
+                metadata->cpage = sqlite3_column_int(meta, 1);
+                metadata->npage = sqlite3_column_int(meta, 2);
+            }
+        }
+        sqlite3_finalize(meta);
+        sqlite3_close(explorer);
+    }
 }
 
 /* Shared by Completed and the Streak hour allocation: both must enrich the
@@ -1731,7 +1762,7 @@ static void enrich_finished_book(bs_current_book *book, bs_context *context,
                                  const overall_stats *overall)
 {
     finished_metadata metadata;
-    load_finished_metadata(context->stats, source->book_id, &metadata);
+    load_finished_metadata(context, source->book_id, &metadata);
     enrich_book(book, NULL, context->stats, source->book_id, source->title,
                 metadata.author, metadata.cpage, metadata.npage, 1,
                 metadata.cover_key, overall->pages_per_min);

@@ -59,6 +59,13 @@ The copy-ready changelog is in [FORK_CHANGES.md](FORK_CHANGES.md).
    icon is still cached.
 3. Later releases can be installed from **Settings → Check now**.
 
+**Upgrading from BetterStats:** the rebrand uses new app/package names, so the
+old app's Check now cannot install this release. Copy the BeyondStats bundle by
+USB instead. BeyondStats deliberately leaves the old BetterStats app, handler
+and launcher entry in place; remove the old BetterStats app manually after
+confirming BeyondStats works. Existing reading history and finished books are
+migrated automatically.
+
 The launcher detects hard/soft-float ABI. Soft-float devices try Qt first and
 fall back to InkView if Qt cannot create its view. Autostart is enabled by
 default; turn it off in Settings if the file handler interferes with G-sensor
@@ -100,7 +107,7 @@ BeyondStats
 +-- docs/                      BUILDING, HANDOVER, KOREADER, images
 +-- audit/                     audit reports, resolution plans, notes
 \-- to_install/                prebuilt test bundles
-    +-- beyondstats-v1.5.4-fork.54/   <-- test this bundle
+    +-- beyondstats-v1.5.5-fork.56/   <-- test this bundle
     \-- original-upstream-v1.4.5/              reference only
 ```
 

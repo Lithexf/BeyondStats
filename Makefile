@@ -98,7 +98,6 @@ test:
 	  test/test_sha256.c src/sha256.c
 	./$(BUILD)/test_sha256
 	$(CC) $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
-	  -DBEYONDSTATS_RELEASE_NOTES_VERSION='"v1.3.2"' \
 	  -Isrc -Ivendor -o $(BUILD)/test_updater \
 	  test/test_updater.c src/updater.c src/sha256.c $(BUILD)/miniz.o $(BUILD)/sqlite3.o \
 	  $(TEST_SQLITE_LIBS) $(TEST_DL_LIBS)
@@ -135,7 +134,6 @@ hardfp:
 	    inkview/hardfp_stubs.c -o build-hardfp/libinkview.so \
 	  && arm-linux-gnueabihf-gcc $(CFLAGS) -DPLATFORM_FC \
 	    -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
-	    -DBEYONDSTATS_RELEASE_NOTES_VERSION=\"v1.3.2\" \
 	    -march=armv7-a -mfpu=neon -mfloat-abi=hard \
 	    -I$(INKVIEW_INCLUDE) -Isrc -Ivendor $(INKVIEW_SOURCES) \
 	    -Lbuild-hardfp -Wl,--no-as-needed -linkview -Wl,--as-needed \
