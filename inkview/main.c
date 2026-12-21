@@ -1,5 +1,6 @@
 #include <inkview.h>
 
+#include "app_icons.h"
 #include "autostart.h"
 #include "daemon.h"
 #include "stats_model.h"
@@ -2685,7 +2686,19 @@ int main(int argc, char **argv)
         return run_daemon();
     if (argc > 1 && strcmp(argv[1], "--prepare") == 0) {
         bs_autostart_status status;
-        return bs_autostart_prepare(&status) ? 0 : 1;
+        const char *root = getenv("BETTERSTATS_INSTALL_ROOT");
+        if (!root || !*root)
+            root = "/mnt/ext1";
+        int icons_ok = bs_icons_install(root) == 0;
+        return (bs_autostart_prepare(&status) && icons_ok) ? 0 : 1;
+    }
+    /* Also repair the launcher entry when InkView runs without --prepare
+     * (direct launch / hard-float fallback). */
+    {
+        const char *root = getenv("BETTERSTATS_INSTALL_ROOT");
+        if (!root || !*root)
+            root = "/mnt/ext1";
+        (void)bs_icons_install(root);
     }
     InkViewMain(handler);
     return 0;

@@ -27,6 +27,7 @@ pocketbook_add_app(BetterStats
     src/paths.c
     src/file_handler_config.c
     src/autostart.c
+    src/app_icons.c
     src/updater.c
     src/sha256.c
     src/bs_log.c
@@ -59,6 +60,7 @@ add_executable(BetterStatsInkView
   src/paths.c
   src/file_handler_config.c
   src/autostart.c
+  src/app_icons.c
   src/updater.c
   src/sha256.c
   src/bs_log.c

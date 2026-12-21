@@ -8,7 +8,7 @@ SDK_COMMIT := 754e436c7c24b4e2695154e2efffbf7447b4130e
 HARD_FP_IMG := betterstats-hardfp-builder
 INKVIEW_INCLUDE := third_party/pocketbook-sdk-qt6/sdk/SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local/include
 INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c \
-	  src/daemon.c src/paths.c src/file_handler_config.c src/autostart.c src/updater.c \
+	  src/daemon.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
 	  src/sha256.c src/bs_log.c src/bs_validate.c src/bs_time.c \
 	  vendor/sqlite3.c vendor/miniz.c
 PACKAGE_VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
@@ -78,6 +78,9 @@ test:
 	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_time \
 	  test/test_time.c src/bs_time.c
 	./$(BUILD)/test_time
+	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_icons \
+	  test/test_icons.c src/app_icons.c $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	./$(BUILD)/test_icons
 	$(CC) $(CFLAGS) -Isrc -Ivendor -DSTATS_DIR='"/tmp/bs_model_cache"' \
 	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
 	  -o $(BUILD)/test_consistency test/test_consistency.c \
@@ -155,6 +158,9 @@ package: qt hardfp
 	rm -f "build-package/BetterStats-$(PACKAGE_VERSION).zip"
 	mkdir -p "$(PACKAGE_RELEASE)"
 	cp packaging/BetterStats.app "$(PACKAGE_ROOT)/applications/BetterStats.app"
+	mkdir -p "$(PACKAGE_ROOT)/applications/icons"
+	cp qt/qml/betterstats.bmp qt/qml/betterstats_f.bmp \
+	  "$(PACKAGE_ROOT)/applications/icons/"
 	cp build-qt/betterstats-qt-softfp build-qt/betterstats-inkview-softfp \
 	  build-hardfp/betterstats-inkview-hardfp "$(PACKAGE_RELEASE)/"
 	chmod +x "$(PACKAGE_ROOT)/applications/BetterStats.app" "$(PACKAGE_RELEASE)"/*
@@ -177,6 +183,9 @@ package: qt hardfp
 deploy: package
 	cp "$(PACKAGE_ROOT)/applications/BetterStats.app" "$(DEVICE)/applications/BetterStats.app"
 	mkdir -p "$(DEVICE)/applications/betterstats/releases"
+	mkdir -p "$(DEVICE)/applications/icons"
+	cp qt/qml/betterstats.bmp qt/qml/betterstats_f.bmp \
+	  "$(DEVICE)/applications/icons/"
 	cp -R "$(PACKAGE_ROOT)/applications/betterstats/releases/$(PACKAGE_VERSION)" \
 	  "$(DEVICE)/applications/betterstats/releases/"
 	cp "$(PACKAGE_ROOT)/applications/betterstats/current" \
@@ -188,7 +197,7 @@ deploy: package
 
 # ---- Regenerate the launcher icons (needs Pillow) ----
 icons:
-	python3 tools/make_icon.py qt/qml
+	python3 tools/make_icon.py qt/qml src/app_icons_data.h
 
 clean:
 	rm -rf build build-asan build-qt build-hardfp build-package

@@ -123,10 +123,12 @@ needed.
 
 ## Icons
 
-The launcher icons are checked in under `qt/qml/` (embedded into the binary as a
-Qt resource). The focused variant uses a filled disc instead of a filled
-rectangle, matching the firmware's round highlight. To regenerate them from
-`tools/make_icon.py`:
+The launcher icons are checked in under `qt/qml/` and embedded into both
+frontends (8-bit 106x128 BMP; the focused variant uses a filled disc matching
+the firmware's round highlight). `src/app_icons.c` installs them and repairs
+the `U_betterstats` entry in `view.json` from both Qt and the Qt-free InkView
+`--prepare`/launch paths, so hard-float and fallback readers also get the
+icon. To regenerate both BMPs and `src/app_icons_data.h`:
 
 ```bash
 pip install Pillow   # or: uv run --with pillow make icons
@@ -136,7 +138,7 @@ make icons
 ## Project layout
 
 ```
-src/            shared C core: tracker, statistics model, covers, daemon, setup
+src/            shared C core: tracker, statistics model, covers, daemon, setup/icons
 inkview/        Qt-free InkView UI and hard-float link stub
 qt/src/         thin Qt/QML adapters and icon installer
 qt/qml/         the UI (com.pocketbook.controls) + Tr.qml (i18n) + icons
