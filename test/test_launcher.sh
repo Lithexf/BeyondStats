@@ -43,6 +43,24 @@ if BETTERSTATS_BASE="$tmp/applications/betterstats" \
     echo "dot release was activated" >&2
     exit 1
 fi
+for bad_name in -v1 _v1 v1..2; do
+    if BETTERSTATS_BASE="$tmp/applications/betterstats" \
+        sh "$tmp/applications/betterstats/activate-release" "$bad_name" >/dev/null 2>&1; then
+        echo "unsafe release name was activated: $bad_name" >&2
+        exit 1
+    fi
+done
+# Reject a directory posing as an executable release binary
+bad_dir_rel="$tmp/applications/betterstats/releases/vbad"
+mkdir -p "$bad_dir_rel/betterstats-qt-softfp"
+cp "$release/betterstats-inkview-softfp" "$release/betterstats-inkview-hardfp" "$bad_dir_rel/"
+printf 'version=vbad\n' > "$bad_dir_rel/manifest"
+if BETTERSTATS_BASE="$tmp/applications/betterstats" \
+    sh "$tmp/applications/betterstats/activate-release" vbad >/dev/null 2>&1; then
+    echo "directory binary was activated" >&2
+    exit 1
+fi
+rm -rf "$bad_dir_rel"
 printf 'version=v2\n' > "$release/manifest"
 if BETTERSTATS_BASE="$tmp/applications/betterstats" \
     sh "$tmp/applications/betterstats/activate-release" v1 >/dev/null 2>&1; then
@@ -79,6 +97,12 @@ grep -q '^hardfp:$' "$calls"
 : > "$calls"
 BETTERSTATS_ABI=hardfp run_launcher --daemon
 grep -q '^hardfp:--daemon$' "$calls"
+
+# Verify app.log rotation at >= 256 KiB
+dd if=/dev/zero of="$tmp/system/pbreadstats/app.log" bs=1024 count=260 2>/dev/null
+BETTERSTATS_QT_TEST=ready run_launcher
+[ -f "$tmp/system/pbreadstats/app.log.old" ]
+[ ! -f "$tmp/system/pbreadstats/app.log" ]
 
 printf '../escape\n' > "$tmp/applications/betterstats/current"
 if run_launcher; then

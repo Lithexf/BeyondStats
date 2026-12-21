@@ -79,6 +79,7 @@ test:
 	  test/test_sha256.c src/sha256.c
 	./build/test_sha256
 	cc $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
+	  -DBETTERSTATS_RELEASE_NOTES_VERSION='"v1.3.2"' \
 	  -Isrc -Iqt/third_party -o build/test_updater \
 	  test/test_updater.c src/updater.c src/sha256.c build/miniz.o build/sqlite3.o \
 	  $(TEST_SQLITE_LIBS) $(TEST_DL_LIBS)
@@ -126,10 +127,13 @@ package: qt hardfp
 	chmod +x "$(PACKAGE_ROOT)/applications/betterstats/activate-release"
 	printf '%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_ROOT)/applications/betterstats/current"
 	printf 'version=%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_RELEASE)/manifest"
-	cd "$(PACKAGE_RELEASE)" && \
-	  (command -v sha256sum >/dev/null 2>&1 \
-	    && sha256sum betterstats-* \
-	    || shasum -a 256 betterstats-*) > SHA256SUMS
+	cd "$(PACKAGE_RELEASE)" && { \
+	  set -e; \
+	  if command -v sha256sum >/dev/null 2>&1; then H="sha256sum"; else H="shasum -a 256"; fi; \
+	  $$H betterstats-qt-softfp betterstats-inkview-softfp betterstats-inkview-hardfp manifest > SHA256SUMS; \
+	  printf '%s  BetterStats.app\n' "$$($$H ../../../BetterStats.app | awk '{print $$1}')" > SCRIPTS.SHA256; \
+	  printf '%s  activate-release\n' "$$($$H ../../activate-release | awk '{print $$1}')" >> SCRIPTS.SHA256; \
+	}
 	cp packaging/INSTALL.txt "$(PACKAGE_ROOT)/INSTALL.txt"
 	cd "$(PACKAGE_ROOT)" && zip -qr "../BetterStats-$(PACKAGE_VERSION).zip" INSTALL.txt applications
 	@echo "Built build-package/BetterStats-$(PACKAGE_VERSION).zip"

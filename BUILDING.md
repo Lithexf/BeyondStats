@@ -85,16 +85,21 @@ applications/betterstats/releases/<version>/
   betterstats-inkview-hardfp
   manifest
   SHA256SUMS
+  SCRIPTS.SHA256
 ```
 
-The on-device updater reads the latest stable GitHub release and expects an
-asset named exactly `BetterStats-<tag>.zip`. It verifies the asset size and,
-when available, its GitHub SHA-256 digest, stages the entire new release
-directory, validates the bundled `SHA256SUMS`, then runs
+The on-device updater reads the latest stable GitHub release (configurable at
+build time via `BETTERSTATS_GITHUB_REPO`, defaulting to
+`Lithexf/ereader--better-2-stats`) and expects an asset named exactly
+`BetterStats-<tag>.zip`. It requires and verifies the asset size and GitHub
+SHA-256 digest, stages the entire new release directory and scripts on the
+target filesystem, sets `0755` permissions, validates `SHA256SUMS` (all three
+binaries and `manifest`) and `SCRIPTS.SHA256` (`BetterStats.app` and
+`activate-release`), backs up existing scripts, then runs
 `activate-release <version>`. The helper rechecks the release name, manifest and
-all three executables, then atomically renames a temporary `current` file. The
-previous release remains available if validation fails or power is lost before
-that final rename.
+all three executable files, then syncs and atomically renames a temporary
+`current` file. On activation failure the previous scripts and `current` pointer
+are rolled back cleanly.
 
 ## Deploy (development)
 

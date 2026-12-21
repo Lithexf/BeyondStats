@@ -1,7 +1,16 @@
+#define _DEFAULT_SOURCE
+#define _POSIX_C_SOURCE 200809L
+
 #include "sha256.h"
 
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static const uint32_t K[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
@@ -106,65 +115,243 @@ void bs_sha256_final(bs_sha256 *ctx, uint8_t out[32])
     }
 }
 
+static int open_regular_readonly(const char *path)
+{
+    if (!path || !*path)
+        return -1;
+    int flags = O_RDONLY | O_NONBLOCK;
+#ifdef O_NOFOLLOW
+    flags |= O_NOFOLLOW;
+#endif
+    int fd;
+    do {
+        fd = open(path, flags);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0)
+        return -1;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
 int bs_sha256_file(const char *path, char out[65])
 {
-    FILE *file = fopen(path, "rb");
-    if (!file)
+    if (!path || !out)
+        return 0;
+    int fd = open_regular_readonly(path);
+    if (fd < 0)
         return 0;
     bs_sha256 ctx;
     bs_sha256_init(&ctx);
     uint8_t buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), file)) > 0)
-        bs_sha256_update(&ctx, buf, n);
-    int ok = !ferror(file);
-    fclose(file);
-    if (!ok)
+    for (;;) {
+        ssize_t n = read(fd, buf, sizeof(buf));
+        if (n > 0) {
+            bs_sha256_update(&ctx, buf, (size_t)n);
+        } else if (n == 0) {
+            break;
+        } else if (errno == EINTR) {
+            continue;
+        } else {
+            close(fd);
+            return 0;
+        }
+    }
+    if (close(fd) != 0)
         return 0;
     uint8_t hash[32];
     bs_sha256_final(&ctx, hash);
     for (int i = 0; i < 32; ++i)
         snprintf(out + i * 2, 3, "%02x", hash[i]);
+    out[64] = '\0';
     return 1;
 }
 
-int bs_sha256_check(const char *directory)
+static int is_safe_checksum_name(const char *name)
 {
+    if (!name || !*name || name[0] == '.')
+        return 0;
+    for (const unsigned char *p = (const unsigned char *)name; *p; ++p) {
+        if (*p == '/' || *p == '\\' || *p < 0x20 || *p == 0x7f)
+            return 0;
+        if (*p == '.' && p[1] == '.')
+            return 0;
+    }
+    return 1;
+}
+
+static int parse_checksum_line(char *line, char expected[65],
+                               const char **filename_out)
+{
+    size_t len = strlen(line);
+    if (len < 66 || line[64] != ' ')
+        return 0;
+    for (int i = 0; i < 64; ++i) {
+        unsigned char c = (unsigned char)line[i];
+        if (!isxdigit(c))
+            return 0;
+        expected[i] = (char)tolower(c);
+    }
+    expected[64] = '\0';
+    const char *filename = line + 65;
+    if (*filename == ' ' || *filename == '*')
+        ++filename;
+    if (!is_safe_checksum_name(filename))
+        return 0;
+    *filename_out = filename;
+    return 1;
+}
+
+static FILE *open_sums_stream(const char *path)
+{
+    int fd = open_regular_readonly(path);
+    if (fd < 0)
+        return NULL;
+    FILE *stream = fdopen(fd, "r");
+    if (!stream)
+        close(fd);
+    return stream;
+}
+
+int bs_sha256_check_files(const char *directory,
+                          const char *const *required,
+                          size_t required_count)
+{
+    if (!directory || !*directory || (required_count > 0 && !required))
+        return 0;
     char sums_path[1024];
     int n = snprintf(sums_path, sizeof(sums_path), "%s/SHA256SUMS", directory);
     if (n < 0 || (size_t)n >= sizeof(sums_path))
         return 0;
-    FILE *sums = fopen(sums_path, "r");
+    FILE *sums = open_sums_stream(sums_path);
     if (!sums)
         return 0;
+
+    unsigned char *seen = NULL;
+    if (required_count > 0) {
+        seen = calloc(required_count, 1);
+        if (!seen) {
+            fclose(sums);
+            return 0;
+        }
+    }
+
     char line[512];
     int checked = 0;
+    int ok = 1;
     while (fgets(line, (int)sizeof(line), sums)) {
+        size_t raw_len = strlen(line);
+        if (raw_len == sizeof(line) - 1 && line[raw_len - 1] != '\n') {
+            if (fgetc(sums) != EOF) {
+                ok = 0;
+                break;
+            }
+        }
         line[strcspn(line, "\r\n")] = '\0';
         if (!*line)
             continue;
-        if (strlen(line) < 66 || line[64] != ' ')
-            goto fail;
-        char *filename = line + 65;
-        if (*filename == ' ')
-            ++filename;
-        if (!*filename)
-            goto fail;
+        char expected[65];
+        const char *filename = NULL;
+        if (!parse_checksum_line(line, expected, &filename)) {
+            ok = 0;
+            break;
+        }
         char file_path[1024];
         n = snprintf(file_path, sizeof(file_path), "%s/%s", directory, filename);
-        if (n < 0 || (size_t)n >= sizeof(file_path))
-            goto fail;
+        if (n < 0 || (size_t)n >= sizeof(file_path)) {
+            ok = 0;
+            break;
+        }
         char actual[65];
-        if (!bs_sha256_file(file_path, actual))
-            goto fail;
-        line[64] = '\0';
-        if (strcmp(line, actual) != 0)
-            goto fail;
+        if (!bs_sha256_file(file_path, actual) || strcmp(expected, actual) != 0) {
+            ok = 0;
+            break;
+        }
+        for (size_t i = 0; i < required_count; ++i) {
+            if (required[i] && strcmp(filename, required[i]) == 0)
+                seen[i] = 1;
+        }
         ++checked;
     }
+    if (ferror(sums) || checked <= 0)
+        ok = 0;
+    for (size_t i = 0; ok && i < required_count; ++i) {
+        if (!seen[i])
+            ok = 0;
+    }
+    free(seen);
     fclose(sums);
-    return checked > 0;
-fail:
+    return ok;
+}
+
+int bs_sha256_check(const char *directory)
+{
+    return bs_sha256_check_files(directory, NULL, 0);
+}
+
+int bs_sha256_check_targets(const char *sums_path,
+                            const bs_sha256_target *targets,
+                            size_t target_count)
+{
+    if (!sums_path || !*sums_path || !targets || target_count == 0)
+        return 0;
+    FILE *sums = open_sums_stream(sums_path);
+    if (!sums)
+        return 0;
+    unsigned char *seen = calloc(target_count, 1);
+    if (!seen) {
+        fclose(sums);
+        return 0;
+    }
+
+    char line[512];
+    int ok = 1;
+    while (fgets(line, (int)sizeof(line), sums)) {
+        size_t raw_len = strlen(line);
+        if (raw_len == sizeof(line) - 1 && line[raw_len - 1] != '\n') {
+            if (fgetc(sums) != EOF) {
+                ok = 0;
+                break;
+            }
+        }
+        line[strcspn(line, "\r\n")] = '\0';
+        if (!*line)
+            continue;
+        char expected[65];
+        const char *filename = NULL;
+        if (!parse_checksum_line(line, expected, &filename)) {
+            ok = 0;
+            break;
+        }
+        size_t idx = target_count;
+        for (size_t i = 0; i < target_count; ++i) {
+            if (targets[i].name && strcmp(targets[i].name, filename) == 0) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx == target_count || !targets[idx].path) {
+            ok = 0;
+            break;
+        }
+        char actual[65];
+        if (!bs_sha256_file(targets[idx].path, actual)
+            || strcmp(expected, actual) != 0) {
+            ok = 0;
+            break;
+        }
+        seen[idx] = 1;
+    }
+    if (ferror(sums))
+        ok = 0;
+    for (size_t i = 0; ok && i < target_count; ++i) {
+        if (!seen[i])
+            ok = 0;
+    }
+    free(seen);
     fclose(sums);
-    return 0;
+    return ok;
 }
