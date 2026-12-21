@@ -23,6 +23,8 @@ This fork is based on upstream v1.4.5 and adds:
 - **Hardened tracking and updates** — monotonic/idle-safe tracking, database recovery and backups, safer cover extraction, fork-owned OTA with digest/checksum verification and rollback.
 - **Modern foundations** — refreshed SQLite/miniz dependencies, updated UI fixes, live refresh, and CI with tests, sanitizers, fuzzing smoke, and ShellCheck.
 
+This fork follows the release-name of "version number = the number of the commit when it was made" ie. published at 65th commit is f65 (cuz. Fork+65)
+
 The copy-ready changelog is in [FORK_CHANGES.md](FORK_CHANGES.md).
 
 | Overview | Streak | Calendar |
