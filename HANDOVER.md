@@ -212,8 +212,10 @@ Additional checks performed:
 The Linux cross-build and packaging are verified. The following hardware checks
 still need a PocketBook:
 
-1. Copy `to_install/BetterStats.app` and `to_install/betterstats/` into the
-   reader's existing `applications` folder and run the on-device
+1. Copy the files from `to_install/our-build-v1.3.2/` (`BetterStats.app` and
+   `betterstats/`) into the reader's existing `applications` folder. Do NOT
+   install from `to_install/original-upstream-v1.4.5/`, which is only the
+   unmodified upstream reference release. Then run the on-device
    golden-path smoke test from the end of
    [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md):
    install ZIP, verify Overview/Streak metrics, read EPUB/FB2/CBZ, check
@@ -222,6 +224,10 @@ still need a PocketBook:
 2. Specifically exercise the newly wired autostart reader-type enum in Qt and
    InkView settings, since host tests cover the C enum values but not the UI
    presentation.
+
+The original upstream reference folder is kept locally but ignored by git:
+GitHub push protection rejects the old upstream ELF binaries because they
+contain false-positive Google OAuth client strings.
 
 ## Useful Commands
 
@@ -275,8 +281,9 @@ These are environment facts, not repository requirements:
   settings description.
 - [.github/workflows/ci.yml](.github/workflows/ci.yml) — Linux test/build/package
   pipeline to run after pushing.
-- `to_install/README_FIRST.txt` — installation instructions and validation
-  hashes for the first-test build (generated artifact, not a tracked source).
+- `to_install/README_FIRST.txt` — identifies the fork build vs the original
+  upstream reference bundle; `to_install/our-build-v1.3.2/README_FIRST.txt`
+  has installation instructions and validation hashes.
 
 No known unresolved code item remains from the plan; the open work is on-device
 verification listed above.
