@@ -717,6 +717,7 @@ int main(void)
     }
 
     tracker_close(&t);
+    sqlite3_close(exp);
     unlink(ST_DB ".premigrate");
     printf("all tracker tests ok\n");
     return 0;

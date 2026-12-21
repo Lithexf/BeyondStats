@@ -119,7 +119,7 @@ hardfp:
 	    inkview/hardfp_stubs.c -o build-hardfp/libinkview.so \
 	  && arm-linux-gnueabihf-gcc $(CFLAGS) -DPLATFORM_FC \
 	    -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
-	    -DBETTERSTATS_RELEASE_NOTES_VERSION='"$(PACKAGE_VERSION)"' \
+	    -DBETTERSTATS_RELEASE_NOTES_VERSION=\"$(PACKAGE_VERSION)\" \
 	    -march=armv7-a -mfpu=neon -mfloat-abi=hard \
 	    -I$(INKVIEW_INCLUDE) -Isrc -Ivendor $(INKVIEW_SOURCES) \
 	    -Lbuild-hardfp -Wl,--no-as-needed -linkview -Wl,--as-needed \
