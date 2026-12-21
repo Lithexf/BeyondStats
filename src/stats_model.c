@@ -1,6 +1,7 @@
 #include "stats_model.h"
 
 #include "daemon.h"
+#include "db_util.h"
 #include "stats_db.h"
 #include "tracker.h"
 #include "miniz.h"
@@ -71,24 +72,6 @@ static int file_exists(const char *path)
     return path && *path && access(path, F_OK) == 0;
 }
 
-static sqlite3 *open_explorer(const bs_context *context)
-{
-    sqlite3 *db = NULL;
-    if (!context || sqlite3_open_v2(context->explorer_path, &db,
-                                    SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
-        if (db)
-            sqlite3_close(db);
-        return NULL;
-    }
-    sqlite3_busy_timeout(db, 1000);
-    return db;
-}
-
-static int is_leap(int year)
-{
-    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-}
-
 static int safe_cache_key(const char *key);
 
 /* v1.3.1: CBZ covers were extracted from a random ZIP entry instead of the
@@ -99,7 +82,7 @@ static void invalidate_cbz_covers(const bs_context *context)
     static const char marker[] = STATS_DIR "/cbz-cover-fix";
     if (file_exists(marker))
         return;
-    sqlite3 *db = open_explorer(context);
+    sqlite3 *db = bs_open_explorer(context->explorer_path);
     if (!db)
         return;
     sqlite3_stmt *st = NULL;
@@ -135,29 +118,20 @@ static void invalidate_cbz_covers(const bs_context *context)
         fclose(f);
 }
 
-static int days_in_month(int year, int month)
-{
-    static const unsigned char days[] =
-        {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    if (month < 1 || month > 12)
-        return 0;
-    return days[month - 1] + (month == 2 && is_leap(year));
-}
-
 static int day_of_year(bs_date date)
 {
     int out = date.day;
     int month;
     for (month = 1; month < date.month; ++month)
-        out += days_in_month(date.year, month);
+        out += bs_days_in_month(date.year, month);
     return out;
 }
 
 static bs_date date_from_day(int year, int day)
 {
     bs_date out = {year, 1, day};
-    while (out.month < 12 && out.day > days_in_month(year, out.month)) {
-        out.day -= days_in_month(year, out.month);
+    while (out.month < 12 && out.day > bs_days_in_month(year, out.month)) {
+        out.day -= bs_days_in_month(year, out.month);
         ++out.month;
     }
     return out;
@@ -176,22 +150,16 @@ static int weekday(bs_date date)
 
 static int parse_date(const char *text, bs_date *out)
 {
-    if (!text || strlen(text) != 10 || text[4] != '-' || text[7] != '-')
-        return 0;
-    int i;
-    for (i = 0; i < 10; ++i)
-        if (i != 4 && i != 7 && !isdigit((unsigned char)text[i]))
-            return 0;
-    out->year = (text[0] - '0') * 1000 + (text[1] - '0') * 100
-              + (text[2] - '0') * 10 + text[3] - '0';
-    out->month = (text[5] - '0') * 10 + text[6] - '0';
-    out->day = (text[8] - '0') * 10 + text[9] - '0';
-    return out->month >= 1 && out->month <= 12 && out->day >= 1
-        && out->day <= days_in_month(out->year, out->month);
+    return bs_parse_date(text, &out->year, &out->month, &out->day);
 }
 
 static void format_date(char out[11], bs_date date)
 {
+    if (date.year < 0 || date.year > 9999 || date.month < 1
+        || date.month > 12 || date.day < 1 || date.day > 31) {
+        out[0] = '\0';
+        return;
+    }
     snprintf(out, 11, "%04d-%02d-%02d", date.year, date.month, date.day);
 }
 
@@ -1234,8 +1202,7 @@ static void resolve_cover_rows(sqlite3_stmt *statement,
                                char remembered[128],
                                char remembered_hash[128],
                                char fallback[BS_PATH_MAX],
-                               char out[BS_PATH_MAX],
-                               char source[BS_PATH_MAX])
+                               char out[BS_PATH_MAX])
 {
     while (sqlite3_step(statement) == SQLITE_ROW) {
         const char *path = (const char *)sqlite3_column_text(statement, 0);
@@ -1245,8 +1212,6 @@ static void resolve_cover_rows(sqlite3_stmt *statement,
          * row order changes -- orphaning the cached image each time. */
         const char *key = (const char *)sqlite3_column_text(statement, 1);
         const char *fw_key = (const char *)sqlite3_column_text(statement, 2);
-        if (source && !*source && path && *path)
-            snprintf(source, BS_PATH_MAX, "%s", path);
         if (safe_cache_key(key) && safe_cache_key(fw_key)) {
             snprintf(remembered, 128, "%s", fw_key);
             snprintf(remembered_hash, 128, "%s", key);
@@ -1273,16 +1238,13 @@ static void resolve_cover_rows(sqlite3_stmt *statement,
 }
 
 static void resolve_cover(sqlite3 *explorer, sqlite3 *stats, int64_t bookid,
-                          const char *title, char out[BS_PATH_MAX],
-                          char source[BS_PATH_MAX])
+                          const char *title, char out[BS_PATH_MAX])
 {
     sqlite3_stmt *statement = NULL;
     char remembered[128] = "";
     char remembered_hash[128] = "";
     char fallback[BS_PATH_MAX] = "";
     out[0] = '\0';
-    if (source)
-        source[0] = '\0';
     if (bookid <= 0 && (!title || !*title))
         return;
 
@@ -1298,7 +1260,7 @@ static void resolve_cover(sqlite3 *explorer, sqlite3 *stats, int64_t bookid,
             == SQLITE_OK) {
             sqlite3_bind_int64(statement, 1, bookid);
             resolve_cover_rows(statement, remembered, remembered_hash,
-                               fallback, out, source);
+                               fallback, out);
         }
         sqlite3_finalize(statement);
         statement = NULL;
@@ -1317,7 +1279,7 @@ static void resolve_cover(sqlite3 *explorer, sqlite3 *stats, int64_t bookid,
             == SQLITE_OK) {
             sqlite3_bind_text(statement, 1, title, -1, SQLITE_TRANSIENT);
             resolve_cover_rows(statement, remembered, remembered_hash,
-                               fallback, out, source);
+                               fallback, out);
         }
         sqlite3_finalize(statement);
     }
@@ -1445,7 +1407,7 @@ static int finished_books(bs_context *context, int with_covers,
                           bs_error *error)
 {
     memset(out, 0, sizeof(*out));
-    sqlite3 *db = open_explorer(context);
+    sqlite3 *db = bs_open_explorer(context->explorer_path);
     if (!db && !allow_local_only)
         return fail(error, 3, "Firmware library database is unavailable");
 
@@ -1544,7 +1506,7 @@ static int finished_books(bs_context *context, int with_covers,
         size_t i;
         for (i = 0; i < out->count; ++i)
             resolve_cover(db, context->stats, out->items[i].book_id,
-                          out->items[i].title, out->items[i].cover_path, NULL);
+                          out->items[i].title, out->items[i].cover_path);
     }
     if (db)
         sqlite3_close(db);
@@ -1591,8 +1553,6 @@ int bs_load_overall(bs_context *context, bs_overall *out, bs_error *error)
     overall_stats overall;
     stats_overall(context->stats, &overall);
     out->today_secs = overall.today_secs;
-    out->today_pages = overall.today_pages;
-    out->week_secs = overall.week_secs;
     out->avg_session_min = overall.avg_session_min;
     out->pages_per_min = overall.pages_per_min;
     out->total_hours = overall.total_hours;
@@ -1604,7 +1564,7 @@ int bs_load_overall(bs_context *context, bs_overall *out, bs_error *error)
     out->books_finished = (int)finished.count;
     finished_free(&finished);
 
-    sqlite3 *db = open_explorer(context);
+    sqlite3 *db = bs_open_explorer(context->explorer_path);
     if (!db)
         return fail(error, 3, "Firmware library database is unavailable");
     sqlite3_stmt *statement = NULL;
@@ -1646,7 +1606,7 @@ static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
     out->percent = (int)(progress * 100.0 + 0.5);
     out->completed = completed != 0;
     if (explorer)
-        resolve_cover(explorer, stats, bookid, title, out->cover_path, NULL);
+        resolve_cover(explorer, stats, bookid, title, out->cover_path);
     if (!*out->cover_path && safe_cache_key(cover_key)) {
         snprintf(out->cover_path, sizeof(out->cover_path), COVER_DIR "/%s.png",
                  cover_key);
@@ -1657,15 +1617,8 @@ static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
     int tracked_pages = 0;
     stats_book_progress(stats, bookid, &out->book_seconds, &pages_per_minute,
                         &tracked_pages);
-    if (pages_per_minute <= 0) {
-        if (fallback_pages_per_min >= 0.0) {
-            pages_per_minute = fallback_pages_per_min;
-        } else {
-            overall_stats overall;
-            stats_overall(stats, &overall);
-            pages_per_minute = overall.pages_per_min;
-        }
-    }
+    if (pages_per_minute <= 0)
+        pages_per_minute = fallback_pages_per_min;
     if (pages_per_minute > 0 && npage > 0) {
         /* Pages completed before current page (1-based cpage), minus pages
          * measured by Better Stats. Ignore tiny offsets (< 5 pages and < 5%)
@@ -1685,25 +1638,6 @@ static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
             (int64_t)((npage - cpage) / pages_per_minute * 60.0);
 }
 
-int bs_load_current_book(bs_context *context, bs_current_book *out,
-                         bs_error *error)
-{
-    clear_error(error);
-    if (!context || !out)
-        return fail(error, 1, "Invalid current-book request");
-    memset(out, 0, sizeof(*out));
-    pb_state state;
-    if (tracker_read_state(context->explorer_path, &state) != 0)
-        return 0;
-    sqlite3 *explorer = open_explorer(context);
-    enrich_book(out, explorer, context->stats, state.bookid, state.title,
-                state.author, state.cpage, state.npage, state.completed,
-                state.cover, -1.0);
-    if (explorer)
-        sqlite3_close(explorer);
-    return 0;
-}
-
 int bs_load_reading_books(bs_context *context, bs_reading_list *out,
                           bs_error *error)
 {
@@ -1711,7 +1645,7 @@ int bs_load_reading_books(bs_context *context, bs_reading_list *out,
     if (!context || !out)
         return fail(error, 1, "Invalid reading-books request");
     memset(out, 0, sizeof(*out));
-    sqlite3 *explorer = open_explorer(context);
+    sqlite3 *explorer = bs_open_explorer(context->explorer_path);
     if (!explorer)
         return fail(error, 3, "Firmware library database is unavailable");
     const char *sql =
@@ -1803,7 +1737,7 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
     if (!context || !out || year < 1970 || year > 9999)
         return fail(error, 1, "Invalid year request");
     memset(out, 0, sizeof(*out));
-    out->days = is_leap(year) ? 366 : 365;
+    out->days = bs_is_leap_year(year) ? 366 : 365;
     out->start_weekday = weekday((bs_date){year, 1, 1});
 
     int now_year = 0, now_month = 0;
@@ -1970,7 +1904,7 @@ int bs_load_month(bs_context *context, int year, int month, bs_month *out,
         || month < 1 || month > 12)
         return fail(error, 1, "Invalid month request");
     memset(out, 0, sizeof(*out));
-    out->days = days_in_month(year, month);
+    out->days = bs_days_in_month(year, month);
     out->first_weekday = weekday((bs_date){year, month, 1});
     const char *sql =
         "WITH month_sessions AS ("
@@ -2000,7 +1934,7 @@ int bs_load_month(bs_context *context, int year, int month, bs_month *out,
         return sql_fail(error, context->stats, "Could not load reading month");
     sqlite3_bind_int(statement, 1, year);
     sqlite3_bind_int(statement, 2, month);
-    sqlite3 *explorer = open_explorer(context);
+    sqlite3 *explorer = bs_open_explorer(context->explorer_path);
     int rc;
     while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
         int day = sqlite3_column_int(statement, 0);
@@ -2024,7 +1958,7 @@ int bs_load_month(bs_context *context, int year, int month, bs_month *out,
         book->seconds = sqlite3_column_int64(statement, 3);
         int64_t book_id = sqlite3_column_int64(statement, 4);
         resolve_cover(explorer, context->stats, book_id, book->title,
-                      book->cover_path, book->source_path);
+                      book->cover_path);
         if (!*book->cover_path) {
             const char *key = (const char *)sqlite3_column_text(statement, 2);
             if (safe_cache_key(key)) {

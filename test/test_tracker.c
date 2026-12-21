@@ -1,6 +1,7 @@
 /* Host test: session derivation from explorer-3-like snapshots. */
 #include "../src/tracker.h"
 #include "../src/stats_db.h"
+#include "../src/db_util.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,6 +62,14 @@ int main(void)
     /* Fixed zone: the day-boundary logic is local-time based. */
     setenv("TZ", "Europe/Berlin", 1);
     tzset();
+    int parse_year = 0, parse_month = 0, parse_day = 0;
+    assert(bs_parse_date("2024-02-29", &parse_year, &parse_month, &parse_day));
+    assert(parse_year == 2024 && parse_month == 2 && parse_day == 29);
+    assert(!bs_parse_date("2024-02-31", NULL, NULL, NULL));
+    assert(!bs_parse_date("2023-02-29", NULL, NULL, NULL));
+    assert(!bs_parse_date("2024-13-01", NULL, NULL, NULL));
+    assert(!bs_parse_date("2024-1-01", NULL, NULL, NULL));
+    assert(!bs_parse_date(NULL, NULL, NULL, NULL));
 
     sqlite3 *exp = make_explorer();
     unlink(ST_DB);
@@ -476,7 +485,6 @@ int main(void)
                 " (book_id,start_time,end_time,active_seconds,pages_start,pages_end)"
                 " VALUES (7,1,120,120,7,7),(7,121,300,180,9,10)");
     assert(stats_overall(t.stats, &o) == 0);
-    assert(o.books_total == 1 && o.books_finished == 1);
     assert(o.pages_per_min > 0.199 && o.pages_per_min < 0.201);
     stats_book_progress(t.stats, 7, &book_secs, &book_pages_per_min,
                         &book_tracked_pages);

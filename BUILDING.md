@@ -20,8 +20,8 @@ The builds run in Docker, so no host Qt or ARM toolchain is required.
 - **git**, **make**, **zip**, and **sha256sum** (Linux/coreutils) or **shasum**
   (macOS).
 - A C compiler (`cc`) on the host for the unit tests (`make test`). Host tests
-  compile the vendored `qt/third_party/sqlite3.c` directly (matching the device
-  SQLite 3.45.1), so no host `libsqlite3-dev` package is required.
+  compile the vendored `vendor/sqlite3.c` (SQLite 3.55.0) directly with
+  `-DSQLITE_DQS=0`, so no host `libsqlite3-dev` package is required.
 - Optional: **Python 3 + Pillow** only if you want to regenerate the icons.
 
 GitHub Actions CI (`.github/workflows/ci.yml`) automatically runs `make test`,
@@ -140,7 +140,7 @@ src/            shared C core: tracker, statistics model, covers, daemon, setup
 inkview/        Qt-free InkView UI and hard-float link stub
 qt/src/         thin Qt/QML adapters and icon installer
 qt/qml/         the UI (com.pocketbook.controls) + Tr.qml (i18n) + icons
-qt/third_party/ vendored sqlite3 + miniz (source only)
+vendor/         vendored SQLite 3.55.0 + miniz 3.1.2 (source only)
 third_party/    pocketbook-sdk-qt6 (fetched by `make sdk`, git-ignored)
 test/           host-side unit tests
 packaging/      runtime dispatcher and atomic release activator

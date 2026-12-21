@@ -1,4 +1,5 @@
 #include "stats_db.h"
+#include "db_util.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -12,41 +13,6 @@ static double q_double(sqlite3 *db, const char *sql)
         v = sqlite3_column_double(st, 0);
     sqlite3_finalize(st);
     return v;
-}
-
-static int is_leap(int year)
-{
-    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-}
-
-static int days_in_month(int year, int month)
-{
-    static const unsigned char days[] =
-        {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    if (month < 1 || month > 12)
-        return 0;
-    return days[month - 1] + (month == 2 && is_leap(year));
-}
-
-static int parse_date(const char *text, struct tm *out)
-{
-    int i;
-    if (!text || strlen(text) != 10 || text[4] != '-' || text[7] != '-')
-        return 0;
-    for (i = 0; i < 10; ++i)
-        if (i != 4 && i != 7 && (text[i] < '0' || text[i] > '9'))
-            return 0;
-    int year = (text[0] - '0') * 1000 + (text[1] - '0') * 100
-             + (text[2] - '0') * 10 + text[3] - '0';
-    int mon = (text[5] - '0') * 10 + text[6] - '0';
-    int mday = (text[8] - '0') * 10 + text[9] - '0';
-    if (mon < 1 || mon > 12 || mday < 1 || mday > days_in_month(year, mon))
-        return 0;
-    memset(out, 0, sizeof(*out));
-    out->tm_year = year - 1900;
-    out->tm_mon = mon - 1;
-    out->tm_mday = mday;
-    return 1;
 }
 
 int stats_overall(sqlite3 *db, overall_stats *o)
@@ -119,23 +85,9 @@ int stats_overall(sqlite3 *db, overall_stats *o)
         " AND b.npage > 0 AND s.active_seconds > 0 AND s.recovered = 0");
     if (mins > 0)
         o->pages_per_min = pages / mins;
-    o->books_total = (int)q_double(db, "SELECT COUNT(*) FROM books");
-    o->books_finished = (int)q_double(db,
-        "SELECT COUNT(*) FROM books WHERE completed = 1");
     o->today_secs = (int)q_double(db,
         "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
         " WHERE date(end_time,'unixepoch','localtime') = date('now','localtime')");
-    o->today_pages = (int)q_double(db,
-        "SELECT IFNULL(SUM(pages_end - pages_start),0) FROM sessions"
-        " WHERE pages_start IS NOT NULL AND pages_end > pages_start"
-        " AND date(end_time,'unixepoch','localtime') = date('now','localtime')");
-    o->week_secs = (int)q_double(db,
-        "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-        " WHERE end_time >= strftime('%s','now','localtime','start of day','-6 days','utc')");
-    o->week_pages = (int)q_double(db,
-        "SELECT IFNULL(SUM(pages_end - pages_start),0) FROM sessions"
-        " WHERE pages_start IS NOT NULL AND pages_end > pages_start"
-        " AND end_time >= strftime('%s','now','localtime','start of day','-6 days','utc')");
 
     /* Streak: consecutive reading days up to today (or yesterday). */
     sqlite3_stmt *st = NULL;
@@ -158,8 +110,13 @@ int stats_overall(sqlite3 *db, overall_stats *o)
             while (expect != (time_t)-1 && sqlite3_step(st) == SQLITE_ROW) {
                 const char *d = (const char *)sqlite3_column_text(st, 0);
                 struct tm tm;
-                if (!parse_date(d, &tm))
+                int year, month, mday;
+                if (!bs_parse_date(d, &year, &month, &mday))
                     break;
+                memset(&tm, 0, sizeof(tm));
+                tm.tm_year = year - 1900;
+                tm.tm_mon = month - 1;
+                tm.tm_mday = mday;
                 tm.tm_hour = 12;
                 tm.tm_isdst = -1;
                 time_t day = mktime(&tm);
@@ -219,9 +176,4 @@ void stats_book_progress(sqlite3 *db, int64_t bookid, int64_t *secs,
         }
     }
     sqlite3_finalize(st);
-}
-
-void stats_book(sqlite3 *db, int64_t bookid, int64_t *secs, double *pages_per_min)
-{
-    stats_book_progress(db, bookid, secs, pages_per_min, NULL);
 }

@@ -24,15 +24,12 @@ typedef struct {
     char title[BS_TITLE_MAX];
     char author[BS_AUTHOR_MAX];
     char cover_path[BS_PATH_MAX];
-    char source_path[BS_PATH_MAX];
     char date[11];
     int64_t seconds;
 } bs_book;
 
 typedef struct {
     int today_secs;
-    int today_pages;
-    int week_secs;
     double avg_session_min;
     double pages_per_min;
     double total_hours;
@@ -93,8 +90,6 @@ int bs_context_open(bs_context **out, const char *stats_path,
 void bs_context_close(bs_context *context);
 
 int bs_load_overall(bs_context *context, bs_overall *out, bs_error *error);
-int bs_load_current_book(bs_context *context, bs_current_book *out,
-                         bs_error *error);
 int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error);
 int bs_load_month(bs_context *context, int year, int month, bs_month *out,
                   bs_error *error);

@@ -496,8 +496,6 @@ QVariantMap StatsBridge::overall()
     clearLastError();
     QVariantMap out;
     out[QStringLiteral("todaySecs")] = stats.today_secs;
-    out[QStringLiteral("todayPages")] = stats.today_pages;
-    out[QStringLiteral("weekSecs")] = stats.week_secs;
     out[QStringLiteral("avgSessionMin")] = stats.avg_session_min;
     out[QStringLiteral("pagesPerMin")] = stats.pages_per_min;
     out[QStringLiteral("totalHours")] = stats.total_hours;
@@ -505,36 +503,6 @@ QVariantMap StatsBridge::overall()
     out[QStringLiteral("booksFinished")] = stats.books_finished;
     out[QStringLiteral("finishedFrac")] = stats.finished_fraction;
     out[QStringLiteral("streakDays")] = stats.streak_days;
-    return out;
-}
-
-QVariantMap StatsBridge::currentBook()
-{
-    if (!context_) {
-        setLastError(openError_.isEmpty()
-                         ? QStringLiteral("Database is not available")
-                         : openError_);
-        return {{QStringLiteral("ok"), false}};
-    }
-    bs_current_book book{};
-    bs_error error{};
-    if (bs_load_current_book(context_, &book, &error) != 0) {
-        recordError("bs_load_current_book", error.code, error.message);
-        return {{QStringLiteral("ok"), false}};
-    }
-    clearLastError();
-    QVariantMap out;
-    out[QStringLiteral("ok")] = book.ok != 0;
-    if (!book.ok)
-        return out;
-    out[QStringLiteral("title")] = QString::fromUtf8(book.title);
-    out[QStringLiteral("author")] = QString::fromUtf8(book.author);
-    out[QStringLiteral("percent")] = book.percent;
-    out[QStringLiteral("completed")] = book.completed != 0;
-    out[QStringLiteral("coverUrl")] = coverUrl(book.cover_path);
-    out[QStringLiteral("bookSecs")] = qlonglong(book.book_seconds);
-    out[QStringLiteral("priorSecs")] = qlonglong(book.prior_seconds);
-    out[QStringLiteral("leftSecs")] = qlonglong(book.left_seconds);
     return out;
 }
 

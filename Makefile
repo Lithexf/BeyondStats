@@ -7,7 +7,7 @@ HARD_FP_IMG := betterstats-hardfp-builder
 INKVIEW_INCLUDE := third_party/pocketbook-sdk-qt6/sdk/SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local/include
 INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c \
 	  src/daemon.c src/paths.c src/file_handler_config.c src/autostart.c src/updater.c \
-	  src/sha256.c qt/third_party/sqlite3.c qt/third_party/miniz.c
+	  src/sha256.c vendor/sqlite3.c vendor/miniz.c
 PACKAGE_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 PACKAGE_ROOT := build-package/BetterStats
 PACKAGE_RELEASE := $(PACKAGE_ROOT)/applications/betterstats/releases/$(PACKAGE_VERSION)
@@ -43,13 +43,13 @@ sdk:
 # ---- Host tests: tracker session logic (no device needed) ----
 test:
 	mkdir -p build
-	cc -O2 -std=gnu99 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
-	  -c qt/third_party/sqlite3.c -o build/sqlite3.o
-	cc -O2 -std=gnu99 -c qt/third_party/miniz.c -o build/miniz.o
-	cc $(CFLAGS) -Iqt/third_party -o build/test_tracker test/test_tracker.c \
+	cc -O2 -std=gnu99 -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	  -c vendor/sqlite3.c -o build/sqlite3.o
+	cc -O2 -std=gnu99 -c vendor/miniz.c -o build/miniz.o
+	cc $(CFLAGS) -Ivendor -o build/test_tracker test/test_tracker.c \
 	  src/tracker.c src/stats_db.c build/sqlite3.o $(TEST_SQLITE_LIBS)
 	./build/test_tracker
-	cc $(CFLAGS) -Itest/include -Isrc -Iqt/third_party \
+	cc $(CFLAGS) -Itest/include -Isrc -Ivendor \
 	  -DSTATS_DIR='"/tmp/bs_daemon_test"' \
 	  -DPIDFILE='"/tmp/bs_daemon_test/daemon.pid"' \
 	  -DLEGACY_PIDFILE='"/tmp/bs_daemon_test/legacy.pid"' \
@@ -71,7 +71,7 @@ test:
 	./build/test_autostart
 	cc $(CFLAGS) -DSTATS_DIR='"/tmp/bs_model_cache"' \
 	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
-	  -Isrc -Iqt/third_party -o build/test_stats_model \
+	  -Isrc -Ivendor -o build/test_stats_model \
 	  test/test_stats_model.c src/stats_model.c src/tracker.c src/stats_db.c \
 	  build/miniz.o build/sqlite3.o $(TEST_SQLITE_LIBS)
 	./build/test_stats_model
@@ -80,7 +80,7 @@ test:
 	./build/test_sha256
 	cc $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
 	  -DBETTERSTATS_RELEASE_NOTES_VERSION='"v1.3.2"' \
-	  -Isrc -Iqt/third_party -o build/test_updater \
+	  -Isrc -Ivendor -o build/test_updater \
 	  test/test_updater.c src/updater.c src/sha256.c build/miniz.o build/sqlite3.o \
 	  $(TEST_SQLITE_LIBS) $(TEST_DL_LIBS)
 	./build/test_updater
@@ -101,9 +101,9 @@ hardfp:
 	  arm-linux-gnueabihf-gcc -fPIC -shared -Wl,-soname,libinkview.so \
 	    inkview/hardfp_stubs.c -o build-hardfp/libinkview.so \
 	  && arm-linux-gnueabihf-gcc $(CFLAGS) -DPLATFORM_FC \
-	    -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	    -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
 	    -march=armv7-a -mfpu=neon -mfloat-abi=hard \
-	    -I$(INKVIEW_INCLUDE) -Isrc -Iqt/third_party $(INKVIEW_SOURCES) \
+	    -I$(INKVIEW_INCLUDE) -Isrc -Ivendor $(INKVIEW_SOURCES) \
 	    -Lbuild-hardfp -Wl,--no-as-needed -linkview -Wl,--as-needed \
 	    -lm -lpthread -ldl -o build-hardfp/betterstats-inkview-hardfp'
 	@echo "Built build-hardfp/betterstats-inkview-hardfp"

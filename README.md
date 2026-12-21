@@ -13,15 +13,21 @@ kind of stats screen you'd expect from Kobo or Fable.
 |:---:|:---:|:---:|:---:|
 | ![Overview](docs/overview.png) | ![Streak](docs/streak.png) | ![Calendar](docs/calendar.png) | ![Year](docs/year.png) |
 
+Previews illustrate the current layouts with sample data; exact fonts and
+spacing depend on the firmware.
+
 ## Features
 
-- **Four tabs, no scrolling** (e-ink scrolling is fiddly): Overview · Streak ·
-  Calendar · Year.
-- **Overview** — current book with cover, progress and estimated time left;
-  tiles for time read today, avg minutes per session and pages per minute; a
-  "books finished" donut.
-- **Streak** — current and best streak, a GitHub-style year heatmap (read days
-  and finished-book markers), plus a longest-streak insight line.
+- **Four tabs with e-ink-friendly layouts:** Overview · Streak · Calendar ·
+  Year. Pages themselves do not scroll; only the single-row Streak heatmap
+  scrolls horizontally.
+- **Overview** — a carousel of unfinished books with cover, progress, estimated
+  time left, and an estimate for pages read before tracking began; tiles for
+  time read today, average minutes per session, and pages per hour; plus an
+  all-books donut with finished count and total reading time.
+- **Streak** — a six-metric grid (days and hours read this month and this year,
+  books this year, longest streak), a current/longest-streak summary, and a
+  single-row GitHub-style heatmap with read and finished-book markers.
 - **Calendar** — a month grid showing the cover of the most-read book per day;
   tap a day for a breakdown of books and time.
 - **Year** — books finished per month with mini covers; tap a month for the
@@ -36,33 +42,41 @@ kind of stats screen you'd expect from Kobo or Fable.
   sideloaded/Calibre books).
 - **Bilingual** — German by default, English automatically when the device
   language isn't German.
-- **Automatic tracking** — starts before the stock reader opens a book,
-  including when the firmware restores the last book after a reboot; it can be
-  switched off on devices where the handler interferes with G-sensor rotation.
-  Tracks reading time accurately across device locks, app switches, standby,
-  book switches and clock drift.
+- **Automatic tracking** — starts before the stock reader opens an EPUB, FB2, or
+  CBZ book; it can be switched off on devices where the handler interferes with
+  G-sensor rotation. Measures time while the stock reader process is running,
+  uses a page-progress ceiling to limit idle credit, and is driven by a
+  monotonic clock so wall-clock changes do not add time.
 - **Updates over Wi-Fi** — installs stable GitHub releases without another USB
   copy; automatic updates are enabled by default and can be switched off.
 
 ## How it works
 
-A small background daemon samples the firmware's library database
-(`explorer-3.db`) **read-only** once per second. It counts `CLOCK_BOOTTIME` only
-while the bound reader is the foreground InkView task and the keylock is off;
-closing the reader, locking the device, or switching apps ends the current
-measured fragment. A per-page ceiling (5 min/page) limits unattended time when
-a book is left open without reading. Book switches are detected atomically: the
-daemon observes the firmware database settling on a new book before crediting
-time to it, and the previous session's end time is capped at the switch boundary
-so sessions never overlap. Reader process identity is tracked by PID and kernel
-start time, preventing false matches after PID reuse. The daemon handles RTC
-drift and forward jumps by deriving timestamps from `CLOCK_BOOTTIME` and only
-using the wall clock for display; a detected rollback freezes wall-clock
-timestamps until the real clock catches up. Sessions that cross midnight are
-split at the day boundary with proportional time allocation. A checkpoint every
-60 seconds persists the current session; the per-tick sampling itself only reads
-a small marker file and process metadata from memory, keeping flash and CPU
-usage negligible.
+A small background daemon watches the directory containing the firmware's
+library database (`explorer-3.db`) with `inotify`, falling back to a 30-second
+poll, and opens that database **read-only**. After a library change it waits
+two seconds for SQLite to settle before reading the current book's position and
+metadata. It also scans `/proc` for the stock `eink-reader` process. Time is
+credited only while that process is present: when the reader closes, the
+current session is flushed and active tracking stops, so browsing the library
+or leaving Better Stats open does not add reading time.
+
+The clock that drives the measurement and poll timeouts is monotonic
+(`CLOCK_BOOTTIME` where available, otherwise `CLOCK_MONOTONIC`), so wall-clock
+changes do not extend a session. Gaps longer than 120 seconds between daemon
+loops are treated as standby and ignored. To separate reading from a book left
+open on an awake device, measured time is also bounded by page progress: at
+most 300 seconds per tracked page, with abrupt page-number jumps (for example a
+TOC jump) capped so they cannot inflate that budget. Re-reading and paging
+backwards count as page movement. An unchanged tick performs no SQLite write.
+
+When a page update arrives, the session's start and end times come from the
+firmware's `opentime` and `position_ts`; `active_seconds` is the measured
+reading time. Sessions crossing local midnight are split at the day boundary
+inside one transaction, preserving both days' pages and measured time across a
+daemon restart. The next session update or reader close persists the final
+endpoint and net pages. Better Stats stores its own sessions and book metadata
+in a separate SQLite database in WAL mode and never writes to `explorer-3.db`.
 
 Autostart installs a small EPUB/FB2/CBZ file handler: a shell script that
 backgrounds the daemon and then `exec`s the stock reader, so it *becomes* the
@@ -91,7 +105,8 @@ what you see in the Library.
 ## Privacy
 
 Reading data stays on the device. There is no account and no telemetry. Network
-access is only used to check and download releases from this GitHub repository:
+access is only used to check and download releases from
+[this fork's GitHub repository](https://github.com/Lithexf/ereader--better-2-stats):
 automatically at app launch when enabled by silently connecting to a configured
 Wi-Fi network, or when **Check now** is selected in Settings. Better Stats only
 **reads** the firmware database. It writes its own stats database and cover cache under
@@ -101,7 +116,7 @@ before the first change).
 
 ## Install
 
-1. Download the `.zip` from the [latest release](../../releases/latest).
+1. Download the `.zip` from the [latest release](https://github.com/Lithexf/ereader--better-2-stats/releases/latest).
 2. Connect your reader via USB and extract the ZIP into the reader's top-level
    directory. It installs `applications/BetterStats.app` plus the versioned
    binaries below `applications/betterstats/`.
@@ -111,9 +126,9 @@ This USB install is only required once. Later stable releases can be installed
 from **Settings → Check now**. Automatic update checks are on by default; at app
 launch they silently connect to a configured Wi-Fi network and ask before
 installing a new release. Choosing **Later** stores nothing, so the next launch
-checks again for the newest release. Confirmed updates use the GitHub SHA-256
-digest when available and always validate the bundled checksums before atomic
-activation and restarting Better Stats. PocketBook
+checks again for the newest release. Confirmed updates require the GitHub
+SHA-256 asset digest and validate the bundled `SHA256SUMS` and `SCRIPTS.SHA256`
+before atomic activation and restarting Better Stats. PocketBook
 controls when Wi-Fi disconnects again. Switching automatic checks off does not
 disable the manual Wi-Fi update button; a manual check can show the connection
 dialog when needed.
@@ -165,8 +180,8 @@ builds Qt/InkView soft-float, InkView hard-float and the installable ZIP.
 
 - Cross-compilation and the on-device Qt/InkView bridge build on
   [fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6).
-- Bundles [SQLite](https://www.sqlite.org/) (public domain) and
-  [miniz](https://github.com/richgel999/miniz) (MIT) as source.
+- Bundles [SQLite 3.55.0](https://www.sqlite.org/) (public domain) and
+  [miniz 3.1.2](https://github.com/richgel999/miniz) (MIT) as source.
 
 ## License
 

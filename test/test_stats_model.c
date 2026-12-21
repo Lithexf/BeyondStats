@@ -20,6 +20,16 @@ static void sql(sqlite3 *db, const char *statement)
     }
 }
 
+static bs_current_book only_reading_book(bs_context *context, bs_error *error)
+{
+    bs_reading_list list;
+    assert(bs_load_reading_books(context, &list, error) == 0);
+    assert(list.count == 1);
+    bs_current_book book = list.books[0];
+    bs_reading_list_free(&list);
+    return book;
+}
+
 static void make_epub(const char *path)
 {
     static const char container[] =
@@ -374,8 +384,7 @@ int main(void)
     assert(bs_load_overall(context, &overall, &error) == 0);
     assert(overall.books_total == 3 && overall.books_finished == 2);
 
-    bs_current_book current;
-    assert(bs_load_current_book(context, &current, &error) == 0);
+    bs_current_book current = only_reading_book(context, &error);
     assert(current.ok && current.percent == 25);
     assert(strcmp(current.title, "Alpha") == 0);
     assert(strcmp(current.author, "Ada") == 0);
@@ -387,13 +396,13 @@ int main(void)
     assert(sqlite3_open(explorer_path, &explorer) == SQLITE_OK);
     sql(explorer, "UPDATE books_settings SET cpage=11 WHERE bookid=1");
     sqlite3_close(explorer);
-    assert(bs_load_current_book(context, &current, &error) == 0);
+    current = only_reading_book(context, &error);
     assert(current.prior_seconds == 0);
     /* Restore cpage=25 for remaining checks. */
     assert(sqlite3_open(explorer_path, &explorer) == SQLITE_OK);
     sql(explorer, "UPDATE books_settings SET cpage=25 WHERE bookid=1");
     sqlite3_close(explorer);
-    assert(bs_load_current_book(context, &current, &error) == 0);
+    current = only_reading_book(context, &error);
     /* Our own cache is keyed by the hash alone, without the storage id: the
      * same book is indexed once per storage, so a key carrying it would give
      * one book two names and orphan the cached image whenever the row order
@@ -410,17 +419,17 @@ int main(void)
              cbz_name);
     sql(explorer, update);
     sqlite3_close(explorer);
-    assert(bs_load_current_book(context, &current, &error) == 0);
+    current = only_reading_book(context, &error);
     assert(strcmp(current.cover_path, "/tmp/bs_model_cache/covers/ee.png") == 0);
     assert(access(current.cover_path, R_OK) == 0);
     FILE *broken_cbz = fopen(cbz_path, "wb");
     assert(broken_cbz);
     assert(fputs("not a zip", broken_cbz) >= 0);
     assert(fclose(broken_cbz) == 0);
-    assert(bs_load_current_book(context, &current, &error) == 0);
+    current = only_reading_book(context, &error);
     assert(strcmp(current.cover_path, "/tmp/bs_model_cache/covers/ee.png") == 0);
     assert(unlink(current.cover_path) == 0);
-    assert(bs_load_current_book(context, &current, &error) == 0);
+    current = only_reading_book(context, &error);
     assert(current.cover_path[0] == '\0');
 
     bs_year year;

@@ -26,8 +26,10 @@ associations:
 Automated coverage includes KOReader marker-only files (including the reported
 `#koreader\n#betterstats` file without a trailing newline), partial overrides,
 real KOReader associations, third-party readers, repeated preparation,
-disabling, and malformed entries. `make test`, `make qt`, and `make hardfp`
-pass on the development machine.
+disabling, malformed entries, and live execution of the generated handler
+against mock readers. `make test` runs these host checks, while the CI workflow
+builds the Qt, InkView soft-float/hard-float, and package targets. The device
+checks below are still outstanding.
 
 ## Not implemented
 

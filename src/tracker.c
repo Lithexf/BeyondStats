@@ -1,4 +1,5 @@
 #include "tracker.h"
+#include "db_util.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -215,19 +216,6 @@ void tracker_close(tracker *t)
     t->stats = NULL;
 }
 
-/* Always open the firmware DB briefly and read-only. */
-static sqlite3 *open_explorer(const char *path)
-{
-    sqlite3 *db = NULL;
-    if (!path || sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
-        if (db)
-            sqlite3_close(db);
-        return NULL;
-    }
-    sqlite3_busy_timeout(db, 1000);
-    return db;
-}
-
 static const char *STATE_SQL =
     "SELECT s.bookid, s.opentime, s.position_ts,"
     "  IFNULL(s.cpage,0), IFNULL(s.npage,0), IFNULL(s.completed,0),"
@@ -266,7 +254,7 @@ static void fill_state(sqlite3_stmt *st, pb_state *out)
 
 int tracker_read_state(const char *explorer_path, pb_state *out)
 {
-    sqlite3 *db = open_explorer(explorer_path);
+    sqlite3 *db = bs_open_explorer(explorer_path);
     if (!db)
         return -1;
     sqlite3_stmt *st = NULL;
@@ -522,7 +510,7 @@ static int64_t measured(int64_t present, int pages, int64_t used)
  * observation. Net page progress only needs the first and final cpage. */
 static void refresh_current(tracker *t, int64_t present)
 {
-    sqlite3 *db = open_explorer(t->explorer_path);
+    sqlite3 *db = bs_open_explorer(t->explorer_path);
     if (!db)
         return;
     sqlite3_stmt *st = NULL;
@@ -690,7 +678,7 @@ void tracker_flush(tracker *t, int64_t present, int64_t end_time)
 
 int tracker_recover(tracker *t)
 {
-    sqlite3 *db = open_explorer(t->explorer_path);
+    sqlite3 *db = bs_open_explorer(t->explorer_path);
     if (!db)
         return -1;
     const char *sql =
