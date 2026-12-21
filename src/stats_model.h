@@ -40,6 +40,7 @@ typedef struct {
 } bs_overall;
 
 typedef struct {
+    int64_t book_id;
     int ok;
     char title[BS_TITLE_MAX];
     char author[BS_AUTHOR_MAX];
@@ -49,6 +50,11 @@ typedef struct {
     int64_t book_seconds;
     int64_t prior_seconds; /* estimated reading time for untracked earlier pages */
     int64_t left_seconds;
+    int today_seconds;     /* reading time for this book today */
+    int reading_days;      /* distinct local calendar days with activity */
+    int session_count;     /* recorded reading sessions for this book */
+    double avg_session_min;
+    double pages_per_min;
 } bs_current_book;
 
 typedef struct {
@@ -103,6 +109,8 @@ typedef struct {
 
 int bs_load_reading_books(bs_context *context, bs_reading_list *out,
                           bs_error *error);
+int bs_load_completed_books(bs_context *context, bs_reading_list *out,
+                            bs_error *error);
 void bs_reading_list_free(bs_reading_list *list);
 
 void bs_month_free(bs_month *month);

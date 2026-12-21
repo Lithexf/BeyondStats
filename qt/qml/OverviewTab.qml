@@ -277,9 +277,14 @@ Item {
 
                 Repeater {
                     model: [
-                        { v: Tr.fmtHM(tab.ov.todaySecs), l: Tr.t("Gelesen heute", "Read today") },
-                        { v: Math.round(tab.ov.avgSessionMin || 0) + "", l: Tr.t("Ø Min/Session", "Avg min/session") },
-                        { v: ((tab.ov.pagesPerMin || 0) * 60).toFixed(0), l: Tr.t("Seiten pro Stunde", "Pages per hour") }
+                        { v: Tr.fmtHM(tab.book.todaySecs || 0),
+                          l: Tr.t("Dieses Buch heute", "This book today") },
+                        { v: Math.round(tab.book.avgSessionMin || 0) + "",
+                          l: Tr.t("Dieses Buch Ø Min/Session",
+                                  "This book avg min/session") },
+                        { v: ((tab.book.pagesPerMin || 0) * 60).toFixed(0),
+                          l: Tr.t("Dieses Buch Seiten pro Stunde",
+                                  "This book pages per hour") }
                     ]
 
                     Column {

@@ -27,11 +27,11 @@
 extern _Bool IvGetScreenModeInversion(void);
 extern void IvSetAppCapability(int caps);
 
-enum { TAB_OVERVIEW, TAB_STREAK, TAB_CALENDAR, TAB_YEAR, TAB_COUNT };
+enum { TAB_OVERVIEW, TAB_STREAK, TAB_CALENDAR, TAB_COMPLETED, TAB_COUNT };
 enum {
     DIALOG_NONE,
     DIALOG_DAY,
-    DIALOG_MONTH,
+    DIALOG_COMPLETED,
     DIALOG_RELEASE_NOTES,
     DIALOG_SETTINGS
 };
@@ -50,7 +50,8 @@ typedef struct {
     int book_idx;
     bs_year year;
     bs_month month;
-    bs_year_books year_books;
+    bs_reading_list completed;
+    int completed_page;
     bs_autostart_status autostart;
     bs_update_info update;
     int update_state;
@@ -202,8 +203,8 @@ static const char *months_full_en[] =
      "September", "October", "November", "December"};
 static const char *weekdays_de[] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
 static const char *weekdays_en[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-static const char *tabs_de[] = {"Übersicht", "Serie", "Kalender", "Jahr"};
-static const char *tabs_en[] = {"Overview", "Streak", "Calendar", "Year"};
+static const char *tabs_de[] = {"Übersicht", "Serie", "Kalender", "Beendet"};
+static const char *tabs_en[] = {"Overview", "Streak", "Calendar", "Completed"};
 
 static int imin(int a, int b)
 {
@@ -747,15 +748,17 @@ static void draw_overview(void)
     int metrics_top = first_separator + dp(20);
     int column_w = (app.width - margin * 2) / 3;
     char value[64];
-    format_time(app.overall.today_secs, value);
+    format_time(cur && cur->ok ? cur->today_seconds : 0, value);
     draw_metric_column(margin, metrics_top, column_w, value,
-                       tr("Gelesen heute", "Read today"));
-    snprintf(value, sizeof(value), "%.0f", app.overall.avg_session_min);
+                       tr("Buch heute", "Book today"));
+    snprintf(value, sizeof(value), "%.0f",
+             cur && cur->ok ? cur->avg_session_min : 0.0);
     draw_metric_column(margin + column_w, metrics_top, column_w, value,
-                       tr("\xc3\x98 Min/Session", "Avg min/session"));
-    snprintf(value, sizeof(value), "%.0f", app.overall.pages_per_min * 60);
+                       tr("Buch \xc3\x98 Min/Session", "Book avg min/session"));
+    snprintf(value, sizeof(value), "%.0f",
+             (cur && cur->ok ? cur->pages_per_min : 0.0) * 60);
     draw_metric_column(margin + column_w * 2, metrics_top, column_w, value,
-                       tr("Seiten pro Stunde", "Pages per hour"));
+                       tr("Buch Seiten/Stunde", "Book pages/hour"));
 
     int second_separator = metrics_top + dp(96);
     separator(second_separator);
@@ -1197,80 +1200,158 @@ static void draw_calendar(void)
     }
 }
 
-static void draw_year(void)
+typedef struct {
+    int margin;
+    int gap;
+    int columns;
+    int cell_w;
+    int cover_h;
+    int tile_h;
+    int grid_top;
+    int visible_rows;
+} completed_layout;
+
+static completed_layout completed_grid_layout(void)
+{
+    completed_layout out;
+    memset(&out, 0, sizeof(out));
+    out.margin = dp(28);
+    out.gap = dp(16);
+    int target = dp(112);
+    int cols = (app.width - 2 * out.margin + out.gap)
+        / imax(1, target + out.gap);
+    out.columns = imax(2, imin(6, cols));
+    out.cell_w = (app.width - 2 * out.margin
+                  - (out.columns - 1) * out.gap) / out.columns;
+    out.cover_h = out.cell_w * 3 / 2;
+    out.tile_h = out.cover_h + dp(42);
+    out.grid_top = content_top() + dp(74);
+    int available = app.content_height - out.grid_top - dp(48);
+    out.visible_rows = imax(1, available / imax(1, out.tile_h + out.gap));
+    return out;
+}
+
+static void draw_completed(void)
 {
     int margin = dp(28);
-    int top = content_top() + dp(10);
-    int month_count = imax(1, imin(12, app.current_month));
-    int arrow_w = dp(30);
-    char value[96];
-    char count[32];
-
-    if (app.current_year > 2015)
-        DrawSymbol(margin, top + dp(54) / 2 - dp(9), ARROW_LEFT);
-    if (app.current_year < app.real_year)
-        DrawSymbol(app.width - margin - dp(18), top + dp(54) / 2 - dp(9),
-                   ARROW_RIGHT);
-
-    int header_x = margin + arrow_w;
-    int header_w = app.width - margin * 2 - arrow_w * 2;
-    snprintf(count, sizeof(count), "%d", app.year_books.total);
+    int top = content_top() + dp(18);
+    char heading[96];
+    snprintf(heading, sizeof(heading), "%u %s",
+             (unsigned)app.completed.count,
+             app.completed.count == 1 ? tr("Buch beendet", "completed book")
+                                       : tr("Bücher beendet", "completed books"));
     set_font(app.large, BLACK);
-    int count_w = StringWidth(count);
-    snprintf(value, sizeof(value), "%s %d",
-             tr("Bücher beendet in", "Books finished in"), app.current_year);
-    set_font(app.body, 0x888888);
-    int title_w = StringWidth(value);
-    int gap = dp(12);
-    int group_x = (app.width - count_w - gap - title_w) / 2;
-    if (group_x < header_x)
-        group_x = header_x;
-    set_font(app.large, BLACK);
-    text(group_x, top, count_w, dp(54), count,
-         ALIGN_LEFT | VALIGN_MIDDLE);
-    set_font(app.body, 0x888888);
-    text(group_x + count_w + gap, top,
-         header_x + header_w - group_x - count_w - gap, dp(54), value,
+    text(margin, top, app.width - margin * 2, dp(42), heading,
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-    separator(top + dp(60));
 
-    size_t max = 1;
-    int i;
-    for (i = 0; i < month_count; ++i)
-        if (app.year_books.month_count[i] > max)
-            max = app.year_books.month_count[i];
-    int rows_top = top + dp(70);
-    int rows_height = app.content_height - rows_top - dp(14);
-    int row_h = imax(1, rows_height / month_count);
-    int label_w = dp(52);
-    int bar_x = margin + label_w;
-    int bar_w = imax(1, app.width - bar_x - margin);
-    int bar_h = imax(imax(1, dp(8)), imin(dp(44), row_h - dp(8)));
-    for (i = 0; i < month_count; ++i) {
-        int row_y = rows_top + i * row_h;
-        int bar_y = row_y + (row_h - bar_h) / 2;
-        set_font(app.small, 0x888888);
-        text(margin, row_y, label_w, row_h, month_name(i + 1),
-             ALIGN_LEFT | VALIGN_MIDDLE);
-        fill_round_rect(bar_x, bar_y, bar_w, bar_h, dp(6), 0xeeeeee);
-        if (app.year_books.month_count[i]) {
-            int fill_w = (int)(bar_w * app.year_books.month_count[i] / max);
-            fill_round_rect(bar_x, bar_y, fill_w, bar_h,
-                            imin(dp(6), fill_w / 2), 0xc4c4c4);
-            int cover_h = bar_h - dp(6);
-            int cover_w = cover_h * 7 / 10;
-            int cover_x = bar_x + dp(6);
-            size_t book;
-            for (book = 0; book < app.year_books.month_count[i]; ++book) {
-                if (cover_x + cover_w > bar_x + bar_w - dp(3))
-                    break;
-                draw_cover(app.year_books.month[i][book].cover_path,
-                           app.year_books.month[i][book].title,
-                           cover_x, bar_y + dp(3), cover_w, cover_h);
-                cover_x += cover_w + dp(4);
-            }
-        }
+    if (!app.completed.count) {
+        set_font(app.body, 0x888888);
+        text(margin, content_top() + dp(130), app.width - margin * 2, dp(90),
+             tr("Noch keine Bücher beendet",
+                "No completed books yet"),
+             ALIGN_CENTER | VALIGN_MIDDLE);
+        return;
     }
+
+    completed_layout layout = completed_grid_layout();
+    int per_page = layout.columns * layout.visible_rows;
+    int pages = ((int)app.completed.count + per_page - 1) / per_page;
+    if (app.completed_page < 0)
+        app.completed_page = 0;
+    if (app.completed_page >= pages)
+        app.completed_page = pages - 1;
+    int start = app.completed_page * per_page;
+    int end = imin((int)app.completed.count, start + per_page);
+    for (int i = start; i < end; ++i) {
+        int slot = i - start;
+        int col = slot % layout.columns;
+        int row = slot / layout.columns;
+        int x = layout.margin + col * (layout.cell_w + layout.gap);
+        int y = layout.grid_top + row * (layout.tile_h + layout.gap);
+        bs_current_book *book = &app.completed.books[i];
+        draw_cover(book->cover_path, book->title, x, y,
+                   layout.cell_w, layout.cover_h);
+        set_font(app.small, BLACK);
+        text(x, y + layout.cover_h + dp(4), layout.cell_w, dp(34), book->title,
+             ALIGN_LEFT | VALIGN_TOP | DOTS);
+    }
+    if (pages > 1) {
+        char page[64];
+        snprintf(page, sizeof(page), "%s %d / %d",
+                 tr("Seite", "Page"), app.completed_page + 1, pages);
+        set_font(app.small, 0x888888);
+        text(margin, app.content_height - dp(34), app.width - margin * 2,
+             dp(26), page, ALIGN_CENTER | VALIGN_MIDDLE);
+    }
+}
+
+static dialog_layout completed_detail_layout(void)
+{
+    dialog_layout out;
+    memset(&out, 0, sizeof(out));
+    int margin = dp(20);
+    int w = imax(dp(200), imin(dp(560), app.width - margin * 2));
+    int available = imax(dp(160), app.content_height - content_top());
+    int h = imin(dp(340), available - dp(40));
+    if (h < dp(220))
+        h = dp(220);
+    out.w = w;
+    out.h = h;
+    out.x = (app.width - w) / 2;
+    out.y = content_top() + imax(0, (available - h) / 2);
+    out.close_w = dp(48);
+    out.close_h = dp(48);
+    out.close_x = out.x + w - dp(20) - out.close_w;
+    out.close_y = out.y + dp(10);
+    return out;
+}
+
+static void draw_completed_detail(void)
+{
+    if (app.dialog_index < 0
+        || app.dialog_index >= (int)app.completed.count)
+        return;
+    bs_current_book *book = &app.completed.books[app.dialog_index];
+    dialog_layout layout = completed_detail_layout();
+    DimArea(0, content_top(), app.width,
+            app.content_height - content_top(), 0x777777);
+    FillArea(layout.x, layout.y, layout.w, layout.h, WHITE);
+    draw_dialog_border(layout.x, layout.y, layout.w, layout.h);
+
+    set_font(app.heading, BLACK);
+    text(layout.x + dp(20), layout.y + dp(16),
+         layout.w - dp(40) - layout.close_w, dp(40), book->title,
+         ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+    text(layout.close_x, layout.close_y, layout.close_w, layout.close_h, "X",
+         ALIGN_CENTER | VALIGN_MIDDLE);
+
+    int cover_w = dp(110);
+    int cover_h = dp(156);
+    int left = layout.x + dp(24);
+    int top = layout.y + dp(72);
+    draw_cover(book->cover_path, book->title, left, top, cover_w, cover_h);
+    int info_x = left + cover_w + dp(20);
+    int info_w = layout.x + layout.w - dp(24) - info_x;
+    char value[128];
+    char duration[32];
+    int line_y = top + dp(4);
+    set_font(app.body, BLACK);
+    text(info_x, line_y, info_w, dp(28), book->title,
+         ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+    line_y += dp(34);
+    snprintf(value, sizeof(value), "%s: %d",
+             tr("Lesetage", "Days read"), imax(0, book->reading_days));
+    set_font(app.small, BLACK);
+    text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+    line_y += dp(34);
+    format_time(book->book_seconds + book->prior_seconds, duration);
+    snprintf(value, sizeof(value), "%s: %s",
+             tr("Lesezeit", "Time spent reading"), duration);
+    text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+    line_y += dp(34);
+    snprintf(value, sizeof(value), "%s: %d",
+             tr("Sitzungen", "Sessions"), imax(0, book->session_count));
+    text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 }
 
 static bs_book *dialog_books(size_t *count)
@@ -1279,11 +1360,6 @@ static bs_book *dialog_books(size_t *count)
         && app.dialog_index < app.month.days) {
         *count = app.month.day[app.dialog_index].book_count;
         return app.month.day[app.dialog_index].books;
-    }
-    if (app.dialog == DIALOG_MONTH && app.dialog_index >= 0
-        && app.dialog_index < 12) {
-        *count = app.year_books.month_count[app.dialog_index];
-        return app.year_books.month[app.dialog_index];
     }
     *count = 0;
     return NULL;
@@ -1342,6 +1418,10 @@ static dialog_layout detail_dialog_layout(size_t count)
 
 static void draw_detail_dialog(void)
 {
+    if (app.dialog == DIALOG_COMPLETED) {
+        draw_completed_detail();
+        return;
+    }
     size_t count;
     bs_book *books = dialog_books(&count);
     if (!books || !count)
@@ -1353,21 +1433,14 @@ static void draw_detail_dialog(void)
     draw_dialog_border(layout.x, layout.y, layout.w, layout.h);
 
     char title[128];
-    if (app.dialog == DIALOG_DAY) {
-        char total[32];
-        format_time(app.month.day[app.dialog_index].seconds, total);
-        if (app.german)
-            snprintf(title, sizeof(title), "%d. %s  ·  %s",
-                     app.dialog_index + 1, month_full_name(app.calendar_month), total);
-        else
-            snprintf(title, sizeof(title), "%s %d  ·  %s",
-                     month_full_name(app.calendar_month), app.dialog_index + 1, total);
-    } else {
-        snprintf(title, sizeof(title), "%s %d  ·  %u %s",
-                 month_full_name(app.dialog_index + 1), app.current_year,
-                 (unsigned)count, count == 1 ? tr("Buch", "book")
-                                             : tr("Bücher", "books"));
-    }
+    char total[32];
+    format_time(app.month.day[app.dialog_index].seconds, total);
+    if (app.german)
+        snprintf(title, sizeof(title), "%d. %s  ·  %s",
+                 app.dialog_index + 1, month_full_name(app.calendar_month), total);
+    else
+        snprintf(title, sizeof(title), "%s %d  ·  %s",
+                 month_full_name(app.calendar_month), app.dialog_index + 1, total);
     set_font(app.heading, BLACK);
     text(layout.x + dp(20), layout.y + dp(16),
          layout.w - dp(40) - layout.close_w, dp(40), title,
@@ -1405,13 +1478,7 @@ static void draw_detail_dialog(void)
         draw_cover(books[i].cover_path, books[i].title,
                    x, y, tile_w, cover_h);
         char caption[32];
-        if (app.dialog == DIALOG_DAY)
-            format_time(books[i].seconds, caption);
-        else if (strlen(books[i].date) == 10)
-            snprintf(caption, sizeof(caption), "%.2s.%.2s.",
-                     books[i].date + 8, books[i].date + 5);
-        else
-            caption[0] = '\0';
+        format_time(books[i].seconds, caption);
         set_font(app.small, BLACK);
         text(x, y + cover_h + dp(5), tile_w, dp(25), caption,
              ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
@@ -1846,7 +1913,8 @@ static void free_loaded_tab(void)
 {
     bs_reading_list_free(&app.reading);
     bs_month_free(&app.month);
-    bs_year_books_free(&app.year_books);
+    bs_reading_list_free(&app.completed);
+    app.completed_page = 0;
     app.loaded_tab = -1;
 }
 
@@ -1878,8 +1946,8 @@ static int load_tab(void)
         ok = bs_load_month(app.context, app.calendar_year, app.calendar_month,
                            &app.month, &app.error) == 0;
     else
-        ok = bs_load_year_books(app.context, app.current_year, &app.year_books,
-                                &app.error) == 0;
+        ok = bs_load_completed_books(app.context, &app.completed,
+                                     &app.error) == 0;
     if (!ok)
         fprintf(stderr, "Better Stats: %s\n", app.error.message);
     return ok;
@@ -1898,7 +1966,11 @@ static void draw(void)
     else if (app.tab == TAB_CALENDAR)
         draw_calendar();
     else
-        draw_year();
+        draw_completed();
+    if (app.dialog == DIALOG_COMPLETED
+        && (app.dialog_index < 0
+            || app.dialog_index >= (int)app.completed.count))
+        app.dialog = DIALOG_NONE;
     if (app.dialog == DIALOG_RELEASE_NOTES)
         draw_release_dialog();
     else if (app.dialog == DIALOG_SETTINGS)
@@ -1929,18 +2001,6 @@ static void shift_month(int delta)
     draw();
 }
 
-static void shift_year(int delta)
-{
-    int y = app.current_year + delta;
-    if (y < 2015 || y > app.real_year)
-        return;
-    app.current_year = y;
-    app.current_month = (y == app.real_year) ? app.real_month : 12;
-    free_loaded_tab();
-    app.dialog = DIALOG_NONE;
-    draw();
-}
-
 static void show_day(int day)
 {
     if (day < 1 || day > app.month.days
@@ -1952,13 +2012,24 @@ static void show_day(int day)
     draw();
 }
 
-static void show_month(int month)
+static void shift_completed_page(int delta)
 {
-    if (month < 1 || month > app.current_month
-        || !app.year_books.month_count[month - 1])
+    completed_layout layout = completed_grid_layout();
+    int per_page = imax(1, layout.columns * layout.visible_rows);
+    int pages = imax(1, ((int)app.completed.count + per_page - 1) / per_page);
+    int page = imax(0, imin(pages - 1, app.completed_page + delta));
+    if (page == app.completed_page)
         return;
-    app.dialog = DIALOG_MONTH;
-    app.dialog_index = month - 1;
+    app.completed_page = page;
+    draw();
+}
+
+static void show_completed_book(int index)
+{
+    if (index < 0 || index >= (int)app.completed.count)
+        return;
+    app.dialog = DIALOG_COMPLETED;
+    app.dialog_index = index;
     app.dialog_scroll = 0;
     draw();
 }
@@ -2124,7 +2195,8 @@ static void poll_data_changes(void)
     unsigned long long sig = compute_data_sig();
     if (date_changed || sig != app.data_sig) {
         app.data_sig = sig;
-        if (app.dialog == DIALOG_NONE) {
+        if (app.dialog == DIALOG_NONE || app.dialog == DIALOG_DAY
+            || app.dialog == DIALOG_COMPLETED) {
             free_loaded_tab();
             draw();
         } else {
@@ -2288,6 +2360,16 @@ static void pointer_up(int x, int y)
         settings_pointer_up(x, y);
         return;
     }
+    if (app.dialog == DIALOG_COMPLETED) {
+        dialog_layout layout = completed_detail_layout();
+        if (!point_in(x, y, layout.x, layout.y, layout.w, layout.h)
+            || point_in(x, y, layout.close_x, layout.close_y,
+                        layout.close_w, layout.close_h)) {
+            app.dialog = DIALOG_NONE;
+            draw();
+        }
+        return;
+    }
     if (app.dialog != DIALOG_NONE) {
         size_t count;
         dialog_books(&count);
@@ -2337,19 +2419,32 @@ static void pointer_up(int x, int y)
             int cell = (y - grid_top) / cell_h * 7 + (x - margin) / cell_w;
             show_day(cell - app.month.first_weekday + 1);
         }
-    } else if (app.tab == TAB_YEAR && app.error.code == 0) {
-        if (y >= content_top() && y < content_top() + dp(70)) {
+    } else if (app.tab == TAB_COMPLETED && app.error.code == 0) {
+        completed_layout layout = completed_grid_layout();
+        int per_page = imax(1, layout.columns * layout.visible_rows);
+        int pages = imax(1, ((int)app.completed.count + per_page - 1) / per_page);
+        if (pages > 1 && y >= app.content_height - dp(46)) {
             if (x < app.width / 3)
-                shift_year(-1);
+                shift_completed_page(-1);
             else if (x >= app.width * 2 / 3)
-                shift_year(1);
+                shift_completed_page(1);
             return;
         }
-        int month_count = imax(1, imin(12, app.current_month));
-        int rows_top = content_top() + dp(80);
-        int row_h = imax(1, (app.content_height - rows_top - dp(14)) / month_count);
-        if (y >= rows_top && y < rows_top + month_count * row_h)
-            show_month((y - rows_top) / row_h + 1);
+        int col_step = layout.cell_w + layout.gap;
+        int row_step = layout.tile_h + layout.gap;
+        int rel_x = x - layout.margin;
+        int rel_y = y - layout.grid_top;
+        if (rel_x >= 0 && rel_y >= 0) {
+            int col = rel_x / col_step;
+            int row = rel_y / row_step;
+            if (col < layout.columns && row < layout.visible_rows
+                && rel_x % col_step < layout.cell_w
+                && rel_y % row_step < layout.tile_h) {
+                int index = app.completed_page * per_page
+                    + row * layout.columns + col;
+                show_completed_book(index);
+            }
+        }
     } else if (app.tab == TAB_STREAK && app.error.code == 0) {
         streak_heatmap_layout l = streak_layout(streak_top_bottom());
         if (l.max_scroll > 0
@@ -2503,7 +2598,7 @@ static int handler(int type, int par1, int par2)
                 draw();
                 return 1;
             }
-            if (app.dialog == DIALOG_DAY || app.dialog == DIALOG_MONTH) {
+            if (app.dialog == DIALOG_DAY) {
                 if (par1 == IV_KEY_UP || par1 == IV_KEY_PREV
                     || par1 == IV_KEY_PREV2)
                     detail_scroll_pages(-1);
@@ -2531,14 +2626,14 @@ static int handler(int type, int par1, int par2)
             shift_month(1);
             return 1;
         }
-        if (app.tab == TAB_YEAR
+        if (app.tab == TAB_COMPLETED
             && (par1 == IV_KEY_PREV || par1 == IV_KEY_PREV2)) {
-            shift_year(-1);
+            shift_completed_page(-1);
             return 1;
         }
-        if (app.tab == TAB_YEAR
+        if (app.tab == TAB_COMPLETED
             && (par1 == IV_KEY_NEXT || par1 == IV_KEY_NEXT2)) {
-            shift_year(1);
+            shift_completed_page(1);
             return 1;
         }
         if (par1 == IV_KEY_LEFT || par1 == IV_KEY_PREV || par1 == IV_KEY_PREV2) {

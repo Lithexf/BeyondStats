@@ -38,8 +38,8 @@ Window {
             dayDialog.dismiss()
             return true
         }
-        if (monthDialog.visible) {
-            monthDialog.dismiss()
+        if (completedBookDialog.visible) {
+            completedBookDialog.dismiss()
             return true
         }
         return false
@@ -104,8 +104,8 @@ Window {
         onCurrentChanged: {
             if (dayDialog.visible)
                 dayDialog.dismiss()
-            if (monthDialog.visible)
-                monthDialog.dismiss()
+            if (completedBookDialog.visible)
+                completedBookDialog.dismiss()
         }
 
         Row {
@@ -113,7 +113,8 @@ Window {
 
             Repeater {
                 model: [Tr.t("Übersicht", "Overview"), Tr.t("Serie", "Streak"),
-                        Tr.t("Kalender", "Calendar"), Tr.t("Jahr", "Year")]
+                        Tr.t("Kalender", "Calendar"),
+                        Tr.t("Beendet", "Completed")]
 
                 Item {
                     required property string modelData
@@ -196,13 +197,13 @@ Window {
             }
         }
 
-        YearTab {
+        CompletedTab {
             anchors.fill: parent
             visible: tabBar.current === 3
-            onMonthSelected: function (title, books) {
-                monthDialog.title = title;
-                monthDialog.books = books;
-                monthDialog.visible = true;
+            onBookSelected: function (book) {
+                completedBookDialog.book = book;
+                completedBookDialog.title = book.title || "";
+                completedBookDialog.visible = true;
             }
         }
     }
@@ -214,6 +215,23 @@ Window {
             if (stats.updateState === "available" && !settingsDialog.visible
                     && !releaseNotesDialog.visible)
                 updateDialog.visible = true
+        }
+
+        function onDataChanged() {
+            if (!completedBookDialog.visible)
+                return
+            var refreshed = stats.completedBooks()
+            if (stats.lastError !== "")
+                return
+            var wanted = String(completedBookDialog.book.bookId || "")
+            for (var i = 0; i < refreshed.length; ++i) {
+                if (String(refreshed[i].bookId || "") === wanted) {
+                    completedBookDialog.book = refreshed[i]
+                    completedBookDialog.title = refreshed[i].title || ""
+                    return
+                }
+            }
+            completedBookDialog.dismiss()
         }
     }
 
@@ -674,63 +692,85 @@ Window {
         }
     }
 
-    // Month dialog: covers side by side, finish date below
+    // Completed-book detail: cover plus deduplicated days, extrapolated time
+    // and recorded session count for the selected completed book.
     PanelDialog {
-        id: monthDialog
+        id: completedBookDialog
 
-        property var books: []
+        property var book: ({})
 
-        Flow {
+        Row {
             width: parent.width
-            spacing: Global.dp(16)
+            spacing: Global.dp(20)
 
-            Repeater {
-                model: monthDialog.books
+            Item {
+                width: Global.dp(110)
+                height: Global.dp(156)
 
-                Column {
-                    required property var modelData
-                    spacing: Global.dp(6)
+                Image {
+                    id: completedDetailCover
+                    readonly property string coverUrl: completedBookDialog.book.coverUrl || ""
+                    anchors.fill: parent
+                    source: coverUrl !== ""
+                            ? (stats.inverted
+                               ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
+                               : coverUrl)
+                            : ""
+                    visible: coverUrl !== "" && status === Image.Ready
+                    sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
+                    fillMode: Image.PreserveAspectFit
+                }
 
-                    Item {
-                        width: Global.dp(100)
-                        height: Global.dp(150)
-
-                        Image {
-                            id: monthDlgCover
-                            readonly property string coverUrl: modelData.coverUrl || ""
-                            anchors.fill: parent
-                            source: coverUrl !== ""
-                                    ? (stats.inverted
-                                       ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
-                                       : coverUrl)
-                                    : ""
-                            visible: coverUrl !== "" && status === Image.Ready
-                            sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
-                            fillMode: Image.PreserveAspectFit
-                        }
-
-                        Rectangle {
-                            visible: !monthDlgCover.visible
-                            anchors.fill: parent
-                            color: "transparent"
-                            border.width: 1
-                            border.color: GlobalValues.defaultBorderColor
-
-                            StyledText {
-                                anchors.centerIn: parent
-                                styledFont: FontStyles.Heading3
-                                color: GlobalValues.defaultDisabledTextColor
-                                text: (modelData.title || "?").charAt(0)
-                            }
-                        }
-                    }
+                Rectangle {
+                    visible: !completedDetailCover.visible
+                    anchors.fill: parent
+                    color: "transparent"
+                    border.width: Global.dp(1)
+                    border.color: GlobalValues.defaultBorderColor
 
                     StyledText {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        styledFont: FontStyles.BodyS
-                        color: GlobalValues.defaultTextColor
-                        text: modelData.dateStr || ""
+                        anchors.centerIn: parent
+                        styledFont: FontStyles.Heading2
+                        color: GlobalValues.defaultDisabledTextColor
+                        text: (completedBookDialog.book.title || "?").charAt(0)
                     }
+                }
+            }
+
+            Column {
+                width: parent.width - Global.dp(110) - Global.dp(20)
+                spacing: Global.dp(10)
+
+                StyledText {
+                    width: parent.width
+                    styledFont: FontStyles.Heading4
+                    color: GlobalValues.defaultTextColor
+                    wrapMode: Text.Wrap
+                    text: completedBookDialog.book.title || ""
+                }
+
+                StyledText {
+                    width: parent.width
+                    styledFont: FontStyles.BodyS
+                    color: GlobalValues.defaultTextColor
+                    text: Tr.t("Lesetage: ", "Days read: ")
+                          + (completedBookDialog.book.readingDays || 0)
+                }
+
+                StyledText {
+                    width: parent.width
+                    styledFont: FontStyles.BodyS
+                    color: GlobalValues.defaultTextColor
+                    text: Tr.t("Lesezeit: ", "Time spent reading: ")
+                          + Tr.fmtHM(completedBookDialog.book.totalSecs || 0)
+                }
+
+                StyledText {
+                    width: parent.width
+                    styledFont: FontStyles.BodyS
+                    color: GlobalValues.defaultTextColor
+                    text: Tr.t("Sitzungen: ", "Sessions: ")
+                          + (completedBookDialog.book.sessionCount || 0)
                 }
             }
         }

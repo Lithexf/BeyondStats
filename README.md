@@ -9,9 +9,9 @@ kind of stats screen you'd expect from Kobo or Fable.
 > hard-float build for the PB1030/RK3566 family. Device testing beyond PB710 is
 > still welcome.
 
-| Overview | Streak | Calendar | Year |
-|:---:|:---:|:---:|:---:|
-| ![Overview](docs/overview.png) | ![Streak](docs/streak.png) | ![Calendar](docs/calendar.png) | ![Year](docs/year.png) |
+| Overview | Streak | Calendar |
+|:---:|:---:|:---:|
+| ![Overview](docs/overview.png) | ![Streak](docs/streak.png) | ![Calendar](docs/calendar.png) |
 
 Previews illustrate the current layouts with sample data; exact fonts and
 spacing depend on the firmware.
@@ -19,7 +19,7 @@ spacing depend on the firmware.
 ## Features
 
 - **Four tabs with e-ink-friendly layouts:** Overview · Streak · Calendar ·
-  Year. Pages themselves do not scroll; only the single-row Streak heatmap
+  Completed. Pages themselves do not scroll; only the single-row Streak heatmap
   scrolls horizontally.
 - **Overview** — a carousel of unfinished books with cover, progress, estimated
   time left, and an estimate for pages read before tracking began; tiles for
@@ -30,8 +30,8 @@ spacing depend on the firmware.
   single-row GitHub-style heatmap with read and finished-book markers.
 - **Calendar** — a month grid showing the cover of the most-read book per day;
   tap a day for a breakdown of books and time.
-- **Year** — books finished per month with mini covers; tap a month for the
-  finish dates.
+- **Completed** — a responsive cover grid of all completed books; tap a cover
+  for title, reading days, extrapolated time spent, and session count.
 - **Automatic compatibility fallback** — the launcher tries the richer Qt UI on
   compatible soft-float firmware and switches to a Qt-free InkView UI if Qt does
   not reach its ready state. Hard-float devices go directly to InkView.

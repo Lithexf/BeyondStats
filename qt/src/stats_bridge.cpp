@@ -66,6 +66,30 @@ QVariantMap bookMap(const bs_book &book)
     return out;
 }
 
+QVariantMap currentBookMap(const bs_current_book &b)
+{
+    QVariantMap m;
+    m[QStringLiteral("bookId")] = qlonglong(b.book_id);
+    m[QStringLiteral("ok")] = b.ok != 0;
+    m[QStringLiteral("title")] = QString::fromUtf8(b.title);
+    m[QStringLiteral("author")] = QString::fromUtf8(b.author);
+    m[QStringLiteral("percent")] = b.percent;
+    m[QStringLiteral("completed")] = b.completed != 0;
+    m[QStringLiteral("coverUrl")] = coverUrl(b.cover_path);
+    const qlonglong raw = qMax<qlonglong>(0, b.book_seconds);
+    const qlonglong prior = qMax<qlonglong>(0, b.prior_seconds);
+    m[QStringLiteral("bookSecs")] = raw;
+    m[QStringLiteral("priorSecs")] = prior;
+    m[QStringLiteral("totalSecs")] = raw + prior;
+    m[QStringLiteral("leftSecs")] = qMax<qlonglong>(0, b.left_seconds);
+    m[QStringLiteral("todaySecs")] = qMax(0, b.today_seconds);
+    m[QStringLiteral("readingDays")] = qMax(0, b.reading_days);
+    m[QStringLiteral("sessionCount")] = qMax(0, b.session_count);
+    m[QStringLiteral("avgSessionMin")] = qMax(0.0, b.avg_session_min);
+    m[QStringLiteral("pagesPerMin")] = qMax(0.0, b.pages_per_min);
+    return m;
+}
+
 QVariantMap autostartMap(const AutostartStatus &status)
 {
     QVariantMap out;
@@ -540,20 +564,30 @@ QVariantList StatsBridge::readingBooks()
     }
     clearLastError();
     QVariantList out;
-    for (size_t i = 0; i < list.count; ++i) {
-        const bs_current_book &b = list.books[i];
-        QVariantMap m;
-        m[QStringLiteral("ok")] = b.ok != 0;
-        m[QStringLiteral("title")] = QString::fromUtf8(b.title);
-        m[QStringLiteral("author")] = QString::fromUtf8(b.author);
-        m[QStringLiteral("percent")] = b.percent;
-        m[QStringLiteral("completed")] = b.completed != 0;
-        m[QStringLiteral("coverUrl")] = coverUrl(b.cover_path);
-        m[QStringLiteral("bookSecs")] = qlonglong(b.book_seconds);
-        m[QStringLiteral("priorSecs")] = qlonglong(b.prior_seconds);
-        m[QStringLiteral("leftSecs")] = qlonglong(b.left_seconds);
-        out.append(m);
+    for (size_t i = 0; i < list.count; ++i)
+        out.append(currentBookMap(list.books[i]));
+    bs_reading_list_free(&list);
+    return out;
+}
+
+QVariantList StatsBridge::completedBooks()
+{
+    if (!context_) {
+        setLastError(openError_.isEmpty()
+                         ? QStringLiteral("Database is not available")
+                         : openError_);
+        return {};
     }
+    bs_reading_list list{};
+    bs_error error{};
+    if (bs_load_completed_books(context_, &list, &error) != 0) {
+        recordError("bs_load_completed_books", error.code, error.message);
+        return {};
+    }
+    clearLastError();
+    QVariantList out;
+    for (size_t i = 0; i < list.count; ++i)
+        out.append(currentBookMap(list.books[i]));
     bs_reading_list_free(&list);
     return out;
 }
@@ -595,35 +629,6 @@ QVariantMap StatsBridge::year(int value)
     out[QStringLiteral("longestStreak")] = stats.longest_streak;
     out[QStringLiteral("longestStreakStart")] =
         QString::fromLatin1(stats.longest_streak_start);
-    return out;
-}
-
-QVariantMap StatsBridge::yearBooks(int value)
-{
-    if (!context_) {
-        setLastError(openError_.isEmpty()
-                         ? QStringLiteral("Database is not available")
-                         : openError_);
-        return {};
-    }
-    bs_year_books books{};
-    bs_error error{};
-    if (bs_load_year_books(context_, value, &books, &error) != 0) {
-        recordError("bs_load_year_books", error.code, error.message);
-        return {};
-    }
-    clearLastError();
-    QVariantList months;
-    for (int month = 0; month < 12; ++month) {
-        QVariantList entries;
-        for (size_t i = 0; i < books.month_count[month]; ++i)
-            entries.append(bookMap(books.month[month][i]));
-        months.append(QVariant(entries));
-    }
-    QVariantMap out;
-    out[QStringLiteral("months")] = months;
-    out[QStringLiteral("total")] = books.total;
-    bs_year_books_free(&books);
     return out;
 }
 

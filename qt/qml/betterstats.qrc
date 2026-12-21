@@ -7,7 +7,7 @@
         <file>OverviewTab.qml</file>
         <file>StreakTab.qml</file>
         <file>CalendarTab.qml</file>
-        <file>YearTab.qml</file>
+        <file>CompletedTab.qml</file>
         <file>betterstats.bmp</file>
         <file>betterstats_f.bmp</file>
     </qresource>

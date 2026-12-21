@@ -26,6 +26,59 @@ tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
 | WP-08 Autostart handler, config parser, reader-type enum | Complete | `c839d2b`; final enum wiring fixed in `8e7a482` |
 | WP-09 Cleanup, vendor upgrades, documentation sync | Complete | `6f7ca80` |
 
+### Completed Subpage and Overview Scoping (latest feature)
+
+- **Removed Year UI:** deleted `qt/qml/YearTab.qml`, removed its QRC entry,
+  removed `StatsBridge::yearBooks()`, removed the `docs/year.png` preview, and
+  replaced InkView's `TAB_YEAR`/`draw_year`/`shift_year`/month-dialog code with
+  the Completed tab. The model-level `bs_load_year_books()` helper remains as a
+  tested shared statistics API for compatibility; no UI route calls it.
+- **Completed tab:** added `qt/qml/CompletedTab.qml`, wired as tab index 3 in
+  `main.qml` (English "Completed", German "Beendet") and `TAB_COMPLETED` in
+  InkView. It shows a responsive cover grid using
+  `StatsBridge::completedBooks()` / `bs_load_completed_books()`. Missing art
+  renders the existing bordered initial-letter fallback; zero books renders a
+  clear empty state. Qt scrolls the grid; InkView paginates with Prev/Next.
+- **Detail view:** clicking a completed cover opens `completedBookDialog` (Qt)
+  or `DIALOG_COMPLETED` (InkView), showing title, cover, days read, time spent
+  and session count. `bookId` is included in the bridge map so the open Qt
+  detail dialog can be refreshed from live data.
+- **Completed stats:** for each finished book (from the shared
+  `finished_books()` list, newest first), `enrich_book()` runs the existing
+  `stats_book_progress()` and extrapolation path: raw measured
+  `book_seconds` + `prior_seconds` = `total_secs`. `prior_seconds` uses the
+  existing 1-based `cpage`/`npage` formula, ignores tiny <5-page offsets, and
+  uses overall pages/minute only when the book has no measured speed. It guards
+  `pages_per_minute <= 0`, missing `npage`, zero progress delta, short sessions,
+  and clamps negative raw time to zero. Bridge values are clamped non-negative
+  before QML formatting (`Tr.fmtHM`, e.g. `2h 05m`).
+- **Days/sessions:** `reading_days` is
+  `COUNT(DISTINCT date(end_time,'unixepoch','localtime'))` over positive,
+  non-recovered sessions for that exact `book_id`; `session_count` counts those
+  positive recorded session rows. Midnight-split rows remain separate recorded
+  rows for this detail count; dates are deduplicated in local time.
+- **Overview scoping fix:** `enrich_book()` now fills per-book `today_seconds`,
+  `reading_days`, `session_count`, `avg_session_min` (sessions >60 s) and
+  `pages_per_min` from SQL restricted to `book_id=?1`. Overview's three tiles
+  now read `tab.book.*` and are labelled "This book today / avg min/session /
+  pages per hour" in Qt and InkView. Global all-books totals remain separately
+  labelled in the bottom "All books" section. Completed Alpha's 40 s cannot
+  appear as Beta's today/session time (asserted in `test_consistency.c`).
+- **Reactive updates:** existing Qt `QFileSystemWatcher`/fingerprint
+  `dataChanged` listener remains; `CompletedTab` refreshes on completion,
+  visibility and `onDataChanged`, and `main.qml`'s `stats.onDataChanged`
+  handler refreshes an open detail dialog by `bookId` (or dismisses it if the
+  book disappeared). Overview/Streak/Calendar keep their guarded handlers.
+  InkView's existing 2-second data-signature poll (`poll_data_changes`) now
+  reloads and redraws a visible Completed or day dialog. All Qt connections are
+  owned by QML objects/StatsBridge and cleaned up on destruction; no manual
+  listener remains mounted after tab/dialog unmount.
+- **Known follow-ups / edge cases:** a midnight-split session is one logical
+  read but two positive rows in the detail's `session_count`; recovered rows
+  are intentionally excluded. If a completed book has no `npage` or no session
+  rows its time/days remain safely zero/raw. Qt QML runtime and PocketBook
+  on-device rendering still need the CI/device smoke checks below.
+
 ### Resolution Plan v2 re-audit
 
 - **WP-00 / WP-03** — baseline/ledger added; shared validation, logging,

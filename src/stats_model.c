@@ -1606,11 +1606,46 @@ int bs_load_overall(bs_context *context, bs_overall *out, bs_error *error)
     return 0;
 }
 
+static void enrich_book_activity(bs_current_book *out, sqlite3 *stats,
+                                 int64_t bookid)
+{
+    if (!stats || bookid <= 0)
+        return;
+    sqlite3_stmt *st = NULL;
+    const char *sql =
+        "SELECT"
+        " IFNULL(SUM(CASE WHEN recovered=0"
+        "   AND date(end_time,'unixepoch','localtime')"
+        "       = date('now','localtime') THEN active_seconds ELSE 0 END),0),"
+        " COUNT(DISTINCT CASE WHEN active_seconds>0 AND recovered=0"
+        "   THEN date(end_time,'unixepoch','localtime') END),"
+        " IFNULL(SUM(CASE WHEN active_seconds>0 AND recovered=0"
+        "   THEN 1 ELSE 0 END),0),"
+        " IFNULL(AVG(CASE WHEN active_seconds>60 AND recovered=0"
+        "   THEN active_seconds END),0.0)"
+        " FROM sessions WHERE book_id=?1";
+    if (sqlite3_prepare_v2(stats, sql, -1, &st, NULL) != SQLITE_OK)
+        return;
+    sqlite3_bind_int64(st, 1, bookid);
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        out->today_seconds = sqlite3_column_int(st, 0);
+        if (out->today_seconds < 0)
+            out->today_seconds = 0;
+        out->reading_days = sqlite3_column_int(st, 1);
+        out->session_count = sqlite3_column_int(st, 2);
+        out->avg_session_min = sqlite3_column_double(st, 3) / 60.0;
+        if (out->avg_session_min < 0.0)
+            out->avg_session_min = 0.0;
+    }
+    sqlite3_finalize(st);
+}
+
 static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
                         int64_t bookid, const char *title, const char *author,
                         int cpage, int npage, int completed,
                         const char *cover_key, double fallback_pages_per_min)
 {
+    out->book_id = bookid;
     out->ok = 1;
     snprintf(out->title, sizeof(out->title), "%s", title ? title : "");
     snprintf(out->author, sizeof(out->author), "%s", author ? author : "");
@@ -1634,8 +1669,12 @@ static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
     int tracked_pages = 0;
     stats_book_progress(stats, bookid, &out->book_seconds, &pages_per_minute,
                         &tracked_pages);
+    if (out->book_seconds < 0)
+        out->book_seconds = 0;
     if (pages_per_minute <= 0)
         pages_per_minute = fallback_pages_per_min;
+    out->pages_per_min = pages_per_minute;
+    enrich_book_activity(out, stats, bookid);
     if (pages_per_minute > 0 && npage > 0) {
         /* Pages completed before current page (1-based cpage), minus pages
          * measured by Better Stats. Ignore tiny offsets (< 5 pages and < 5%)
@@ -1723,6 +1762,60 @@ int bs_load_reading_books(bs_context *context, bs_reading_list *out,
         return -1;
     }
     sqlite3_close(explorer);
+    return 0;
+}
+
+int bs_load_completed_books(bs_context *context, bs_reading_list *out,
+                            bs_error *error)
+{
+    clear_error(error);
+    if (!context || !out)
+        return fail(error, 1, "Invalid completed-books request");
+    memset(out, 0, sizeof(*out));
+    finished_list finished;
+    if (finished_books(context, 1, 0, &finished, error) != 0)
+        return -1;
+    overall_stats overall;
+    stats_overall(context->stats, &overall);
+    for (size_t i = finished.count; i > 0; --i) {
+        finished_book *source = &finished.items[i - 1];
+        bs_current_book *grown = realloc(out->books,
+            (out->count + 1) * sizeof(*grown));
+        if (!grown) {
+            finished_free(&finished);
+            bs_reading_list_free(out);
+            return fail(error, 4, "Out of memory");
+        }
+        out->books = grown;
+        bs_current_book *book = &out->books[out->count];
+        memset(book, 0, sizeof(*book));
+        char author[BS_AUTHOR_MAX] = "";
+        char cover_key[128] = "";
+        int cpage = 0, npage = 0;
+        sqlite3_stmt *meta = NULL;
+        if (sqlite3_prepare_v2(context->stats,
+                "SELECT IFNULL(author,''),IFNULL(cpage,0),IFNULL(npage,0),"
+                " IFNULL(cover,'') FROM books WHERE book_id=?1",
+                -1, &meta, NULL) == SQLITE_OK) {
+            sqlite3_bind_int64(meta, 1, source->book_id);
+            if (sqlite3_step(meta) == SQLITE_ROW) {
+                const char *v = (const char *)sqlite3_column_text(meta, 0);
+                snprintf(author, sizeof(author), "%s", v ? v : "");
+                cpage = sqlite3_column_int(meta, 1);
+                npage = sqlite3_column_int(meta, 2);
+                v = (const char *)sqlite3_column_text(meta, 3);
+                snprintf(cover_key, sizeof(cover_key), "%s", v ? v : "");
+            }
+        }
+        sqlite3_finalize(meta);
+        enrich_book(book, NULL, context->stats, source->book_id,
+                    source->title, author, cpage, npage, 1, cover_key,
+                    overall.pages_per_min);
+        snprintf(book->cover_path, sizeof(book->cover_path), "%s",
+                 source->cover_path);
+        ++out->count;
+    }
+    finished_free(&finished);
     return 0;
 }
 

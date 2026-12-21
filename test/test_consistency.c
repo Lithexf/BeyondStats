@@ -92,6 +92,33 @@ int main(void)
     assert(books.total == 1);
     bs_year_books_free(&books);
 
+    /* Completed shelf: detail fields and the existing extrapolation math are
+     * shared with Overview. One tracked page of a 100-page book in 40 s
+     * implies 1.5 pages/min and 99 prior pages -> 3960 + 40 = 4000 seconds. */
+    bs_reading_list done;
+    assert(bs_load_completed_books(context, &done, &error) == 0);
+    assert(done.count == 1);
+    assert(done.books[0].ok && done.books[0].completed);
+    assert(strcmp(done.books[0].title, "Alpha") == 0);
+    assert(done.books[0].reading_days == 1);
+    assert(done.books[0].session_count == 1);
+    assert(done.books[0].book_seconds == 40);
+    assert(done.books[0].prior_seconds == 3960);
+    assert(done.books[0].today_seconds == 40);
+    bs_reading_list_free(&done);
+
+    /* Overview must scope its displayed-book cards to that book's ID. Alpha
+     * is completed, so only Beta remains and Beta's today/session values must
+     * be 40 s / one session, not the combined 80 s daily total. */
+    bs_reading_list active;
+    assert(bs_load_reading_books(context, &active, &error) == 0);
+    assert(active.count == 1);
+    assert(strcmp(active.books[0].title, "Beta") == 0);
+    assert(active.books[0].today_seconds == 40);
+    assert(active.books[0].session_count == 1);
+    assert(active.books[0].book_seconds == 40);
+    bs_reading_list_free(&active);
+
     bs_month_free(&mon);
     bs_context_close(context);
     unlink(explorer_path);
