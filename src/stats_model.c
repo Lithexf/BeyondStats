@@ -9,6 +9,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1616,6 +1617,37 @@ static void enrich_book_activity(bs_current_book *out, sqlite3 *stats,
         out->avg_session_min = 0.0;
 }
 
+/* Shared reading-time estimate used by both Completed and Streak. It returns
+ * the estimated duration of pages read before tracking began. Callers keep the
+ * measured book_seconds unchanged; Completed displays book_seconds +
+ * prior_seconds, while Streak allocates prior_seconds proportionally below. */
+static int64_t estimate_prior_seconds(int completed, int cpage, int npage,
+                                      int tracked_pages,
+                                      double pages_per_minute)
+{
+    if (!(pages_per_minute > 0.0) || !isfinite(pages_per_minute)
+        || npage <= 0)
+        return 0;
+    int read_pages = completed ? npage : (cpage > 1 ? cpage - 1 : 0);
+    if (read_pages <= 0)
+        return 0;
+    if (read_pages > npage)
+        read_pages = npage;
+    int untracked_pages = read_pages - tracked_pages;
+    if (untracked_pages <= 0)
+        return 0;
+    /* Ignore tiny offsets (< 5 pages and < 5%) such as flipping past a
+     * cover/TOC before the first tracker tick. */
+    if (untracked_pages < 5 && untracked_pages * 20 < npage)
+        return 0;
+    double seconds = untracked_pages / pages_per_minute * 60.0;
+    if (!isfinite(seconds) || seconds <= 0.0)
+        return 0;
+    if (seconds >= (double)INT64_MAX)
+        return INT64_MAX;
+    return (int64_t)(seconds + 0.5);
+}
+
 static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
                         int64_t bookid, const char *title, const char *author,
                         int cpage, int npage, int completed,
@@ -1653,23 +1685,56 @@ static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
     if (pages_per_minute <= 0)
         pages_per_minute = fallback_pages_per_min;
     enrich_book_activity(out, stats, bookid);
-    if (pages_per_minute > 0 && npage > 0) {
-        /* Pages completed before current page (1-based cpage), minus pages
-         * measured by Better Stats. Ignore tiny offsets (< 5 pages and < 5%)
-         * such as flipping past a cover/TOC before the first tracker tick. */
-        int read_pages = completed ? npage : (cpage > 1 ? cpage - 1 : 0);
-        if (read_pages > npage)
-            read_pages = npage;
-        int untracked_pages = read_pages - tracked_pages;
-        if (untracked_pages > 0
-            && (untracked_pages >= 5 || untracked_pages * 20 >= npage)) {
-            out->prior_seconds =
-                (int64_t)(untracked_pages / pages_per_minute * 60.0 + 0.5);
-        }
-    }
+    out->prior_seconds = estimate_prior_seconds(completed, cpage, npage,
+                                                tracked_pages,
+                                                pages_per_minute);
     if (pages_per_minute > 0 && npage > cpage && !completed)
         out->left_seconds =
             (int64_t)((npage - cpage) / pages_per_minute * 60.0);
+}
+
+typedef struct {
+    char author[BS_AUTHOR_MAX];
+    char cover_key[128];
+    int cpage;
+    int npage;
+} finished_metadata;
+
+static void load_finished_metadata(sqlite3 *stats, int64_t bookid,
+                                   finished_metadata *metadata)
+{
+    memset(metadata, 0, sizeof(*metadata));
+    sqlite3_stmt *meta = NULL;
+    if (sqlite3_prepare_v2(stats,
+            "SELECT IFNULL(author,''),IFNULL(cpage,0),IFNULL(npage,0),"
+            " IFNULL(cover,'') FROM books WHERE book_id=?1",
+            -1, &meta, NULL) != SQLITE_OK)
+        return;
+    sqlite3_bind_int64(meta, 1, bookid);
+    if (sqlite3_step(meta) == SQLITE_ROW) {
+        const char *value = (const char *)sqlite3_column_text(meta, 0);
+        snprintf(metadata->author, sizeof(metadata->author), "%s",
+                 value ? value : "");
+        metadata->cpage = sqlite3_column_int(meta, 1);
+        metadata->npage = sqlite3_column_int(meta, 2);
+        value = (const char *)sqlite3_column_text(meta, 3);
+        snprintf(metadata->cover_key, sizeof(metadata->cover_key), "%s",
+                 value ? value : "");
+    }
+    sqlite3_finalize(meta);
+}
+
+/* Shared by Completed and the Streak hour allocation: both must enrich the
+ * same finished book through enrich_book()/estimate_prior_seconds(). */
+static void enrich_finished_book(bs_current_book *book, bs_context *context,
+                                 const finished_book *source,
+                                 const overall_stats *overall)
+{
+    finished_metadata metadata;
+    load_finished_metadata(context->stats, source->book_id, &metadata);
+    enrich_book(book, NULL, context->stats, source->book_id, source->title,
+                metadata.author, metadata.cpage, metadata.npage, 1,
+                metadata.cover_key, overall->pages_per_min);
 }
 
 int bs_load_reading_books(bs_context *context, bs_reading_list *out,
@@ -1767,28 +1832,7 @@ int bs_load_completed_books(bs_context *context, bs_reading_list *out,
         out->books = grown;
         bs_current_book *book = &out->books[out->count];
         memset(book, 0, sizeof(*book));
-        char author[BS_AUTHOR_MAX] = "";
-        char cover_key[128] = "";
-        int cpage = 0, npage = 0;
-        sqlite3_stmt *meta = NULL;
-        if (sqlite3_prepare_v2(context->stats,
-                "SELECT IFNULL(author,''),IFNULL(cpage,0),IFNULL(npage,0),"
-                " IFNULL(cover,'') FROM books WHERE book_id=?1",
-                -1, &meta, NULL) == SQLITE_OK) {
-            sqlite3_bind_int64(meta, 1, source->book_id);
-            if (sqlite3_step(meta) == SQLITE_ROW) {
-                const char *v = (const char *)sqlite3_column_text(meta, 0);
-                snprintf(author, sizeof(author), "%s", v ? v : "");
-                cpage = sqlite3_column_int(meta, 1);
-                npage = sqlite3_column_int(meta, 2);
-                v = (const char *)sqlite3_column_text(meta, 3);
-                snprintf(cover_key, sizeof(cover_key), "%s", v ? v : "");
-            }
-        }
-        sqlite3_finalize(meta);
-        enrich_book(book, NULL, context->stats, source->book_id,
-                    source->title, author, cpage, npage, 1, cover_key,
-                    overall.pages_per_min);
+        enrich_finished_book(book, context, source, &overall);
         snprintf(book->cover_path, sizeof(book->cover_path), "%s",
                  source->cover_path);
         ++out->count;
@@ -1803,6 +1847,109 @@ void bs_reading_list_free(bs_reading_list *list)
         return;
     free(list->books);
     memset(list, 0, sizeof(*list));
+}
+
+static int64_t session_seconds_in_period(sqlite3 *stats, int64_t bookid,
+                                         int year, int month)
+{
+    if (bookid <= 0)
+        return 0;
+    const char *sql = month > 0
+        ? "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+          " WHERE book_id=?1"
+          " AND strftime('%Y',end_time,'unixepoch','localtime')"
+          "   =printf('%04d',?2)"
+          " AND strftime('%m',end_time,'unixepoch','localtime')"
+          "   =printf('%02d',?3)"
+        : "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+          " WHERE book_id=?1"
+          " AND strftime('%Y',end_time,'unixepoch','localtime')"
+          "   =printf('%04d',?2)";
+    sqlite3_stmt *statement = NULL;
+    int64_t seconds = 0;
+    if (sqlite3_prepare_v2(stats, sql, -1, &statement, NULL) == SQLITE_OK) {
+        sqlite3_bind_int64(statement, 1, bookid);
+        sqlite3_bind_int(statement, 2, year);
+        if (month > 0)
+            sqlite3_bind_int(statement, 3, month);
+        if (sqlite3_step(statement) == SQLITE_ROW)
+            seconds = sqlite3_column_int64(statement, 0);
+    }
+    sqlite3_finalize(statement);
+    return seconds > 0 ? seconds : 0;
+}
+
+static int64_t add_seconds_clamped(int64_t current, int64_t extra)
+{
+    if (extra <= 0)
+        return current;
+    if (current > INT64_MAX - extra)
+        return INT64_MAX;
+    return current + extra;
+}
+
+/* Streak hours use the same finished-book estimates as Completed. Allocation
+ * rule: keep each session's recorded seconds on its own local date and add
+ * that book's prior_seconds proportionally (raw seconds in the period /
+ * total recorded seconds for the book). This follows the dates actually read,
+ * never attributes the whole estimate to the completion date, and sums to the
+ * Completed total once all sessions of the book are included. If recorded
+ * seconds or prior_seconds are zero/invalid the raw session total stands.
+ * In-progress books remain raw recorded time so active-reading totals are
+ * unchanged. */
+static int add_finished_book_hour_allocation(bs_context *context, int year,
+                                             int now_year, int now_month,
+                                             int64_t *year_seconds,
+                                             int64_t *month_seconds,
+                                             bs_error *error)
+{
+    finished_list finished;
+    if (finished_books(context, 0, 1, &finished, error) != 0)
+        return -1;
+    overall_stats overall;
+    stats_overall(context->stats, &overall);
+    for (size_t i = 0; i < finished.count; ++i) {
+        finished_book *source = &finished.items[i];
+        if (source->book_id <= 0)
+            continue;
+        bs_current_book book;
+        memset(&book, 0, sizeof(book));
+        enrich_finished_book(&book, context, source, &overall);
+        int64_t recorded = book.book_seconds > 0 ? book.book_seconds : 0;
+        int64_t prior = book.prior_seconds > 0 ? book.prior_seconds : 0;
+        if (recorded == 0 || prior == 0)
+            continue;
+
+        int64_t raw_year = session_seconds_in_period(context->stats,
+                                                     source->book_id,
+                                                     year, 0);
+        if (raw_year > recorded)
+            raw_year = recorded;
+        int64_t extra_year = raw_year == recorded
+            ? prior
+            : (int64_t)((double)prior * (double)raw_year
+                        / (double)recorded + 0.5);
+        if (extra_year > prior)
+            extra_year = prior;
+        *year_seconds = add_seconds_clamped(*year_seconds, extra_year);
+
+        if (month_seconds && year == now_year && now_month > 0) {
+            int64_t raw_month = session_seconds_in_period(
+                context->stats, source->book_id, now_year, now_month);
+            if (raw_month > recorded)
+                raw_month = recorded;
+            int64_t extra_month = raw_month == recorded
+                ? prior
+                : (int64_t)((double)prior * (double)raw_month
+                            / (double)recorded + 0.5);
+            if (extra_month > prior)
+                extra_month = prior;
+            *month_seconds = add_seconds_clamped(*month_seconds,
+                                                  extra_month);
+        }
+    }
+    finished_free(&finished);
+    return 0;
 }
 
 static int push_day(int64_t **days, size_t *count, size_t *cap, int64_t day)
@@ -1949,6 +2096,18 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
         }
         sqlite3_finalize(statement);
     }
+    if (out->year_seconds < 0)
+        out->year_seconds = 0;
+    if (out->month_seconds < 0)
+        out->month_seconds = 0;
+    int64_t month_seconds =
+        (year == now_year) ? out->month_seconds : 0;
+    if (add_finished_book_hour_allocation(
+            context, year, now_year, (year == now_year) ? now_month : 0,
+            &out->year_seconds, &month_seconds, error) != 0)
+        return -1;
+    if (year == now_year)
+        out->month_seconds = month_seconds;
 
     int run = 0;
     int best_start_day = 0;

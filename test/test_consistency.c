@@ -84,6 +84,12 @@ int main(void)
     assert(mon.day[local.tm_mday - 1].seconds == 80);
     assert(mon.day[local.tm_mday - 1].book_count == 2);
 
+    /* Streak hours share Completed's extrapolation: raw 80 s for the two
+     * sessions plus Alpha's 3960 s prior estimate, allocated to its session
+     * date (today, so both monthly and yearly totals see it). */
+    assert(yr.month_seconds == 4040);
+    assert(yr.year_seconds == 4040);
+
     /* Finished-book totals agree between Overview, Streak and Year. */
     assert(overall.books_finished == 1);
     assert(yr.books_finished == 1);
@@ -144,6 +150,50 @@ int main(void)
            && merged.books[0].avg_session_min < 1.34);
     assert(merged.books[0].pages_per_min == 0.0);
     bs_reading_list_free(&merged);
+
+    /* Completed book spanning two months of the current year: raw 2000 s
+     * (1000 s in January, 1000 s this month), 90 tracked pages at 2.7 pages/min
+     * -> 222 s prior. Allocation keeps raw time on its dates and scales prior
+     * proportionally: year gets all 222 s; month gets 111 s unless this month
+     * is January (then all 222 s). The Completed total is 2222 s. */
+    sqlite3 *raw_explorer = NULL;
+    assert(sqlite3_open(explorer_path, &raw_explorer) == SQLITE_OK);
+    exec_sql(raw_explorer,
+        "INSERT INTO books_impl VALUES(3,'Gamma','Gina');"
+        "INSERT INTO files VALUES(3,1,x'cc',1,'gamma.epub',1);"
+        "INSERT INTO books_settings VALUES"
+        " (3,1,'p',strftime('%s','now'),100,100,strftime('%s','now'),1,"
+        " strftime('%s','now'));");
+    sqlite3_close(raw_explorer);
+    raw = NULL;
+    assert(sqlite3_open(stats_path, &raw) == SQLITE_OK);
+    exec_sql(raw,
+        "INSERT INTO books(book_id,title,author,cover,cpage,npage,completed,completed_ts,last_seen)"
+        " VALUES(3,'Gamma','Gina','',100,100,1,strftime('%s','now'),strftime('%s','now'));"
+        "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
+        " VALUES"
+        " (3,strftime('%s','now','start of year','+10 days'),"
+        "     strftime('%s','now','start of year','+10 days','+1000 seconds'),1000,10,50,0),"
+        " (3,strftime('%s','now','-1000 seconds'),strftime('%s','now'),1000,50,100,0);");
+    sqlite3_close(raw);
+
+    bs_year allocated;
+    assert(bs_load_year(context, year, &allocated, &error) == 0);
+    assert(allocated.year_seconds == 4040 + 2222);
+    assert(allocated.month_seconds
+           == 4040 + (local.tm_mon == 0 ? 2222 : 1111));
+    bs_reading_list completed;
+    assert(bs_load_completed_books(context, &completed, &error) == 0);
+    assert(completed.count == 2);
+    const bs_current_book *gamma = NULL;
+    for (size_t i = 0; i < completed.count; ++i)
+        if (strcmp(completed.books[i].title, "Gamma") == 0)
+            gamma = &completed.books[i];
+    assert(gamma);
+    assert(gamma->book_seconds == 2000);
+    assert(gamma->prior_seconds == 222);
+    assert(gamma->book_seconds + gamma->prior_seconds == 2222);
+    bs_reading_list_free(&completed);
 
     bs_month_free(&mon);
     bs_context_close(context);

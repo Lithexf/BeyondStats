@@ -45,15 +45,38 @@
 - Main `README.md` was tightened and now includes an annotated ASCII layout and
   runtime data-flow graph.
 
+## Unified Streak and Completed reading hours (2026-12-21)
+
+- Extracted `estimate_prior_seconds()` from `enrich_book()` so Completed and
+  Streak share the exact extrapolation formula (tracked-page speed, 5-page /
+  5% offset guard, fallback). `enrich_finished_book()` is shared by
+  `bs_load_completed_books()` and the new Streak allocation.
+- `bs_load_year()` keeps raw recorded seconds for in-progress books, then adds
+  `prior_seconds` only for finished books. Allocation rule: every recorded
+  session stays on its own local calendar date; the prior estimate is split
+  proportionally by `recorded seconds in period / total recorded seconds for
+  the book`. A book entirely inside the requested month/year therefore adds
+  exactly its Completed `book_seconds + prior_seconds` total to Streak. A book
+  spanning periods contributes its pieces, never its full total twice.
+- Allocation uses local-time `strftime` year/month filters, clamps negative
+  values, skips zero/negative prior or recorded time, and falls back to raw
+  recorded time when pages/speed/progress are unavailable. Completed totals
+  remain `book_seconds + prior_seconds`; in-progress and Overview raw totals
+  are unchanged.
+- Tests cover: completed book wholly in the current month/year (4000 s equals
+  the Completed detail), a 1000 s/1000 s two-month book splitting a 222 s
+  prior estimate into 111 s + 111 s, a cross-year split (2880 s + 2880 s), and
+  fallback to raw when prior is zero.
+
 ## Current State
 
-Fork build version: **v1.5.2-fork.33** - fork patch release with the launcher-icon fix; `fork.31`
+Fork build version: **v1.5.3-fork.34** - fork patch release with the launcher-icon fix; `fork.31`
 originally marked 31 commits ahead of upstream BetterStats v1.4.5. The
 upstream reference is kept separately.
 
 The v1 plan is fully implemented. The v2 re-audit is on branch
 `resolution/main`; its implemented work is verified by GitHub Actions run
-`50851116124` and the refreshed `v1.5.2-fork.33` install bundle is in `to_install/`.
+`50851116124` and the refreshed `v1.5.3-fork.34` install bundle is in `to_install/`.
 The supplied v2 file ends after WP-09, so WP-10 through WP-17 are not defined
 and cannot be executed from it; exact status and remaining partial gates are
 tracked in [audit/resolution/LEDGER.md](../audit/resolution/LEDGER.md).
@@ -130,7 +153,7 @@ tracked in [audit/resolution/LEDGER.md](../audit/resolution/LEDGER.md).
   on-device rendering still need the CI/device smoke checks below.
 - **Build verification:** GitHub Actions run `50851116124` on `7e60215`
   passed Linux host tests, ASan/UBSan, tripwires, ShellCheck, Qt soft-float,
-  InkView soft/hard-float compile, and packaging. The `to_install/` v1.5.2-fork.33
+  InkView soft/hard-float compile, and packaging. The `to_install/` v1.5.3-fork.34
   bundle was refreshed from artifact `17458429195`.
 
 ### Resolution Plan v2 re-audit
@@ -250,7 +273,7 @@ Additional checks performed:
 - `Build and package release`: success — SDK fetch, `make qt`, `make hardfp`,
   `make package`, and artifact upload.
 - Artifact `BetterStats-package` (id `17458429195`) contains
-  `BetterStats-v1.5.2-fork.33.zip`, SHA-256
+  `BetterStats-v1.5.3-fork.34.zip`, SHA-256
   `196c589a6a03f38464cbf63f46378f3d907b61e2cfcffe7c43bfbb73ac480edd`.
 - The refreshed bundle was flattened into `to_install/` and re-validated:
   both script checksums and all four `SHA256SUMS` entries match; the three
@@ -262,7 +285,7 @@ Additional checks performed:
 The Linux cross-build and packaging are verified. The following hardware checks
 still need a PocketBook:
 
-1. Copy the files from `to_install/fork-better-2-stats-v1.5.2-fork.33/` (`BetterStats.app`,
+1. Copy the files from `to_install/fork-better-2-stats-v1.5.3-fork.34/` (`BetterStats.app`,
    `betterstats/` and `icons/`) into the reader's existing `applications` folder. Do NOT
    install from `to_install/original-upstream-v1.4.5/`, which is only the
    unmodified upstream reference release. Then run the on-device
@@ -334,7 +357,7 @@ These are environment facts, not repository requirements:
 - [.github/workflows/ci.yml](../.github/workflows/ci.yml) — Linux test/build/package
   pipeline to run after pushing.
 - `to_install/README_FIRST.txt` — identifies the fork build vs the original
-  upstream reference bundle; `to_install/fork-better-2-stats-v1.5.2-fork.33/README_FIRST.txt`
+  upstream reference bundle; `to_install/fork-better-2-stats-v1.5.3-fork.34/README_FIRST.txt`
   has installation instructions and validation hashes.
 
 No known unresolved code item remains from the plan; the open work is on-device

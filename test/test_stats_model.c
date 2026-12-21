@@ -437,10 +437,36 @@ int main(void)
     assert(year.days == 366 && year.start_weekday == 0);
     assert(year.days_read == 3 && year.best_streak == 2);
     assert(strcmp(year.best_streak_start, "2024-02-28") == 0);
-    assert(year.year_seconds == 720);
+    /* Raw 720 s plus Beta's completed-book estimate: 2 tracked pages in
+     * 120 s (1 page/min), 98 untracked pages -> 5880 prior seconds. */
+    assert(year.year_seconds == 6600);
     assert(year.books_finished == 2);
     assert(year.longest_streak == 2);
     assert(strcmp(year.longest_streak_start, "2024-02-28") == 0);
+
+    /* A completed book spanning years allocates its prior estimate by the
+     * recorded seconds in each local calendar year. Adding an equal 120 s
+     * session in 2023 keeps 1 page/min: recorded 240 s, prior 5760 s. */
+    {
+        sqlite3 *stdb = NULL;
+        assert(sqlite3_open(stats_path, &stdb) == SQLITE_OK);
+        sql(stdb,
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,"
+            " pages_start,pages_end,recovered) VALUES"
+            " (2,strftime('%s','2023-12-31 10:00:00'),"
+            " strftime('%s','2023-12-31 10:02:00'),120,96,98,0)");
+        sqlite3_close(stdb);
+        assert(bs_load_year(context, 2024, &year, &error) == 0);
+        assert(year.year_seconds == 3600);
+        assert(bs_load_year(context, 2023, &year, &error) == 0);
+        assert(year.year_seconds == 3000);
+        assert(sqlite3_open(stats_path, &stdb) == SQLITE_OK);
+        sql(stdb, "DELETE FROM sessions WHERE start_time < "
+                  "strftime('%s','2024-01-01 00:00:00')");
+        sqlite3_close(stdb);
+        assert(bs_load_year(context, 2024, &year, &error) == 0);
+        assert(year.year_seconds == 6600);
+    }
 
     /* Cross-year streak (2023-12-30..2024-01-02 = 4 days) & same-day session
      * deduplication: longest_streak spans full history while year metrics stay
@@ -459,7 +485,8 @@ int main(void)
 
         assert(bs_load_year(context, 2024, &year, &error) == 0);
         assert(year.days_read == 5);
-        assert(year.year_seconds == 1920);
+        /* Raw 1920 s plus the same 5880 s Beta estimate. */
+        assert(year.year_seconds == 7800);
         assert(year.books_finished == 2);
         assert(year.longest_streak == 4);
         assert(strcmp(year.longest_streak_start, "2023-12-30") == 0);

@@ -22,7 +22,8 @@ Fork of [nikljuel/better-stats](https://github.com/nikljuel/better-stats). See
   days read, estimated time, session count).
 - **Per-book accuracy:** today's time, session average, pages/hour, and estimated
   total reading time use the selected book's data. Midnight-split reads count as
-  one logical session.
+  one logical session. Streak's month/year hours reuse the Completed tab's
+  completed-book estimates, allocated across the dates actually read.
 - **Automatic tracking:** the EPUB/FB2/CBZ handler starts a background daemon,
   then runs the stock reader. It measures foreground reader time with a
   monotonic clock, caps idle credit by page progress, and never writes to
