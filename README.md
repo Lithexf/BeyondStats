@@ -1,4 +1,4 @@
-# Better Stats
+# BeyondStats
 
 Reading statistics for stock PocketBook e-readers — no KOReader, account, cloud,
 or telemetry. Better Stats turns the reading history your firmware already keeps
