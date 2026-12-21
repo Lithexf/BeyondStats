@@ -1,8 +1,11 @@
+#define _GNU_SOURCE
 #include "daemon.h"
+#include "tracker.h"
 
 #include <assert.h>
 #include <errno.h>
 #include <signal.h>
+#include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,8 +19,9 @@
 #define PROC_DIR TEST_DIR "/proc"
 #define STATS_DB_TEST TEST_DIR "/stats.db"
 #define EXPLORER_DB_TEST TEST_DIR "/explorer.db"
+#define MOCK_READER_PID 99999
 
-static void write_cmdline(pid_t pid, const char *program)
+static void write_cmdline_args(pid_t pid, const char *arg0, const char *arg1)
 {
     char directory[128];
     char path[160];
@@ -26,16 +30,83 @@ static void write_cmdline(pid_t pid, const char *program)
     snprintf(path, sizeof(path), "%s/cmdline", directory);
     FILE *file = fopen(path, "wb");
     assert(file != NULL);
-    assert(fwrite(program, 1, strlen(program) + 1, file) == strlen(program) + 1);
-    static const char argument[] = "--daemon";
-    assert(fwrite(argument, 1, sizeof(argument), file) == sizeof(argument));
+    assert(fwrite(arg0, 1, strlen(arg0) + 1, file) == strlen(arg0) + 1);
+    if (arg1)
+        assert(fwrite(arg1, 1, strlen(arg1) + 1, file) == strlen(arg1) + 1);
     assert(fclose(file) == 0);
+}
+
+static void remove_cmdline(pid_t pid)
+{
+    char directory[128];
+    char path[160];
+    snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
+    snprintf(path, sizeof(path), "%s/cmdline", directory);
+    unlink(path);
+    rmdir(directory);
 }
 
 static double elapsed(const struct timespec *start, const struct timespec *end)
 {
     return (double)(end->tv_sec - start->tv_sec)
         + (double)(end->tv_nsec - start->tv_nsec) / 1000000000.0;
+}
+
+static void sql_exec(sqlite3 *db, const char *sql)
+{
+    char *err = NULL;
+    if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
+        fprintf(stderr, "FAIL sql: %s\n%s\n", err ? err : "?", sql);
+        sqlite3_free(err);
+        exit(1);
+    }
+}
+
+static long sql_q1(const char *db_path, const char *sql)
+{
+    sqlite3 *db = NULL;
+    assert(sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK);
+    sqlite3_busy_timeout(db, 1000);
+    sqlite3_stmt *st = NULL;
+    long val = -999;
+    assert(sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK);
+    if (sqlite3_step(st) == SQLITE_ROW)
+        val = (long)sqlite3_column_int64(st, 0);
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+    return val;
+}
+
+static pid_t spawn_daemon(const char *exe)
+{
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        execl(exe, exe, "--daemon", (char *)NULL);
+        _exit(127);
+    }
+    write_cmdline_args(child, "/mnt/ext1/applications/betterstats/betterstats-inkview-softfp",
+                       "--daemon");
+    return child;
+}
+
+static void wait_for_pidfile(void)
+{
+    for (int i = 0; i < 200 && access(PIDFILE, F_OK) != 0; ++i)
+        usleep(10 * 1000);
+    assert(access(PIDFILE, F_OK) == 0);
+}
+
+static int read_pidfile_val(void)
+{
+    FILE *f = fopen(PIDFILE, "r");
+    if (!f)
+        return 0;
+    int pid = 0;
+    if (fscanf(f, "%d", &pid) != 1)
+        pid = 0;
+    fclose(f);
+    return pid;
 }
 
 int main(int argc, char **argv)
@@ -48,38 +119,138 @@ int main(int argc, char **argv)
     unlink(PIDFILE);
     unlink(LEGACY_PIDFILE);
     unlink(STATS_DB_TEST);
+    unlink(STATS_DB_TEST "-wal");
+    unlink(STATS_DB_TEST "-shm");
     unlink(EXPLORER_DB_TEST);
+    remove_cmdline(MOCK_READER_PID);
+
+    /* Empty env variables must fall back to compiled defaults (AUD-039). */
+    assert(setenv("BETTERSTATS_DB", "", 1) == 0);
+    assert(setenv("BETTERSTATS_EXPLORER_DB", "", 1) == 0);
+    assert(strcmp(stats_db_path(), STATS_DB) == 0);
+    assert(strcmp(explorer_db_path(), EXPLORER_DB) == 0);
+
+    /* Unrelated process with --daemon arg must NOT be matched or killed. */
+    {
+        pid_t dummy = fork();
+        assert(dummy >= 0);
+        if (dummy == 0) {
+            sleep(30);
+            _exit(0);
+        }
+        write_cmdline_args(dummy, "/usr/bin/other-service", "--daemon");
+        FILE *pf = fopen(PIDFILE, "wb");
+        assert(pf != NULL);
+        fprintf(pf, "%d\n", (int)dummy);
+        assert(fclose(pf) == 0);
+
+        assert(stop_daemon() == 0);
+        assert(kill(dummy, 0) == 0); /* Still alive: not mistaken for betterstats */
+        kill(dummy, SIGKILL);
+        waitpid(dummy, NULL, 0);
+        remove_cmdline(dummy);
+    }
+
     FILE *explorer = fopen(EXPLORER_DB_TEST, "wb");
     assert(explorer != NULL && fclose(explorer) == 0);
     assert(setenv("BETTERSTATS_DB", STATS_DB_TEST, 1) == 0);
     assert(setenv("BETTERSTATS_EXPLORER_DB", EXPLORER_DB_TEST, 1) == 0);
+    unsetenv("BETTERSTATS_POLL_SECONDS");
 
-    pid_t child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        execl(argv[0], argv[0], "--daemon", (char *)NULL);
-        _exit(127);
+    /* Test 1: Singleton lock + fast SIGTERM (< 1.0 s) across repeated cycles. */
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        pid_t child = spawn_daemon(argv[0]);
+        wait_for_pidfile();
+        usleep(150 * 1000); /* Let the daemon block in poll(). */
+        assert(read_pidfile_val() == (int)child);
+
+        if (cycle == 0) {
+            /* Concurrent second daemon must exit 0 immediately without replacing PIDFILE. */
+            pid_t dup = fork();
+            assert(dup >= 0);
+            if (dup == 0) {
+                execl(argv[0], argv[0], "--daemon", (char *)NULL);
+                _exit(127);
+            }
+            int dup_status = 0;
+            assert(waitpid(dup, &dup_status, 0) == dup);
+            assert(WIFEXITED(dup_status) && WEXITSTATUS(dup_status) == 0);
+            assert(kill(child, 0) == 0);
+            assert(read_pidfile_val() == (int)child);
+        }
+
+        struct timespec start, end;
+        assert(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
+        int stopped = stop_daemon();
+        assert(clock_gettime(CLOCK_MONOTONIC, &end) == 0);
+        if (stopped != 0)
+            kill(child, SIGKILL);
+
+        int status = 0;
+        assert(waitpid(child, &status, 0) == child);
+        remove_cmdline(child);
+        assert(stopped == 0);
+        assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        assert(elapsed(&start, &end) < 1.0);
+        assert(access(PIDFILE, F_OK) != 0);
     }
-    write_cmdline(child, argv[0]);
 
-    for (int i = 0; i < 200 && access(PIDFILE, F_OK) != 0; ++i)
-        usleep(10 * 1000);
-    assert(access(PIDFILE, F_OK) == 0);
-    usleep(200 * 1000); /* Let the daemon block in select(). */
+    /* Test 2: Reader-close flush & zero phantom time while eink-reader is closed. */
+    unlink(STATS_DB_TEST);
+    unlink(STATS_DB_TEST "-wal");
+    unlink(STATS_DB_TEST "-shm");
+    unlink(EXPLORER_DB_TEST);
+    {
+        sqlite3 *exp = NULL;
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        sql_exec(exp,
+                 "CREATE TABLE books_impl (id INTEGER PRIMARY KEY, title TEXT, author TEXT);"
+                 "CREATE TABLE files (book_id INTEGER, storageid INTEGER, fast_hash BLOB);"
+                 "CREATE TABLE books_settings (bookid INTEGER, profileid INTEGER,"
+                 " position TEXT, position_ts INTEGER, cpage INTEGER, npage INTEGER,"
+                 " opentime INTEGER, completed INTEGER, completed_ts INTEGER);");
+        long t0 = (long)time(NULL) - 10;
+        char sql[512];
+        snprintf(sql, sizeof sql,
+                 "INSERT INTO books_impl VALUES (7,'DaemonBook','Author');"
+                 "INSERT INTO files VALUES (7,1,x'aabb');"
+                 "INSERT INTO books_settings VALUES (7,1,'p',%ld,10,300,%ld,0,0);",
+                 t0, t0);
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+    }
 
-    struct timespec start, end;
-    assert(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
-    int stopped = stop_daemon();
-    assert(clock_gettime(CLOCK_MONOTONIC, &end) == 0);
-    if (stopped != 0)
-        kill(child, SIGKILL);
+    assert(setenv("BETTERSTATS_POLL_SECONDS", "1", 1) == 0);
+    write_cmdline_args(MOCK_READER_PID, "/ebrmain/bin/eink-reader.app",
+                       "/mnt/ext1/books/demo.epub");
 
+    pid_t child = spawn_daemon(argv[0]);
+    wait_for_pidfile();
+
+    /* Let the daemon observe the open book while eink-reader is active. */
+    usleep(2200 * 1000);
+    /* Simulate closing eink-reader.app -> daemon must flush immediately and
+     * stop accumulating present while the reader is closed. */
+    remove_cmdline(MOCK_READER_PID);
+    usleep(1600 * 1000);
+
+    long flushed = sql_q1(STATS_DB_TEST,
+                          "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+                          " WHERE book_id=7");
+    assert(flushed >= 1);
+
+    /* Wait 2.5 s more with reader closed: zero phantom time may be added. */
+    usleep(2500 * 1000);
+    assert(stop_daemon() == 0);
     int status = 0;
     assert(waitpid(child, &status, 0) == child);
-    assert(stopped == 0);
+    remove_cmdline(child);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-    assert(elapsed(&start, &end) < 5.0);
-    assert(access(PIDFILE, F_OK) != 0);
+
+    long after_closed = sql_q1(STATS_DB_TEST,
+                               "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+                               " WHERE book_id=7");
+    assert(after_closed == flushed);
 
     puts("all daemon tests ok");
     return 0;
