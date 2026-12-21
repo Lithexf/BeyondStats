@@ -2,8 +2,8 @@ Better Stats - first-test installation bundle
 ===============================================
 
 Version: v1.3.2
-Build commit: 3c9a177b2106ffb663156acbed90834e779a5178
-GitHub Actions run: https://github.com/Lithexf/ereader--better-2-stats/actions/runs/50830141589
+Build commit: bf7ea539f95a1a104cfafc5caf0f256be4d74806
+GitHub Actions run: https://github.com/Lithexf/ereader--better-2-stats/actions/runs/50840984995
 Status: Linux host tests (including ASan/UBSan), Qt/hardfp builds, and packaging passed.
 
 This folder contains the two items to copy into the reader's existing
@@ -49,7 +49,7 @@ minutes and falls back to InkView; a successful Qt start resets that counter.
 Bundle validation
 -----------------
 
-- Package ZIP SHA-256: e21e420a4a66ae89f1c4a7f7be21be6dd02cfc9a901220a3898f65cb236c97ec
+- Package ZIP SHA-256: 57c21a639c57a7a2e42192b62b61b49ae598b977f3cfe0bd7b6200cd712c862d
 - All four entries in releases/v1.3.2/SHA256SUMS were verified.
 - SCRIPTS.SHA256 matches the supplied BetterStats.app and activate-release.
 - All three executables are 32-bit ARM EABI5 ELF files.

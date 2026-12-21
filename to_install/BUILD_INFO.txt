@@ -1,15 +1,15 @@
-Build commit: 3c9a177b2106ffb663156acbed90834e779a5178
+Build commit: bf7ea539f95a1a104cfafc5caf0f256be4d74806
 Version in manifest/current: v1.3.2
-GitHub Actions run: 50830141589
+GitHub Actions run: 50840984995
 Workflow: CI
-Artifact: BetterStats-package (id 17450740869)
+Artifact: BetterStats-package (id 17455810635)
 Package ZIP: BetterStats-v1.3.2.zip
-Package ZIP SHA-256: e21e420a4a66ae89f1c4a7f7be21be6dd02cfc9a901220a3898f65cb236c97ec
+Package ZIP SHA-256: 57c21a639c57a7a2e42192b62b61b49ae598b977f3cfe0bd7b6200cd712c862d
 
 Release file checksums:
-6f99b0d3d550f741fa3175e1de03f3d8949259be34808307cbc1a1da49839316  betterstats-qt-softfp
-aa0e0d20244dcc104946512df71b2b573787201b416b41c52a5bee50f66139d6  betterstats-inkview-softfp
-67edb9e966c3940fd9b4a79de9d6ed56fb86ebc901674aaf73b8b0ddd756659d  betterstats-inkview-hardfp
+dd49c457d6648dd8df95d6f8cd6d527b0f14d66609601b2e3e549ef11929510a  betterstats-qt-softfp
+78b9c50e4a2db087eaf612028aea2c91a3178d4d45f4bf78cf34a18c382233f5  betterstats-inkview-softfp
+ee0fb0bf8bfc6dbbc0a22c521c4a1a3e2144ca8738dcb4090286b47e0d5b9055  betterstats-inkview-hardfp
 dcc874842a4c3ae1932b610a34466e503b6f7d2c2ce1598260c59ae6066c8209  manifest
 
 Script checksums:

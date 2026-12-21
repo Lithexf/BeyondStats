@@ -9,7 +9,7 @@
 
 The v1 plan is fully implemented. The v2 re-audit is on branch
 `resolution/main`; its implemented work is verified by GitHub Actions run
-`50830141589` and the refreshed `v1.3.2` install bundle is in `to_install/`.
+`50840984995` and the refreshed `v1.3.2` install bundle is in `to_install/`.
 The supplied v2 file ends after WP-09, so WP-10 through WP-17 are not defined
 and cannot be executed from it; exact status and remaining partial gates are
 tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
@@ -78,6 +78,10 @@ tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
   are intentionally excluded. If a completed book has no `npage` or no session
   rows its time/days remain safely zero/raw. Qt QML runtime and PocketBook
   on-device rendering still need the CI/device smoke checks below.
+- **Build verification:** GitHub Actions run `50840984995` on `bf7ea53`
+  passed Linux host tests, ASan/UBSan, tripwires, ShellCheck, Qt soft-float,
+  InkView soft/hard-float compile, and packaging. The `to_install/` v1.3.2
+  bundle was refreshed from artifact `17455810635`.
 
 ### Resolution Plan v2 re-audit
 
@@ -189,15 +193,15 @@ Additional checks performed:
 
 ### Linux CI build and package evidence
 
-- Latest verified workflow run: `50830141589`, commit
-  `3c9a177b2106ffb663156acbed90834e779a5178`.
+- Latest verified workflow run: `50840984995`, commit
+  `bf7ea539f95a1a104cfafc5caf0f256be4d74806`.
 - `Host tests`: success — Linux host suite, ASan/UBSan target, tripwires, and
   ShellCheck.
 - `Build and package release`: success — SDK fetch, `make qt`, `make hardfp`,
   `make package`, and artifact upload.
-- Artifact `BetterStats-package` (id `17450740869`) contains
+- Artifact `BetterStats-package` (id `17455810635`) contains
   `BetterStats-v1.3.2.zip`, SHA-256
-  `e21e420a4a66ae89f1c4a7f7be21be6dd02cfc9a901220a3898f65cb236c97ec`.
+  `57c21a639c57a7a2e42192b62b61b49ae598b977f3cfe0bd7b6200cd712c862d`.
 - The refreshed bundle was flattened into `to_install/` and re-validated:
   both script checksums and all four `SHA256SUMS` entries match; the three
   executables are ARM EABI5 ELF files (two soft-float, one hard-float with VFP
