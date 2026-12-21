@@ -1,0 +1,22 @@
+* text=auto
+.gitattributes text eol=lf
+*.sh text eol=lf
+packaging/BetterStats.app text eol=lf
+packaging/activate-release text eol=lf
+packaging/INSTALL.txt text eol=lf
+Makefile text eol=lf
+CMakeLists.txt text eol=lf
+tools/Dockerfile.* text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.cpp text eol=lf
+*.qml text eol=lf
+*.qrc text eol=lf
+qmldir text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.png binary
+*.bmp binary
+*.zip binary

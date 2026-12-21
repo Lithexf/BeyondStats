@@ -1,7 +1,8 @@
 CFLAGS   := -O2 -Wall -Wextra -std=gnu99
 
 # Cross-compiler image with the on-device Qt 6.8.2 headers and InkView stubs.
-QT_IMG   := ghcr.io/fstanis/pocketbook-sdk-qt6-builder
+QT_IMG   := ghcr.io/fstanis/pocketbook-sdk-qt6-builder@sha256:1878e90fd4c9b8e736cd49b61f79cbd6fba354f6c12686a3a7c35696f2e2eb06
+SDK_COMMIT := 754e436c7c24b4e2695154e2efffbf7447b4130e
 HARD_FP_IMG := betterstats-hardfp-builder
 INKVIEW_INCLUDE := third_party/pocketbook-sdk-qt6/sdk/SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local/include
 INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c \
@@ -10,16 +11,30 @@ INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c
 PACKAGE_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 PACKAGE_ROOT := build-package/BetterStats
 PACKAGE_RELEASE := $(PACKAGE_ROOT)/applications/betterstats/releases/$(PACKAGE_VERSION)
-# Device mount point for the dev deploy target (adjust to your reader's volume).
-DEVICE   := /Volumes/PB710
+# Device mount point for the dev deploy target (override via `make deploy DEVICE=...`).
+DEVICE   ?= /Volumes/PB710
+
+UNAME_S := $(shell uname -s 2>/dev/null || echo Linux)
+ifeq ($(UNAME_S),Darwin)
+TEST_EXPORT_LDFLAGS := -Wl,-export_dynamic
+TEST_DL_LIBS :=
+else
+TEST_EXPORT_LDFLAGS := -rdynamic
+TEST_DL_LIBS := -ldl
+endif
+TEST_SQLITE_LIBS := -lpthread -lm
 
 # ---- One-time setup: fetch the PocketBook Qt6 SDK (sparse, ~2 MB) ----
-# Clones fstanis/pocketbook-sdk-qt6 and its SDK submodule, checking out only the
-# four files the build needs (inkview.h, hwconfig.h and two stub libs).
+# Clones fstanis/pocketbook-sdk-qt6 at a pinned commit and its SDK submodule,
+# checking out only the four files the build needs (inkview.h, hwconfig.h and two stub libs).
 sdk:
-	@test -d third_party/pocketbook-sdk-qt6 || \
-	  git clone --depth 1 https://github.com/fstanis/pocketbook-sdk-qt6 \
-	    third_party/pocketbook-sdk-qt6
+	@if [ ! -d third_party/pocketbook-sdk-qt6 ]; then \
+	  git init third_party/pocketbook-sdk-qt6 && \
+	  git -C third_party/pocketbook-sdk-qt6 remote add origin \
+	    https://github.com/fstanis/pocketbook-sdk-qt6; \
+	fi
+	git -C third_party/pocketbook-sdk-qt6 fetch --depth 1 origin $(SDK_COMMIT)
+	git -C third_party/pocketbook-sdk-qt6 checkout --force FETCH_HEAD
 	cd third_party/pocketbook-sdk-qt6 && \
 	  git submodule update --init --depth 1 --filter=blob:none sdk && \
 	  git -C sdk sparse-checkout set \
@@ -28,16 +43,19 @@ sdk:
 # ---- Host tests: tracker session logic (no device needed) ----
 test:
 	mkdir -p build
-	cc $(CFLAGS) -o build/test_tracker test/test_tracker.c \
-	  src/tracker.c src/stats_db.c -lsqlite3
+	cc -O2 -std=gnu99 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	  -c qt/third_party/sqlite3.c -o build/sqlite3.o
+	cc -O2 -std=gnu99 -c qt/third_party/miniz.c -o build/miniz.o
+	cc $(CFLAGS) -Iqt/third_party -o build/test_tracker test/test_tracker.c \
+	  src/tracker.c src/stats_db.c build/sqlite3.o $(TEST_SQLITE_LIBS)
 	./build/test_tracker
-	cc $(CFLAGS) -Itest/include -Isrc \
+	cc $(CFLAGS) -Itest/include -Isrc -Iqt/third_party \
 	  -DSTATS_DIR='"/tmp/bs_daemon_test"' \
 	  -DPIDFILE='"/tmp/bs_daemon_test/daemon.pid"' \
 	  -DLEGACY_PIDFILE='"/tmp/bs_daemon_test/legacy.pid"' \
 	  -DPROC_ROOT='"/tmp/bs_daemon_test/proc"' \
 	  -o build/test_daemon test/test_daemon.c src/daemon.c src/tracker.c src/paths.c \
-	  -lsqlite3
+	  build/sqlite3.o $(TEST_SQLITE_LIBS)
 	./build/test_daemon
 	cc $(CFLAGS) -Isrc -o build/test_file_handler_config \
 	  test/test_file_handler_config.c src/file_handler_config.c
@@ -55,14 +73,15 @@ test:
 	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
 	  -Isrc -Iqt/third_party -o build/test_stats_model \
 	  test/test_stats_model.c src/stats_model.c src/tracker.c src/stats_db.c \
-	  qt/third_party/miniz.c -lsqlite3
+	  build/miniz.o build/sqlite3.o $(TEST_SQLITE_LIBS)
 	./build/test_stats_model
 	cc $(CFLAGS) -Isrc -o build/test_sha256 \
 	  test/test_sha256.c src/sha256.c
 	./build/test_sha256
-	cc $(CFLAGS) -rdynamic -DSTATS_DIR='"/tmp/bs_update_test"' \
+	cc $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
 	  -Isrc -Iqt/third_party -o build/test_updater \
-	  test/test_updater.c src/updater.c src/sha256.c qt/third_party/miniz.c -lsqlite3 -ldl
+	  test/test_updater.c src/updater.c src/sha256.c build/miniz.o build/sqlite3.o \
+	  $(TEST_SQLITE_LIBS) $(TEST_DL_LIBS)
 	./build/test_updater
 	sh test/test_launcher.sh
 
@@ -90,8 +109,12 @@ hardfp:
 
 # ---- Installable bundle: launcher + one atomic release directory ----
 package: qt hardfp
-	@case "$(PACKAGE_VERSION)" in ''|.*|*[!A-Za-z0-9._-]*) \
-	  echo "Invalid PACKAGE_VERSION: $(PACKAGE_VERSION)" >&2; exit 1;; esac
+	@case "$(PACKAGE_VERSION)" in \
+	  [A-Za-z0-9]*) case "$(PACKAGE_VERSION)" in \
+	    *[!A-Za-z0-9._-]*|*..*) echo "Invalid PACKAGE_VERSION: $(PACKAGE_VERSION)" >&2; exit 1;; \
+	  esac;; \
+	  *) echo "Invalid PACKAGE_VERSION: $(PACKAGE_VERSION)" >&2; exit 1;; \
+	esac
 	rm -rf "$(PACKAGE_ROOT)"
 	rm -f "build-package/BetterStats-$(PACKAGE_VERSION).zip"
 	mkdir -p "$(PACKAGE_RELEASE)"
@@ -103,7 +126,10 @@ package: qt hardfp
 	chmod +x "$(PACKAGE_ROOT)/applications/betterstats/activate-release"
 	printf '%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_ROOT)/applications/betterstats/current"
 	printf 'version=%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_RELEASE)/manifest"
-	cd "$(PACKAGE_RELEASE)" && shasum -a 256 betterstats-* > SHA256SUMS
+	cd "$(PACKAGE_RELEASE)" && \
+	  (command -v sha256sum >/dev/null 2>&1 \
+	    && sha256sum betterstats-* \
+	    || shasum -a 256 betterstats-*) > SHA256SUMS
 	cp packaging/INSTALL.txt "$(PACKAGE_ROOT)/INSTALL.txt"
 	cd "$(PACKAGE_ROOT)" && zip -qr "../BetterStats-$(PACKAGE_VERSION).zip" INSTALL.txt applications
 	@echo "Built build-package/BetterStats-$(PACKAGE_VERSION).zip"

@@ -11,11 +11,22 @@ The builds run in Docker, so no host Qt or ARM toolchain is required.
 
 ## Prerequisites
 
-- **Docker** (or OrbStack on macOS). The Qt6 builder image is pulled
-  automatically on first `make qt`.
-- **git**, **make**.
+- **Linux**, **macOS**, or **Windows with WSL2** (native Windows shells are not
+  supported for `make test` or `make package`; `.gitattributes` enforces POSIX
+  LF line endings on all scripts and sources across platforms).
+- **Docker** (Docker Engine on Linux, Docker Desktop with WSL2 backend on
+  Windows, or OrbStack/Docker Desktop on macOS). The pinned Qt6 builder image
+  is pulled automatically on first `make qt`.
+- **git**, **make**, **zip**, and **sha256sum** (Linux/coreutils) or **shasum**
+  (macOS).
+- A C compiler (`cc`) on the host for the unit tests (`make test`). Host tests
+  compile the vendored `qt/third_party/sqlite3.c` directly (matching the device
+  SQLite 3.45.1), so no host `libsqlite3-dev` package is required.
 - Optional: **Python 3 + Pillow** only if you want to regenerate the icons.
-- A C compiler and `libsqlite3` on the host for the unit tests (`make test`).
+
+GitHub Actions CI (`.github/workflows/ci.yml`) automatically runs `make test`,
+`make sdk`, `make qt`, `make hardfp`, and `make package` on Linux and uploads
+the resulting `BetterStats-*.zip` artifact.
 
 ## One-time setup
 
@@ -23,10 +34,10 @@ The builds run in Docker, so no host Qt or ARM toolchain is required.
 make sdk
 ```
 
-This shallow-clones [fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6)
-into `third_party/` and sparse-checks-out only the four SDK files the build
-links against (`inkview.h`, `hwconfig.h` and two stub libraries) — about 2 MB,
-not the full 2.6 GB SDK submodule.
+This fetches [fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6)
+at the pinned commit in `Makefile` into `third_party/` and sparse-checks-out
+only the four SDK files the build links against (`inkview.h`, `hwconfig.h` and
+two stub libraries) — about 2 MB, not the full 2.6 GB SDK submodule.
 
 ## Build
 
@@ -45,19 +56,20 @@ build-hardfp/betterstats-inkview-hardfp
 build-package/BetterStats-<version>.zip
 ```
 
-`make qt` uses:
+`make qt` uses the pinned `QT_IMG` image from `Makefile`:
 
 ```
 docker run --rm -v "$PWD:/src" -w /src \
-  ghcr.io/fstanis/pocketbook-sdk-qt6-builder \
+  ghcr.io/fstanis/pocketbook-sdk-qt6-builder@sha256:... \
   bash -c 'cmake -B build-qt -DCMAKE_TOOLCHAIN_FILE=.../pocketbook.toolchain.cmake \
            && cmake --build build-qt -j8'
 ```
 
-`make hardfp` builds `tools/Dockerfile.hardfp` locally and uses Debian's
-`arm-linux-gnueabihf` cross compiler. Both InkView variants use the same C
-sources. Current outputs require glibc 2.34 or newer; an older firmware toolchain
-should be added only if testing finds a supported device below that baseline.
+`make hardfp` builds `tools/Dockerfile.hardfp` locally (pinned `debian:bookworm-slim`
+digest) and uses Debian's `arm-linux-gnueabihf` cross compiler. Both InkView
+variants use the same C sources. Current outputs require glibc 2.34 or newer; an
+older firmware toolchain should be added only if testing finds a supported device
+below that baseline.
 
 ## Package layout and updates
 
@@ -89,11 +101,9 @@ that final rename.
 With the reader mounted over USB:
 
 ```bash
-make deploy          # copies the complete bundle to $(DEVICE)
+make deploy                     # uses default DEVICE=/Volumes/PB710
+make deploy DEVICE=/mnt/pb710   # override mount point on Linux/WSL
 ```
-
-Adjust `DEVICE` at the top of the `Makefile` to your reader's mount point
-(default `/Volumes/PB710`).
 
 ## Tests
 

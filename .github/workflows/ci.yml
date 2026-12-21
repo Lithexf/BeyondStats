@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Host tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify POSIX LF line endings on packaging scripts
+        run: |
+          ! grep -U $'\r' packaging/BetterStats.app packaging/activate-release test/test_launcher.sh
+
+      - name: Run host test suite
+        run: make test
+
+  build:
+    name: Build and package release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ensure zip is installed
+        run: |
+          command -v zip >/dev/null 2>&1 || {
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends zip
+          }
+
+      - name: Fetch PocketBook Qt6 SDK
+        run: make sdk
+
+      - name: Build softfp Qt and InkView binaries
+        run: make qt
+
+      - name: Build hardfp InkView binary
+        run: make hardfp
+
+      - name: Build installable ZIP package
+        run: make package
+
+      - name: Upload release archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BetterStats-package
+          path: build-package/BetterStats-*.zip
+          if-no-files-found: error
