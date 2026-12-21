@@ -35,6 +35,12 @@ enum {
     DIALOG_RELEASE_NOTES,
     DIALOG_SETTINGS
 };
+enum {
+    UPDATE_IDLE,
+    UPDATE_AVAILABLE,
+    UPDATE_CURRENT,
+    UPDATE_ERROR
+};
 
 typedef struct {
     bs_context *context;
@@ -47,6 +53,7 @@ typedef struct {
     bs_year_books year_books;
     bs_autostart_status autostart;
     bs_update_info update;
+    int update_state;
     ifont *tiny;
     ifont *small;
     ifont *body;
@@ -113,6 +120,10 @@ typedef struct {
     int close_w;
     int close_h;
     int columns;
+    int visible_rows;
+    int total_rows;
+    int tiles_top;
+    int footer_h;
     int content_h;
 } dialog_layout;
 
@@ -146,22 +157,38 @@ typedef struct {
     int close_y;
     int close_w;
     int close_h;
+    int tracking_y;
     int autostart_y;
+    int autostart_desc_y;
+    int autostart_desc_h;
+    int sep_y;
+    int updates_y;
     int update_y;
+    int update_hint_y;
+    int update_hint_h;
+    int version_y;
+    int status_y;
+    int status_h;
     int row_h;
     int check_y;
     int check_h;
+    int install_y;
+    int install_h;
 } settings_dialog_layout;
+
+#define COVER_CACHE_SLOTS 32
 
 typedef struct {
     char path[BS_PATH_MAX];
     int width;
     int height;
     ibitmap *bitmap;
-} cover_cache;
+    unsigned long long last_used;
+} cover_cache_entry;
 
 static app_state app;
-static cover_cache cached_cover;
+static cover_cache_entry cover_cache[COVER_CACHE_SLOTS];
+static unsigned long long cover_cache_tick;
 
 static const char *months_de[] =
     {"Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"};
@@ -178,11 +205,6 @@ static const char *weekdays_en[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "S
 static const char *tabs_de[] = {"Übersicht", "Serie", "Kalender", "Jahr"};
 static const char *tabs_en[] = {"Overview", "Streak", "Calendar", "Year"};
 
-static int dp(int logical)
-{
-    return (logical * app.width + 316) / 632;
-}
-
 static int imin(int a, int b)
 {
     return a < b ? a : b;
@@ -193,6 +215,14 @@ static int imax(int a, int b)
     return a > b ? a : b;
 }
 
+static int dp(int logical)
+{
+    int base = imin(app.width, app.height);
+    if (base <= 0)
+        base = 632;
+    return (logical * base + 316) / 632;
+}
+
 static const char *tr(const char *de, const char *en)
 {
     return app.german ? de : en;
@@ -200,11 +230,15 @@ static const char *tr(const char *de, const char *en)
 
 static const char *month_name(int month)
 {
+    if (month < 1 || month > 12)
+        month = 1;
     return app.german ? months_de[month - 1] : months_en[month - 1];
 }
 
 static const char *month_full_name(int month)
 {
+    if (month < 1 || month > 12)
+        month = 1;
     return app.german ? months_full_de[month - 1] : months_full_en[month - 1];
 }
 
@@ -266,6 +300,8 @@ static void draw_circle(int center_x, int center_y, int radius, int color)
 static void fill_round_rect(int x, int y, int width, int height,
                             int radius, int color)
 {
+    if (width <= 0 || height <= 0)
+        return;
     radius = imin(radius, imin(width, height) / 2);
     if (radius <= 0) {
         FillArea(x, y, width, height, color);
@@ -363,48 +399,163 @@ static void separator(int y)
     DrawLine(margin, y, app.width - margin, y, BLACK);
 }
 
+static void free_cover_cache(void)
+{
+    int i;
+    for (i = 0; i < COVER_CACHE_SLOTS; ++i) {
+        free(cover_cache[i].bitmap);
+        memset(&cover_cache[i], 0, sizeof(cover_cache[i]));
+    }
+    cover_cache_tick = 0;
+}
+
 static ibitmap *load_cover(const char *path, int width, int height)
 {
     const char *dot;
-    if (!path || !*path)
+    ibitmap *bitmap = NULL;
+    int i;
+    int victim = 0;
+    if (!path || !*path || width <= 0 || height <= 0)
         return NULL;
-    if (!strcmp(cached_cover.path, path)
-        && cached_cover.width == width && cached_cover.height == height)
-        return cached_cover.bitmap;
-    free(cached_cover.bitmap);
-    memset(&cached_cover, 0, sizeof(cached_cover));
-    snprintf(cached_cover.path, sizeof(cached_cover.path), "%s", path);
-    cached_cover.width = width;
-    cached_cover.height = height;
+    for (i = 0; i < COVER_CACHE_SLOTS; ++i) {
+        if (cover_cache[i].bitmap
+            && cover_cache[i].width == width
+            && cover_cache[i].height == height
+            && strcmp(cover_cache[i].path, path) == 0) {
+            cover_cache[i].last_used = ++cover_cache_tick;
+            return cover_cache[i].bitmap;
+        }
+    }
     dot = strrchr(path, '.');
     if (dot && (!strcasecmp(dot, ".jpg") || !strcasecmp(dot, ".jpeg")))
-        cached_cover.bitmap = LoadJPEG(path, width, height, 100, 100, 0);
+        bitmap = LoadJPEG(path, width, height, 100, 100, 0);
     else if (dot && !strcasecmp(dot, ".png"))
-        cached_cover.bitmap = LoadPNG8
+        bitmap = LoadPNG8
             ? LoadPNG8(path)
             : LoadPNGStretch(path, width, height, 0, DITHER_PATTERN);
     else
-        cached_cover.bitmap = LoadBitmap(path);
-    return cached_cover.bitmap;
+        bitmap = LoadBitmap(path);
+    if (!bitmap)
+        return NULL;
+
+    for (i = 0; i < COVER_CACHE_SLOTS; ++i) {
+        if (!cover_cache[i].bitmap) {
+            victim = i;
+            break;
+        }
+        if (cover_cache[i].last_used < cover_cache[victim].last_used)
+            victim = i;
+    }
+    free(cover_cache[victim].bitmap);
+    memset(&cover_cache[victim], 0, sizeof(cover_cache[victim]));
+    snprintf(cover_cache[victim].path, sizeof(cover_cache[victim].path),
+             "%s", path);
+    cover_cache[victim].width = width;
+    cover_cache[victim].height = height;
+    cover_cache[victim].bitmap = bitmap;
+    cover_cache[victim].last_used = ++cover_cache_tick;
+    return bitmap;
+}
+
+static int is_screen_inverted(void)
+{
+    static int cached = 0;
+    static int have_cache = 0;
+    static time_t last_check = 0;
+    static time_t cfg_mtime = 0;
+    static off_t cfg_size = -1;
+    static const char cfg_path[] = "/mnt/ext1/system/config/global.cfg";
+
+    if (IvGetScreenModeInversion)
+        return IvGetScreenModeInversion() ? 1 : 0;
+
+    time_t now = time(NULL);
+    if (have_cache && now >= last_check && (now - last_check) < 2)
+        return cached;
+    last_check = now;
+
+    struct stat st;
+    if (stat(cfg_path, &st) != 0) {
+        cached = 0;
+        have_cache = 1;
+        cfg_mtime = 0;
+        cfg_size = -1;
+        return 0;
+    }
+    if (have_cache && st.st_mtime == cfg_mtime && st.st_size == cfg_size)
+        return cached;
+
+    int inverted = 0;
+    FILE *file = fopen(cfg_path, "r");
+    if (file) {
+        char line[256];
+        while (fgets(line, sizeof(line), file)) {
+            char *p = line;
+            while (*p == ' ' || *p == '\t')
+                ++p;
+            if (strncmp(p, "screen_mode_inverted", 20) == 0) {
+                p += 20;
+                while (*p == ' ' || *p == '\t')
+                    ++p;
+                if (*p == '=') {
+                    ++p;
+                    while (*p == ' ' || *p == '\t')
+                        ++p;
+                    inverted = atoi(p) != 0;
+                    break;
+                }
+            }
+        }
+        fclose(file);
+    }
+    cached = inverted;
+    have_cache = 1;
+    cfg_mtime = st.st_mtime;
+    cfg_size = st.st_size;
+    return cached;
+}
+
+static void invert_bitmap(ibitmap *bitmap)
+{
+    int r, i;
+    int height, scanline;
+    if (!bitmap)
+        return;
+    height = (int)bitmap->height;
+    scanline = (int)bitmap->scanline;
+    if (height <= 0 || scanline <= 0)
+        return;
+    if (bitmap->depth == 32) {
+        for (r = 0; r < height; ++r) {
+            unsigned char *row = bitmap->data + r * scanline;
+            for (i = 0; i < scanline; ++i) {
+                if ((i & 3) != 3)
+                    row[i] = (unsigned char)~row[i];
+            }
+        }
+    } else {
+        int size = scanline * height;
+        for (i = 0; i < size; ++i)
+            bitmap->data[i] = (unsigned char)~bitmap->data[i];
+    }
 }
 
 static int draw_cover(const char *path, const char *title,
                       int x, int y, int width, int height)
 {
+    if (width <= 1 || height <= 1)
+        return 0;
     width &= ~1;
     height &= ~1;
     ibitmap *bitmap = load_cover(path, width, height);
     if (bitmap) {
-        int inverted = IvGetScreenModeInversion && IvGetScreenModeInversion();
-        int size = bitmap->scanline * bitmap->height;
+        int inverted = is_screen_inverted();
         if (inverted)
-            for (int i = 0; i < size; ++i)
-                bitmap->data[i] = ~bitmap->data[i];
+            invert_bitmap(bitmap);
         DrawBitmapRect(x, y, width, height, bitmap,
                        ALIGN_FIT | ALIGN_CENTER | VALIGN_MIDDLE);
         if (inverted)
-            for (int i = 0; i < size; ++i)
-                bitmap->data[i] = ~bitmap->data[i];
+            invert_bitmap(bitmap);
         return 1;
     }
     DrawRect(x, y, width, height, LGRAY);
@@ -502,18 +653,19 @@ static void draw_overview(void)
         text(info_x, top + dp(48), info_w, dp(34), cur->author,
              ALIGN_LEFT | VALIGN_TOP | DOTS);
 
+        int percent = imax(0, imin(100, cur->percent));
         char value[96];
         snprintf(value, sizeof(value), "%s: %d %%",
-                 tr("Fortschritt", "Progress"), cur->percent);
+                 tr("Fortschritt", "Progress"), percent);
         set_font(app.body, BLACK);
         text(info_x, top + dp(86), info_w, dp(34), value,
              ALIGN_LEFT | VALIGN_MIDDLE);
         int bar_y = top + dp(126);
-        int bar_h = dp(10);
+        int bar_h = imax(2, dp(10));
         fill_round_rect(info_x, bar_y, info_w, bar_h, bar_h / 2, 0xeeeeee);
-        int progress_w = info_w * cur->percent / 100;
+        int progress_w = info_w * percent / 100;
         if (progress_w > 0) {
-            progress_w = imax(progress_w, bar_h);
+            progress_w = imin(info_w, imax(progress_w, bar_h));
             fill_round_rect(info_x, bar_y, progress_w, bar_h,
                             bar_h / 2, BLACK);
         }
@@ -615,10 +767,15 @@ static void draw_overview(void)
     int donut_size = dp(110);
     int donut_center_x = margin + donut_size / 2;
     int donut_center_y = all_top + donut_size / 2;
+    double finished_fraction = app.overall.finished_fraction;
+    if (finished_fraction < 0.0)
+        finished_fraction = 0.0;
+    if (finished_fraction > 1.0)
+        finished_fraction = 1.0;
     draw_donut(donut_center_x, donut_center_y, donut_size / 2 - dp(2),
-               dp(13), app.overall.finished_fraction);
+               dp(13), finished_fraction);
     snprintf(value, sizeof(value), "%d %%",
-             (int)(app.overall.finished_fraction * 100.0 + 0.5));
+             (int)(finished_fraction * 100.0 + 0.5));
     set_font(app.heading, BLACK);
     text(margin, all_top, donut_size, donut_size, value,
          ALIGN_CENTER | VALIGN_MIDDLE);
@@ -722,7 +879,7 @@ static streak_heatmap_layout streak_layout(int grid_bottom)
     memset(&l, 0, sizeof(l));
     l.margin = dp(28);
     l.view_x = l.margin;
-    l.view_w = app.width - l.margin * 2;
+    l.view_w = imax(1, app.width - l.margin * 2);
     l.legend_y = app.content_height - dp(38);
     l.label_h = dp(24);
     l.header_h = dp(28);
@@ -735,17 +892,21 @@ static streak_heatmap_layout streak_layout(int grid_bottom)
     if (l.total_weeks < 1)
         l.total_weeks = 1;
 
+    int min_grid_y = grid_bottom + l.header_h + dp(8);
     int avail_h = (l.legend_y - dp(16)) - grid_bottom - l.header_h - dp(14);
-    if (avail_h < dp(80))
-        avail_h = dp(80);
+    int grid_avail_h = avail_h - l.label_h - dp(12);
     int min_cell = dp(16);
     int max_cell = dp(24);
     int cell_w = (l.view_w * 100) / (l.total_weeks * 100 + (l.total_weeks - 1) * 18);
-    int cell_h = ((avail_h - l.label_h - dp(12)) * 100) / (700 + 6 * 18);
+    int cell_h = grid_avail_h > 0 ? (grid_avail_h * 100) / (700 + 6 * 18) : imax(2, dp(6));
+    if (cell_h < imax(2, dp(6)))
+        cell_h = imax(2, dp(6));
     if (cell_w >= min_cell)
-        l.cell = imax(dp(10), imin(cell_w, imin(cell_h, max_cell)));
+        l.cell = imax(2, imin(cell_w, imin(cell_h, max_cell)));
+    else if (cell_h >= min_cell)
+        l.cell = imin(cell_h, max_cell);
     else
-        l.cell = imax(dp(12), imin(imax(min_cell, imin(cell_h, max_cell)), cell_h));
+        l.cell = imax(2, cell_h);
     l.gap = imax(1, l.cell * 18 / 100);
     l.grid_h = 7 * l.cell + 6 * l.gap;
     l.content_w = l.total_weeks * l.cell + (l.total_weeks - 1) * l.gap;
@@ -755,6 +916,22 @@ static streak_heatmap_layout streak_layout(int grid_bottom)
     l.track_y = l.legend_y - dp(18);
     int block_bottom = l.max_scroll > 0 ? l.track_y - dp(8) : l.legend_y - dp(14);
     l.grid_y = block_bottom - l.label_h - l.grid_h;
+    if (l.grid_y < min_grid_y) {
+        l.grid_y = min_grid_y;
+        int fit_h = block_bottom - l.label_h - l.grid_y;
+        if (fit_h > 0) {
+            int fit_cell = (fit_h * 100) / (700 + 6 * 18);
+            if (fit_cell < l.cell) {
+                l.cell = imax(2, fit_cell);
+                l.gap = imax(1, l.cell * 18 / 100);
+                l.grid_h = 7 * l.cell + 6 * l.gap;
+                l.content_w = l.total_weeks * l.cell + (l.total_weeks - 1) * l.gap;
+                if (l.content_w < l.view_w)
+                    l.content_w = l.view_w;
+                l.max_scroll = imax(0, l.content_w - l.view_w);
+            }
+        }
+    }
     l.header_y = l.grid_y - l.header_h - dp(6);
     return l;
 }
@@ -874,7 +1051,8 @@ static void draw_streak(void)
              ALIGN_CENTER | VALIGN_MIDDLE);
     }
 
-    SetClip(l.view_x, l.grid_y, l.view_w, l.grid_h + l.label_h);
+    int clip_h = imax(1, imin(l.grid_h + l.label_h, l.legend_y - l.grid_y));
+    SetClip(l.view_x, l.grid_y, l.view_w, clip_h);
     for (i = 0; i < app.year.days; ++i) {
         int slot = app.year.start_weekday + i;
         int week = slot / 7;
@@ -902,7 +1080,7 @@ static void draw_streak(void)
         text(x, y, dp(38), l.label_h, month_name(i + 1),
              ALIGN_LEFT | VALIGN_TOP | DOTS);
     }
-    SetClip(0, 0, app.width, app.content_height);
+    SetClip(0, 0, app.width, app.height);
 
     if (l.max_scroll > 0) {
         int track_h = imax(2, dp(4));
@@ -934,12 +1112,18 @@ static void draw_streak(void)
 
 static int calendar_rows(void)
 {
-    return (app.month.first_weekday + app.month.days + 6) / 7;
+    int rows = (app.month.first_weekday + app.month.days + 6) / 7;
+    return imax(1, rows);
 }
 
 static int calendar_grid_top(void)
 {
     return content_top() + dp(58) + dp(30) + dp(6);
+}
+
+static int calendar_can_retreat(void)
+{
+    return app.calendar_year > 1970 || app.calendar_month > 1;
 }
 
 static int calendar_can_advance(void)
@@ -962,12 +1146,13 @@ static void draw_calendar(void)
     set_font(app.heading, BLACK);
     text(0, top, app.width, month_h, title, ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
     set_font(app.heading, BLACK);
-    DrawSymbol(margin, top + month_h / 2 - dp(9), ARROW_LEFT);
+    if (calendar_can_retreat())
+        DrawSymbol(margin, top + month_h / 2 - dp(9), ARROW_LEFT);
     if (calendar_can_advance())
         DrawSymbol(app.width - margin - dp(18), top + month_h / 2 - dp(9),
                    ARROW_RIGHT);
 
-    int cell_w = (app.width - margin * 2) / 7;
+    int cell_w = imax(1, (app.width - margin * 2) / 7);
     int i;
     set_font(app.small, 0x888888);
     for (i = 0; i < 7; ++i)
@@ -977,7 +1162,7 @@ static void draw_calendar(void)
 
     int grid_top = calendar_grid_top();
     int rows = calendar_rows();
-    int cell_h = (app.content_height - grid_top - dp(16)) / rows;
+    int cell_h = imax(1, (app.content_height - grid_top - dp(16)) / rows);
     for (i = 0; i < app.month.days; ++i) {
         int index = app.month.first_weekday + i;
         int x = margin + (index % 7) * cell_w;
@@ -1016,7 +1201,7 @@ static void draw_year(void)
 {
     int margin = dp(28);
     int top = content_top() + dp(10);
-    int month_count = app.current_month;
+    int month_count = imax(1, imin(12, app.current_month));
     int arrow_w = dp(30);
     char value[96];
     char count[32];
@@ -1056,11 +1241,11 @@ static void draw_year(void)
             max = app.year_books.month_count[i];
     int rows_top = top + dp(70);
     int rows_height = app.content_height - rows_top - dp(14);
-    int row_h = rows_height / month_count;
+    int row_h = imax(1, rows_height / month_count);
     int label_w = dp(52);
     int bar_x = margin + label_w;
-    int bar_w = app.width - bar_x - margin;
-    int bar_h = imin(dp(44), row_h - dp(8));
+    int bar_w = imax(1, app.width - bar_x - margin);
+    int bar_h = imax(imax(1, dp(8)), imin(dp(44), row_h - dp(8)));
     for (i = 0; i < month_count; ++i) {
         int row_y = rows_top + i * row_h;
         int bar_y = row_y + (row_h - bar_h) / 2;
@@ -1107,29 +1292,36 @@ static bs_book *dialog_books(size_t *count)
 static dialog_layout detail_dialog_layout(size_t count)
 {
     dialog_layout out;
+    memset(&out, 0, sizeof(out));
     int margin = dp(20);
-    int width = imin(dp(560), app.width - margin * 2);
-    int inner_width = width - dp(40);
-    int tile_w = dp(100);
+    int width = imax(dp(160), imin(dp(560), app.width - margin * 2));
+    int inner_width = imax(dp(100), width - dp(40));
+    int tile_w = imax(1, dp(100));
     int gap = dp(16);
-    int columns = (inner_width + gap) / (tile_w + gap);
+    int columns = (inner_width + gap) / imax(1, tile_w + gap);
     if (columns < 1)
         columns = 1;
-    int rows = (int)((count + columns - 1) / columns);
-    if (rows < 1)
-        rows = 1;
-    int tile_h = dp(150) + dp(30);
+    int total_rows = (int)((count + (size_t)columns - 1) / (size_t)columns);
+    if (total_rows < 1)
+        total_rows = 1;
+    int tile_h = imax(1, dp(150) + dp(30));
     int header = dp(16) + dp(40) + dp(16);
-    int footer = dp(28);
-    int available = app.content_height - content_top();
-    int max_height = available - dp(20);
+    int available = imax(dp(120), app.content_height - content_top());
+    int max_height = imax(dp(100), available - dp(20));
+    int footer_single = dp(20);
+    int footer_paged = dp(36);
+    int needed_single = header + total_rows * tile_h
+                        + (total_rows - 1) * gap + footer_single;
+    int footer = needed_single > max_height ? footer_paged : footer_single;
     int visible_rows = (max_height - header - footer + gap)
-                       / (tile_h + gap);
+                       / imax(1, tile_h + gap);
     if (visible_rows < 1)
         visible_rows = 1;
-    if (rows > visible_rows)
-        rows = visible_rows;
-    int tiles_h = rows * tile_h + (rows - 1) * gap;
+    if (visible_rows >= total_rows) {
+        visible_rows = total_rows;
+        footer = footer_single;
+    }
+    int tiles_h = visible_rows * tile_h + (visible_rows - 1) * gap;
     int height = header + tiles_h + footer;
     out.w = width;
     out.h = imin(height, max_height);
@@ -1141,6 +1333,10 @@ static dialog_layout detail_dialog_layout(size_t count)
     out.close_x = out.x + out.w - dp(20) - out.close_w;
     out.close_y = out.y + dp(10);
     out.columns = columns;
+    out.visible_rows = visible_rows;
+    out.total_rows = total_rows;
+    out.tiles_top = out.y + header;
+    out.footer_h = footer;
     return out;
 }
 
@@ -1160,8 +1356,12 @@ static void draw_detail_dialog(void)
     if (app.dialog == DIALOG_DAY) {
         char total[32];
         format_time(app.month.day[app.dialog_index].seconds, total);
-        snprintf(title, sizeof(title), "%d. %s  ·  %s",
-                 app.dialog_index + 1, month_full_name(app.calendar_month), total);
+        if (app.german)
+            snprintf(title, sizeof(title), "%d. %s  ·  %s",
+                     app.dialog_index + 1, month_full_name(app.calendar_month), total);
+        else
+            snprintf(title, sizeof(title), "%s %d  ·  %s",
+                     month_full_name(app.calendar_month), app.dialog_index + 1, total);
     } else {
         snprintf(title, sizeof(title), "%s %d  ·  %u %s",
                  month_full_name(app.dialog_index + 1), app.current_year,
@@ -1179,26 +1379,28 @@ static void draw_detail_dialog(void)
     int cover_h = dp(150);
     int gap = dp(16);
     int tile_h = cover_h + dp(30);
-    int tiles_top = layout.y + dp(72);
-    int visible_h = layout.y + layout.h - dp(8) - tiles_top;
-    int visible_rows = (visible_h + gap) / (tile_h + gap);
-    if (visible_rows < 1)
-        visible_rows = 1;
-    int total_rows = (int)((count + layout.columns - 1) / layout.columns);
-    int max_scroll = total_rows - visible_rows;
-    if (max_scroll < 0)
-        max_scroll = 0;
+    int visible_rows = imax(1, layout.visible_rows);
+    int total_rows = imax(1, layout.total_rows);
+    int pages = (total_rows + visible_rows - 1) / visible_rows;
+    int max_scroll = pages > 1 ? (pages - 1) * visible_rows : 0;
+    if (app.dialog_scroll < 0)
+        app.dialog_scroll = 0;
     if (app.dialog_scroll > max_scroll)
         app.dialog_scroll = max_scroll;
+    app.dialog_scroll = (app.dialog_scroll / visible_rows) * visible_rows;
+
+    int tiles_bottom = layout.y + layout.h - layout.footer_h;
     size_t i;
     for (i = 0; i < count; ++i) {
         int row = (int)i / layout.columns - app.dialog_scroll;
         if (row < 0)
             continue;
+        if (row >= visible_rows)
+            break;
         int column = (int)i % layout.columns;
         int x = layout.x + dp(20) + column * (tile_w + gap);
-        int y = tiles_top + row * (tile_h + gap);
-        if (y + tile_h > layout.y + layout.h - dp(8))
+        int y = layout.tiles_top + row * (tile_h + gap);
+        if (row > 0 && y + tile_h > tiles_bottom)
             break;
         draw_cover(books[i].cover_path, books[i].title,
                    x, y, tile_w, cover_h);
@@ -1214,14 +1416,14 @@ static void draw_detail_dialog(void)
         text(x, y + cover_h + dp(5), tile_w, dp(25), caption,
              ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
     }
-    if (max_scroll > 0) {
-        int pages = max_scroll + 1;
-        int page = app.dialog_scroll + 1;
+    if (pages > 1) {
+        int page = app.dialog_scroll / visible_rows + 1;
         char indicator[32];
         snprintf(indicator, sizeof(indicator), "%d/%d", page, pages);
         set_font(app.small, DGRAY);
-        text(layout.x, layout.y + layout.h - dp(24),
-             layout.w, dp(20), indicator, ALIGN_CENTER | VALIGN_MIDDLE);
+        text(layout.x, tiles_bottom + dp(4),
+             layout.w, imax(dp(20), layout.footer_h - dp(8)), indicator,
+             ALIGN_CENTER | VALIGN_MIDDLE);
     }
 }
 
@@ -1238,8 +1440,8 @@ static release_dialog_layout release_layout(void)
     out.text_h = TextRectHeight(out.body_w,
                                 app.release_notes ? app.release_notes : "",
                                 ALIGN_LEFT | VALIGN_TOP);
-    if (out.text_h < dp(24))
-        out.text_h = dp(24);
+    if (out.text_h < imax(1, dp(24)))
+        out.text_h = imax(1, dp(24));
     out.h = imin(fixed_h + out.text_h, max_height);
     out.x = (app.width - out.w) / 2;
     out.y = (app.content_height - out.h) / 2;
@@ -1249,7 +1451,7 @@ static release_dialog_layout release_layout(void)
     out.close_y = out.y + dp(10);
     out.body_x = out.x + dp(20);
     out.body_y = out.y + dp(72);
-    out.body_h = out.h - fixed_h;
+    out.body_h = imax(0, out.h - fixed_h);
     out.scroll_max = imax(0, out.text_h - out.body_h);
     out.button_x = out.x + dp(20);
     out.button_y = out.y + out.h - dp(20 + 48);
@@ -1260,7 +1462,7 @@ static release_dialog_layout release_layout(void)
 
 static int release_page_height(const release_dialog_layout *layout)
 {
-    return imax(dp(40), layout->body_h - dp(24));
+    return imax(imax(1, dp(40)), layout->body_h - dp(24));
 }
 
 static void draw_release_dialog(void)
@@ -1289,7 +1491,7 @@ static void draw_release_dialog(void)
     text(layout.body_x, layout.body_y - app.release_scroll,
          layout.body_w, layout.text_h, app.release_notes,
          ALIGN_LEFT | VALIGN_TOP);
-    SetClip(0, 0, app.width, app.content_height);
+    SetClip(0, 0, app.width, app.height);
 
     if (layout.scroll_max > 0) {
         int track_x = layout.body_x + layout.body_w + dp(7);
@@ -1319,24 +1521,216 @@ static void draw_release_dialog(void)
          ALIGN_CENTER | VALIGN_MIDDLE);
 }
 
+static const char *update_error_text(void)
+{
+    switch (app.update.error) {
+    case BS_UPDATE_ERR_NETWORK:
+        return tr("Keine WLAN-Verbindung.", "No Wi-Fi connection.");
+    case BS_UPDATE_ERR_DOWNLOAD:
+        return tr("Download fehlgeschlagen.", "Download failed.");
+    case BS_UPDATE_ERR_RESPONSE:
+        return tr("Release-Antwort ungültig.", "Invalid release response.");
+    case BS_UPDATE_ERR_ASSET:
+        return tr("Kein passendes Update-Paket gefunden.",
+                  "No matching update package found.");
+    case BS_UPDATE_ERR_CORRUPT:
+        return tr("Update-Paket ist beschädigt.", "Update package is damaged.");
+    case BS_UPDATE_ERR_UNSUPPORTED:
+        return tr("Diese Firmware unterstützt WLAN-Updates nicht.",
+                  "This firmware does not support Wi-Fi updates.");
+    default:
+        return tr("Update konnte nicht installiert werden.",
+                  "The update could not be installed.");
+    }
+}
+
+static const char *settings_autostart_desc(void)
+{
+    int mixed_reader = !strcmp(app.autostart.message,
+                               "KOReader association detected")
+        || !strcmp(app.autostart.message, "Another reader is registered");
+    if (mixed_reader) {
+        return app.autostart.enabled
+            ? tr("Der andere Reader bleibt Standard. Der Better-Stats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
+                 "The other reader remains the default. The Better Stats handler is also installed before the stock reader.")
+            : tr("Der andere Reader bleibt Standard. Beim Aktivieren bleibt seine Zuordnung unverändert.",
+                 "The other reader remains the default. Enabling leaves its association unchanged.");
+    }
+    return app.autostart.enabled
+        ? tr("Tracking startet automatisch bei EPUB, FB2 und CBZ. Auf manchen Geräten kann dadurch die G-Sensor-Drehung ausfallen.",
+             "Tracking starts automatically for EPUB, FB2, and CBZ. On some devices this can disable G-sensor rotation.")
+        : tr("Öffne Better Stats einmal nach jedem Neustart, um Tracking zu starten. Bücher öffnen direkt im Stock-Reader und der G-Sensor bleibt verfügbar.",
+             "Open Better Stats once after each restart to start tracking. Books open directly in the stock reader and the G-sensor remains available.");
+}
+
+static const char *settings_update_hint(void)
+{
+    return tr("Prüft beim Start über bekanntes WLAN; Installation nach Bestätigung.",
+              "Checks on launch over known Wi-Fi; installs after confirmation.");
+}
+
+static void settings_update_status(char *out, size_t size)
+{
+    if (app.update_state == UPDATE_AVAILABLE && *app.update.latest_version) {
+        snprintf(out, size, "%s%s",
+                 tr("Update verfügbar: ", "Update available: "),
+                 app.update.latest_version);
+    } else if (app.update_state == UPDATE_CURRENT) {
+        snprintf(out, size, "%s",
+                 tr("Better Stats ist aktuell.", "Better Stats is up to date."));
+    } else if (app.update_state == UPDATE_ERROR) {
+        snprintf(out, size, "%s", update_error_text());
+    } else {
+        snprintf(out, size, "%s",
+                 tr("Noch nicht geprüft.", "Not checked yet."));
+    }
+}
+
 static settings_dialog_layout settings_layout(void)
 {
     settings_dialog_layout out;
+    memset(&out, 0, sizeof(out));
     int margin = dp(20);
-    int available = app.content_height - content_top();
-    out.w = imin(dp(560), app.width - margin * 2);
-    out.h = imin(dp(520), available - dp(20));
+    int available = imax(dp(120), app.content_height - content_top());
+    int max_h = imax(dp(100), available - dp(20));
+    out.w = imax(dp(200), imin(dp(560), app.width - margin * 2));
+    int inner_w = imax(dp(100), out.w - dp(40));
+
+    int header_h = dp(64);
+    int sec_h = dp(26);
+    int row_h = dp(52);
+    int check_h = dp(46);
+    int has_install = (app.update_state == UPDATE_AVAILABLE);
+    int install_h = has_install ? dp(46) : 0;
+    int install_gap = has_install ? dp(10) : 0;
+    int sep_gap = dp(10);
+    int ver_h = dp(24);
+    int bottom_pad = dp(18);
+
+    char status_buf[160];
+    settings_update_status(status_buf, sizeof(status_buf));
+
+    set_font(app.small, DGRAY);
+    int auto_desc_h = TextRectHeight(inner_w, settings_autostart_desc(),
+                                     ALIGN_LEFT | VALIGN_TOP);
+    auto_desc_h = imax(dp(24), imin(dp(96), auto_desc_h + dp(4)));
+
+    int upd_hint_h = TextRectHeight(inner_w, settings_update_hint(),
+                                    ALIGN_LEFT | VALIGN_TOP);
+    upd_hint_h = imax(dp(22), imin(dp(54), upd_hint_h + dp(4)));
+
+    int status_h = TextRectHeight(inner_w, status_buf,
+                                  ALIGN_LEFT | VALIGN_TOP);
+    status_h = imax(dp(22), imin(dp(44), status_h + dp(2)));
+
+    int gap_after_desc = dp(10);
+    int gap_after_hint = dp(6);
+    int gap_after_ver = dp(2);
+    int gap_after_status = dp(10);
+
+    int total_h = header_h + sec_h + row_h + auto_desc_h + gap_after_desc
+        + sep_gap + sec_h + row_h + upd_hint_h + gap_after_hint
+        + ver_h + gap_after_ver + status_h + gap_after_status
+        + check_h + install_gap + install_h + bottom_pad;
+
+    if (total_h > max_h) {
+        int overflow = total_h - max_h;
+        int trim;
+
+        trim = imin(overflow, imax(0, auto_desc_h - dp(22)));
+        auto_desc_h -= trim;
+        overflow -= trim;
+
+        trim = imin(overflow, imax(0, upd_hint_h - dp(18)));
+        upd_hint_h -= trim;
+        overflow -= trim;
+
+        trim = imin(overflow, imax(0, (row_h - dp(36)) * 2));
+        row_h -= trim / 2;
+        overflow -= (trim / 2) * 2;
+
+        if (has_install) {
+            trim = imin(overflow, imax(0, (check_h - dp(34)) * 2));
+            check_h -= trim / 2;
+            install_h -= trim / 2;
+            overflow -= (trim / 2) * 2;
+        } else {
+            trim = imin(overflow, imax(0, check_h - dp(34)));
+            check_h -= trim;
+            overflow -= trim;
+        }
+
+        if (overflow > 0) {
+            int save = imin(overflow, imax(0, gap_after_desc - dp(4)));
+            gap_after_desc -= save;
+            overflow -= save;
+            save = imin(overflow, imax(0, sep_gap - dp(4)));
+            sep_gap -= save;
+            overflow -= save;
+            save = imin(overflow, imax(0, gap_after_hint - dp(2)));
+            gap_after_hint -= save;
+            overflow -= save;
+            save = imin(overflow, imax(0, gap_after_status - dp(4)));
+            gap_after_status -= save;
+            overflow -= save;
+            save = imin(overflow, imax(0, bottom_pad - dp(8)));
+            bottom_pad -= save;
+            overflow -= save;
+            if (has_install) {
+                save = imin(overflow, imax(0, install_gap - dp(4)));
+                install_gap -= save;
+                overflow -= save;
+            }
+            save = imin(overflow, imax(0, header_h - dp(52)));
+            header_h -= save;
+            overflow -= save;
+            save = imin(overflow, imax(0, status_h - dp(18)));
+            status_h -= save;
+            overflow -= save;
+        }
+
+        total_h = header_h + sec_h + row_h + auto_desc_h + gap_after_desc
+            + sep_gap + sec_h + row_h + upd_hint_h + gap_after_hint
+            + ver_h + gap_after_ver + status_h + gap_after_status
+            + check_h + install_gap + install_h + bottom_pad;
+    }
+
+    out.h = imin(total_h, max_h);
     out.x = (app.width - out.w) / 2;
     out.y = content_top() + (available - out.h) / 2;
     out.close_w = dp(48);
     out.close_h = dp(48);
     out.close_x = out.x + out.w - dp(20) - out.close_w;
     out.close_y = out.y + dp(10);
-    out.row_h = dp(56);
-    out.autostart_y = out.y + dp(96);
-    out.update_y = out.y + dp(310);
-    out.check_y = out.y + out.h - dp(68);
-    out.check_h = dp(48);
+    out.row_h = imax(1, row_h);
+    out.check_h = imax(1, check_h);
+    out.install_h = install_h;
+
+    int cur = out.y + header_h;
+    out.tracking_y = cur;
+    cur += sec_h;
+    out.autostart_y = cur;
+    cur += out.row_h;
+    out.autostart_desc_y = cur;
+    out.autostart_desc_h = auto_desc_h;
+    cur += auto_desc_h + gap_after_desc;
+    out.sep_y = cur;
+    cur += sep_gap;
+    out.updates_y = cur;
+    cur += sec_h;
+    out.update_y = cur;
+    cur += out.row_h;
+    out.update_hint_y = cur;
+    out.update_hint_h = upd_hint_h;
+    cur += upd_hint_h + gap_after_hint;
+    out.version_y = cur;
+    cur += ver_h + gap_after_ver;
+    out.status_y = cur;
+    out.status_h = status_h;
+    cur += status_h + gap_after_status;
+    out.check_y = cur;
+    cur += out.check_h + install_gap;
+    out.install_y = cur;
     return out;
 }
 
@@ -1358,10 +1752,8 @@ static void draw_settings_dialog(void)
     int inner_w = layout.w - dp(40);
     int toggle_w = dp(52);
     int enabled = app.autostart.available || app.autostart.enabled;
-    int mixed_reader = !strcmp(app.autostart.message,
-                               "KOReader association detected")
-        || !strcmp(app.autostart.message, "Another reader is registered");
     char version[160];
+    char status[160];
 
     DimArea(0, content_top(), app.width,
             app.content_height - content_top(), 0x777777);
@@ -1378,7 +1770,7 @@ static void draw_settings_dialog(void)
          ALIGN_CENTER | VALIGN_MIDDLE);
 
     set_font(app.heading, BLACK);
-    text(inner_x, layout.y + dp(66), inner_w, dp(28),
+    text(inner_x, layout.tracking_y, inner_w, dp(26),
          tr("Tracking", "Tracking"), ALIGN_LEFT | VALIGN_MIDDLE);
     set_font(app.body, enabled ? BLACK : DGRAY);
     text(inner_x, layout.autostart_y,
@@ -1389,25 +1781,15 @@ static void draw_settings_dialog(void)
                 layout.autostart_y + (layout.row_h - dp(28)) / 2,
                 enabled, app.autostart.enabled);
     set_font(app.small, DGRAY);
-    text(inner_x, layout.autostart_y + layout.row_h,
-         inner_w, dp(72),
-         mixed_reader
-             ? app.autostart.enabled
-               ? tr("Der andere Reader bleibt Standard. Der Better-Stats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
-                    "The other reader remains the default. The Better Stats handler is also installed before the stock reader.")
-               : tr("Der andere Reader bleibt Standard. Beim Aktivieren bleibt seine Zuordnung unverändert.",
-                    "The other reader remains the default. Enabling leaves its association unchanged.")
-             : app.autostart.enabled
-               ? tr("Tracking startet automatisch bei EPUB, FB2 und CBZ. Auf manchen Geräten kann dadurch die G-Sensor-Drehung ausfallen.",
-                    "Tracking starts automatically for EPUB, FB2, and CBZ. On some devices this can disable G-sensor rotation.")
-               : tr("Öffne Better Stats einmal nach jedem Neustart, um Tracking zu starten. Bücher öffnen direkt im Stock-Reader und der G-Sensor bleibt verfügbar.",
-                    "Open Better Stats once after each restart to start tracking. Books open directly in the stock reader and the G-sensor remains available."),
+    text(inner_x, layout.autostart_desc_y,
+         inner_w, layout.autostart_desc_h,
+         settings_autostart_desc(),
          ALIGN_LEFT | VALIGN_TOP);
 
-    DrawLine(inner_x, layout.y + dp(276),
-             layout.x + layout.w - dp(20), layout.y + dp(276), LGRAY);
+    DrawLine(inner_x, layout.sep_y,
+             layout.x + layout.w - dp(20), layout.sep_y, LGRAY);
     set_font(app.heading, BLACK);
-    text(inner_x, layout.y + dp(278), inner_w, dp(28),
+    text(inner_x, layout.updates_y, inner_w, dp(26),
          tr("Updates", "Updates"), ALIGN_LEFT | VALIGN_MIDDLE);
     set_font(app.body, BLACK);
     text(inner_x, layout.update_y,
@@ -1419,22 +1801,35 @@ static void draw_settings_dialog(void)
                 layout.update_y + (layout.row_h - dp(28)) / 2,
                 1, bs_update_auto_enabled());
     set_font(app.small, DGRAY);
-    text(inner_x, layout.update_y + layout.row_h,
-         inner_w, dp(42),
-         tr("Prüft beim Start über bekanntes WLAN; Installation nach Bestätigung.",
-            "Checks on launch over known Wi-Fi; installs after confirmation."),
+    text(inner_x, layout.update_hint_y,
+         inner_w, layout.update_hint_h,
+         settings_update_hint(),
          ALIGN_LEFT | VALIGN_TOP);
+
     snprintf(version, sizeof(version), "%s: %s",
              tr("Installiert", "Installed"),
              *app.update.current_version ? app.update.current_version : "–");
-    text(inner_x, layout.check_y - dp(32), inner_w, dp(28), version,
+    text(inner_x, layout.version_y, inner_w, dp(24), version,
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+
+    settings_update_status(status, sizeof(status));
+    set_font(app.small, app.update_state == UPDATE_ERROR ? BLACK : DGRAY);
+    text(inner_x, layout.status_y, inner_w, layout.status_h, status,
+         ALIGN_LEFT | VALIGN_TOP | DOTS);
 
     DrawRect(inner_x, layout.check_y, inner_w, layout.check_h, BLACK);
     set_font(app.heading, BLACK);
     text(inner_x, layout.check_y, inner_w, layout.check_h,
          tr("Jetzt prüfen", "Check now"),
          ALIGN_CENTER | VALIGN_MIDDLE);
+
+    if (layout.install_h > 0) {
+        FillArea(inner_x, layout.install_y, inner_w, layout.install_h, BLACK);
+        set_font(app.heading, WHITE);
+        text(inner_x, layout.install_y, inner_w, layout.install_h,
+             tr("Update installieren", "Install update"),
+             ALIGN_CENTER | VALIGN_MIDDLE);
+    }
 }
 
 static void draw_error(void)
@@ -1449,17 +1844,28 @@ static void draw_error(void)
          app.error.message, ALIGN_CENTER | VALIGN_TOP);
 }
 
+static void free_loaded_tab(void)
+{
+    bs_reading_list_free(&app.reading);
+    bs_month_free(&app.month);
+    bs_year_books_free(&app.year_books);
+    app.loaded_tab = -1;
+}
+
 static int load_tab(void)
 {
+    if (!app.context) {
+        if (app.error.code == 0) {
+            app.error.code = 1;
+            snprintf(app.error.message, sizeof(app.error.message),
+                     "%s", "Statistics database is not open");
+        }
+        return 0;
+    }
     if (app.loaded_tab == app.tab)
         return app.error.code == 0;
     memset(&app.error, 0, sizeof(app.error));
-    if (app.loaded_tab == TAB_OVERVIEW)
-        bs_reading_list_free(&app.reading);
-    if (app.loaded_tab == TAB_CALENDAR)
-        bs_month_free(&app.month);
-    if (app.loaded_tab == TAB_YEAR)
-        bs_year_books_free(&app.year_books);
+    free_loaded_tab();
     app.loaded_tab = app.tab;
     int ok;
     if (app.tab == TAB_OVERVIEW) {
@@ -1510,10 +1916,9 @@ static void shift_month(int delta)
 {
     if (delta > 0 && !calendar_can_advance())
         return;
-    if (app.loaded_tab == TAB_CALENDAR) {
-        bs_month_free(&app.month);
-        app.loaded_tab = -1;
-    }
+    if (delta < 0 && !calendar_can_retreat())
+        return;
+    free_loaded_tab();
     app.calendar_month += delta;
     if (app.calendar_month < 1) {
         app.calendar_month = 12;
@@ -1533,10 +1938,7 @@ static void shift_year(int delta)
         return;
     app.current_year = y;
     app.current_month = (y == app.real_year) ? app.real_month : 12;
-    if (app.loaded_tab == TAB_YEAR) {
-        bs_year_books_free(&app.year_books);
-        app.loaded_tab = -1;
-    }
+    free_loaded_tab();
     app.dialog = DIALOG_NONE;
     draw();
 }
@@ -1563,35 +1965,19 @@ static void show_month(int month)
     draw();
 }
 
-static const char *update_error_text(void)
-{
-    switch (app.update.error) {
-    case BS_UPDATE_ERR_NETWORK:
-        return tr("Keine WLAN-Verbindung.", "No Wi-Fi connection.");
-    case BS_UPDATE_ERR_DOWNLOAD:
-        return tr("Download fehlgeschlagen.", "Download failed.");
-    case BS_UPDATE_ERR_RESPONSE:
-        return tr("Release-Antwort ungültig.", "Invalid release response.");
-    case BS_UPDATE_ERR_ASSET:
-        return tr("Kein passendes Update-Paket gefunden.",
-                  "No matching update package found.");
-    case BS_UPDATE_ERR_CORRUPT:
-        return tr("Update-Paket ist beschädigt.", "Update package is damaged.");
-    case BS_UPDATE_ERR_UNSUPPORTED:
-        return tr("Diese Firmware unterstützt WLAN-Updates nicht.",
-                  "This firmware does not support Wi-Fi updates.");
-    default:
-        return tr("Update konnte nicht installiert werden.",
-                  "The update could not be installed.");
-    }
-}
-
 static void install_update(void)
 {
+    if (app.exiting)
+        return;
     ShowHourglass();
     int result = bs_update_install(&app.update);
     HideHourglass();
+    if (app.exiting)
+        return;
     if (result != 0) {
+        app.update_state = UPDATE_ERROR;
+        if (app.dialog == DIALOG_SETTINGS)
+            draw();
         Message(ICON_WARNING, tr("Update", "Update"),
                 update_error_text(), 5000);
         return;
@@ -1606,20 +1992,32 @@ static void install_update(void)
 
 static void update_dialog_handler(int button)
 {
+    if (app.exiting)
+        return;
     if (button == 1)
         install_update();
 }
 
 static void check_for_updates(int automatic)
 {
+    if (app.exiting)
+        return;
     if (automatic && !bs_update_auto_enabled())
         return;
+    bs_update_info checked;
+    memset(&checked, 0, sizeof(checked));
     ShowHourglass();
     int result = bs_update_check(
-        &app.update, automatic ? BS_UPDATE_CONNECT_SILENT
-                               : BS_UPDATE_CONNECT_PROMPT);
+        &checked, automatic ? BS_UPDATE_CONNECT_SILENT
+                            : BS_UPDATE_CONNECT_PROMPT);
     HideHourglass();
+    if (app.exiting)
+        return;
     if (result == BS_UPDATE_AVAILABLE) {
+        app.update = checked;
+        app.update_state = UPDATE_AVAILABLE;
+        if (app.dialog == DIALOG_SETTINGS)
+            draw();
         char message[256];
         snprintf(message, sizeof(message),
                  tr("Version %s ist verfügbar.", "Version %s is available."),
@@ -1627,18 +2025,31 @@ static void check_for_updates(int automatic)
         Dialog(ICON_QUESTION, tr("Update", "Update"), message,
                tr("Jetzt installieren", "Install now"),
                tr("Später", "Later"), update_dialog_handler);
+    } else if (result == BS_UPDATE_CURRENT) {
+        app.update = checked;
+        app.update_state = UPDATE_CURRENT;
+        if (app.dialog == DIALOG_SETTINGS)
+            draw();
+        if (!automatic) {
+            Message(ICON_INFORMATION, tr("Update", "Update"),
+                    tr("Better Stats ist aktuell.",
+                       "Better Stats is up to date."),
+                    5000);
+        }
     } else if (!automatic) {
-        Message(result == BS_UPDATE_CURRENT ? ICON_INFORMATION : ICON_WARNING,
-                tr("Update", "Update"),
-                result == BS_UPDATE_CURRENT
-                    ? tr("Better Stats ist aktuell.", "Better Stats is up to date.")
-                    : update_error_text(),
-                5000);
+        app.update = checked;
+        app.update_state = UPDATE_ERROR;
+        if (app.dialog == DIALOG_SETTINGS)
+            draw();
+        Message(ICON_WARNING, tr("Update", "Update"),
+                update_error_text(), 5000);
     }
 }
 
 static void restart_dialog_handler(int button)
 {
+    if (app.exiting)
+        return;
     if (button == 1)
         iv_ipc_request(MSG_REBOOT, 1, NULL, 0, 0);
 }
@@ -1646,7 +2057,12 @@ static void restart_dialog_handler(int button)
 static void show_settings(void)
 {
     bs_autostart_get(&app.autostart);
-    bs_update_read_current(&app.update);
+    bs_update_info current;
+    memset(&current, 0, sizeof(current));
+    if (bs_update_read_current(&current) == 0 && *current.current_version)
+        snprintf(app.update.current_version,
+                 sizeof(app.update.current_version),
+                 "%s", current.current_version);
     app.dialog = DIALOG_SETTINGS;
     draw();
 }
@@ -1690,9 +2106,18 @@ static void poll_data_changes(void)
     int d = local.tm_mday;
     int date_changed = (y != app.real_year || m != app.real_month || d != app.real_day);
     if (date_changed) {
+        if (y != app.real_year) {
+            app.heatmap_auto_scrolled = 0;
+            app.heatmap_active_day = -1;
+        }
         if (app.current_year == app.real_year) {
             app.current_year = y;
             app.current_month = m;
+        }
+        if (app.calendar_year == app.real_year
+            && app.calendar_month == app.real_month) {
+            app.calendar_year = y;
+            app.calendar_month = m;
         }
         app.real_year = y;
         app.real_month = m;
@@ -1701,15 +2126,21 @@ static void poll_data_changes(void)
     unsigned long long sig = compute_data_sig();
     if (date_changed || sig != app.data_sig) {
         app.data_sig = sig;
-        app.loaded_tab = -1;
-        if (app.dialog == DIALOG_NONE)
+        if (app.dialog == DIALOG_NONE) {
+            free_loaded_tab();
             draw();
+        } else {
+            app.loaded_tab = -1;
+        }
     }
-    SetWeakTimer("betterstats-data-watch", poll_data_changes, 2000);
+    if (!app.exiting)
+        SetWeakTimer("betterstats-data-watch", poll_data_changes, 2000);
 }
 
 static void automatic_update(void)
 {
+    if (app.exiting)
+        return;
     app.release_notes = bs_update_release_notes(app.german ? "de" : "en");
     if (app.release_notes && *app.release_notes) {
         app.release_scroll = 0;
@@ -1722,6 +2153,8 @@ static void automatic_update(void)
 
 static void continue_automatic_update(void)
 {
+    if (app.exiting)
+        return;
     check_for_updates(1);
 }
 
@@ -1732,8 +2165,9 @@ static void dismiss_release_notes(void)
     app.release_notes = NULL;
     app.release_scroll = 0;
     draw();
-    SetWeakTimer("betterstats-update-after-notes",
-                 continue_automatic_update, 200);
+    if (!app.exiting)
+        SetWeakTimer("betterstats-update-after-notes",
+                     continue_automatic_update, 200);
 }
 
 static int point_in(int x, int y, int left, int top, int width, int height)
@@ -1785,8 +2219,14 @@ static void settings_pointer_up(int x, int y)
         return;
     }
     if (point_in(x, y, inner_x, layout.check_y,
-                 inner_w, layout.check_h))
+                 inner_w, layout.check_h)) {
         check_for_updates(0);
+        return;
+    }
+    if (app.update_state == UPDATE_AVAILABLE && layout.install_h > 0
+        && point_in(x, y, inner_x, layout.install_y,
+                    inner_w, layout.install_h))
+        install_update();
 }
 
 static void release_scroll_by(int delta)
@@ -1817,6 +2257,29 @@ static void release_pointer_up(int x, int y)
     }
 }
 
+static void detail_scroll_pages(int delta_pages)
+{
+    size_t count;
+    if (!dialog_books(&count) || !count)
+        return;
+    dialog_layout layout = detail_dialog_layout(count);
+    int visible_rows = imax(1, layout.visible_rows);
+    int total_rows = imax(1, layout.total_rows);
+    int pages = (total_rows + visible_rows - 1) / visible_rows;
+    if (pages <= 1)
+        return;
+    int max_scroll = (pages - 1) * visible_rows;
+    int next = app.dialog_scroll + delta_pages * visible_rows;
+    if (next < 0)
+        next = 0;
+    if (next > max_scroll)
+        next = max_scroll;
+    if (next != app.dialog_scroll) {
+        app.dialog_scroll = next;
+        draw();
+    }
+}
+
 static void pointer_up(int x, int y)
 {
     if (app.dialog == DIALOG_RELEASE_NOTES) {
@@ -1838,27 +2301,9 @@ static void pointer_up(int x, int y)
             draw();
             return;
         }
-        int tile_h = dp(150) + dp(30);
-        int gap = dp(16);
-        int tiles_top = layout.y + dp(72);
-        int visible_h = layout.y + layout.h - dp(8) - tiles_top;
-        int visible_rows = (visible_h + gap) / (tile_h + gap);
-        if (visible_rows < 1) visible_rows = 1;
-        int total_rows = (int)((count + layout.columns - 1) / layout.columns);
-        int max_scroll = total_rows - visible_rows;
-        if (max_scroll > 0 && y >= tiles_top) {
-            int mid = (tiles_top + layout.y + layout.h) / 2;
-            if (y >= mid && app.dialog_scroll < max_scroll) {
-                app.dialog_scroll += visible_rows;
-                if (app.dialog_scroll > max_scroll)
-                    app.dialog_scroll = max_scroll;
-                draw();
-            } else if (y < mid && app.dialog_scroll > 0) {
-                app.dialog_scroll -= visible_rows;
-                if (app.dialog_scroll < 0)
-                    app.dialog_scroll = 0;
-                draw();
-            }
+        if (y >= layout.tiles_top) {
+            int mid = (layout.tiles_top + layout.y + layout.h) / 2;
+            detail_scroll_pages(y >= mid ? 1 : -1);
         }
         return;
     }
@@ -1870,9 +2315,8 @@ static void pointer_up(int x, int y)
         return;
     }
     if (y >= app.caption_height && y < content_top()) {
-        app.tab = x * TAB_COUNT / app.width;
-        if (app.tab >= TAB_COUNT)
-            app.tab = TAB_COUNT - 1;
+        if (app.width > 0)
+            app.tab = imax(0, imin(TAB_COUNT - 1, x * TAB_COUNT / app.width));
         app.dialog = DIALOG_NONE;
         draw();
         return;
@@ -1887,9 +2331,11 @@ static void pointer_up(int x, int y)
         }
         int margin = dp(28);
         int grid_top = calendar_grid_top();
-        int cell_w = (app.width - margin * 2) / 7;
-        int cell_h = (app.content_height - grid_top - dp(16)) / calendar_rows();
-        if (x >= margin && x < app.width - margin && y >= grid_top) {
+        int rows = calendar_rows();
+        int cell_w = imax(1, (app.width - margin * 2) / 7);
+        int cell_h = imax(1, (app.content_height - grid_top - dp(16)) / rows);
+        if (x >= margin && x < margin + 7 * cell_w
+            && y >= grid_top && y < grid_top + rows * cell_h) {
             int cell = (y - grid_top) / cell_h * 7 + (x - margin) / cell_w;
             show_day(cell - app.month.first_weekday + 1);
         }
@@ -1901,9 +2347,10 @@ static void pointer_up(int x, int y)
                 shift_year(1);
             return;
         }
+        int month_count = imax(1, imin(12, app.current_month));
         int rows_top = content_top() + dp(80);
-        int row_h = (app.content_height - rows_top - dp(14)) / app.current_month;
-        if (y >= rows_top)
+        int row_h = imax(1, (app.content_height - rows_top - dp(14)) / month_count);
+        if (y >= rows_top && y < rows_top + month_count * row_h)
             show_month((y - rows_top) / row_h + 1);
     } else if (app.tab == TAB_STREAK && app.error.code == 0) {
         streak_heatmap_layout l = streak_layout(streak_top_bottom());
@@ -1923,7 +2370,7 @@ static void pointer_up(int x, int y)
             return;
         }
         if (point_in(x, y, l.view_x, l.grid_y, l.view_w, l.grid_h)) {
-            int step = l.cell + l.gap;
+            int step = imax(1, l.cell + l.gap);
             int week = (x - l.view_x + app.heatmap_scroll) / step;
             int row = (y - l.grid_y) / step;
             if (week >= 0 && row >= 0 && row < 7) {
@@ -1999,6 +2446,7 @@ static int handler(int type, int par1, int par2)
         app.calendar_month = app.current_month;
         app.loaded_tab = -1;
         app.dialog = DIALOG_NONE;
+        app.update_state = UPDATE_IDLE;
         app.heatmap_active_day = -1;
         app.exiting = 0;
         bs_context_open(&app.context, stats_db_path(), explorer_db_path(), &app.error);
@@ -2025,6 +2473,10 @@ static int handler(int type, int par1, int par2)
     }
     if (type == EVT_KEYUP) {
         if (app.dialog == DIALOG_RELEASE_NOTES) {
+            if (par1 == IV_KEY_HOME) {
+                CloseApp();
+                return 1;
+            }
             if (par1 == IV_KEY_BACK || par1 == IV_KEY_OK) {
                 dismiss_release_notes();
                 return 1;
@@ -2041,12 +2493,26 @@ static int handler(int type, int par1, int par2)
                 release_scroll_by(page);
                 return 1;
             }
-            if (par1 != IV_KEY_HOME)
-                return 1;
+            return 1;
         }
-        if (par1 == IV_KEY_BACK && app.dialog != DIALOG_NONE) {
-            app.dialog = DIALOG_NONE;
-            draw();
+        if (app.dialog != DIALOG_NONE) {
+            if (par1 == IV_KEY_HOME) {
+                CloseApp();
+                return 1;
+            }
+            if (par1 == IV_KEY_BACK) {
+                app.dialog = DIALOG_NONE;
+                draw();
+                return 1;
+            }
+            if (app.dialog == DIALOG_DAY || app.dialog == DIALOG_MONTH) {
+                if (par1 == IV_KEY_UP || par1 == IV_KEY_PREV
+                    || par1 == IV_KEY_PREV2)
+                    detail_scroll_pages(-1);
+                else if (par1 == IV_KEY_DOWN || par1 == IV_KEY_NEXT
+                         || par1 == IV_KEY_NEXT2)
+                    detail_scroll_pages(1);
+            }
             return 1;
         }
         if (par1 == IV_KEY_BACK || par1 == IV_KEY_HOME) {
@@ -2095,13 +2561,12 @@ static int handler(int type, int par1, int par2)
         if (ClearTimer) {
             ClearTimer(poll_data_changes);
             ClearTimer(automatic_update);
+            ClearTimer(continue_automatic_update);
         }
-        free(cached_cover.bitmap);
-        memset(&cached_cover, 0, sizeof(cached_cover));
-        bs_reading_list_free(&app.reading);
-        bs_month_free(&app.month);
-        bs_year_books_free(&app.year_books);
+        free_cover_cache();
+        free_loaded_tab();
         bs_context_close(app.context);
+        app.context = NULL;
         if (app.tiny)
             CloseFont(app.tiny);
         if (app.small)
