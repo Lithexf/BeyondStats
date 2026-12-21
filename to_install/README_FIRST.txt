@@ -14,7 +14,8 @@ DO NOT install from:
 
 That folder is the unmodified original upstream BetterStats release by
 nikljuel, kept only for reference/comparison. It does not include the fork
-fixes or the new Completed subpage.
+fixes or the new Completed subpage. Its official ZIP and metadata are tracked;
+extracted ELF copies remain local because of GitHub push protection.
 
 Quick install of the fork build:
   1. Open the reader's existing "applications" folder.

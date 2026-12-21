@@ -1,0 +1,12 @@
+ORIGINAL UPSTREAM BETTERSTATS - FOR REFERENCE ONLY
+===================================================
+
+This is the unmodified original BetterStats release that the fork was based
+on, not the build under test.
+
+Upstream repository: https://github.com/nikljuel/better-stats
+Release: v1.4.5
+Original package: BetterStats-v1.4.5.zip
+SHA-256: a234586defad4490ff904238af70f867fd1c0a61716dc293d682171499c588c6
+
+Do not install this folder when testing the Lithexf fork.

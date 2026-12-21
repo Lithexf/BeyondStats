@@ -228,9 +228,11 @@ still need a PocketBook:
    InkView settings, since host tests cover the C enum values but not the UI
    presentation.
 
-The original upstream reference folder is kept locally but ignored by git:
-GitHub push protection rejects the old upstream ELF binaries because they
-contain false-positive Google OAuth client strings.
+The original upstream reference folder includes the official
+`BetterStats-v1.4.5.zip` archive and text metadata in git. Its extracted ELF
+copies remain local-only because GitHub push protection rejects them on
+false-positive Google OAuth client strings; extract the tracked ZIP if a local
+executable copy of upstream is needed.
 
 ## Useful Commands
 

@@ -3,10 +3,12 @@ build*/
 *.app
 !packaging/BetterStats.app
 !to_install/fork-better-2-stats-v1.5.0-fork.31/BetterStats.app
+!to_install/original-upstream-v1.4.5/BetterStats.app
 
-# Reference-only upstream binaries stay local: GitHub push protection flags
-# false-positive Google OAuth strings embedded in these old ELF files.
-to_install/original-upstream-v1.4.5/
+# The upstream reference is tracked as the official ZIP + text metadata. Its
+# extracted ELF copies stay local because GitHub push protection false-positives
+# on OAuth strings embedded in those upstream binaries.
+to_install/original-upstream-v1.4.5/betterstats/releases/*/betterstats-*
 
 # Fetched by `make sdk` (see BUILDING.md)
 third_party/pocketbook-sdk-qt6/
