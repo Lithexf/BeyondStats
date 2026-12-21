@@ -25,7 +25,7 @@ WP-09). Current source profile: 25 C files/11,550 lines, 7 QML/2,129,
 4. Updater still has fixed `sleep(2)` in restart (`updater.c:1312`), only
    removes stage/final/stale files at known paths; no retention of last two
    release dirs, no PID handshake. Ledger already marks WP-04 partial
-   (`docs/resolution/LEDGER.md:45-56`).
+   (`audit/resolution/LEDGER.md:45-56`).
 5. Signature gate `bs_update_verify_signature` returns 1 unconditionally
    (`updater.c:242-246`) and is invoked after digest (`:1087`). This is a hook,
    not signature verification; error message suggests otherwise.
@@ -42,7 +42,7 @@ WP-09). Current source profile: 25 C files/11,550 lines, 7 QML/2,129,
    while VERSION is `v1.5.0-fork.31`; release notes will not be shown for the
    fork build and the constant can drift again.
 10. `audit/RESOLUTION_PLAN_v2.md` ends at WP-09 (461 lines) but references
-    WP-10–17; `docs/resolution/LEDGER.md:99-103` records them NOT DEFINED.
+    WP-10–17; `audit/resolution/LEDGER.md:99-103` records them NOT DEFINED.
 
 ## Commands run (read-only)
 

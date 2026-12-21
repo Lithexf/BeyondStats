@@ -69,7 +69,7 @@ and binaries for the fork and the upstream reference archive.
   by Niklas Jülicher. `baseline-original` is upstream v1.4.5 commit `91a2622`.
 - History is a sequence of large remediation commits (`feat`, per-WP `fix`,
   docs/build/CI follow-ups) plus the latest Completed-subpage feature. Churn
-  hotspots: `HANDOVER.md`, `Makefile`, `src/stats_model.c`,
+  hotspots: `docs/HANDOVER.md`, `Makefile`, `src/stats_model.c`,
   `qt/src/stats_bridge.cpp`, `to_install/README_FIRST.txt`, `inkview/main.c`.
 - `audit/RESOLUTION_PLAN_v2.md` is itself truncated at WP-09 (461 lines) even
   though it references WP-10 through WP-17. This prevents full v2 closure.

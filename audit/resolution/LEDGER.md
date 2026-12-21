@@ -10,7 +10,7 @@ exists in the supplied file.
 
 ## WP-00 — Preflight, baseline, ledger — DONE (adapted)
 - Baseline taken from `a96192f` rather than rewinding to `d7a94f8`.
-- Toolchain and baseline recorded in `docs/resolution/BASELINE.md`.
+- Toolchain and baseline recorded in `audit/resolution/BASELINE.md`.
 - Work performed on `resolution/main`; existing history was not rewritten.
 
 ## WP-01 — Launcher and portable build — DONE

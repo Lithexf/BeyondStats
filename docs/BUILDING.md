@@ -137,17 +137,8 @@ make icons
 
 ## Project layout
 
-```
-src/            shared C core: tracker, statistics model, covers, daemon, setup/icons
-inkview/        Qt-free InkView UI and hard-float link stub
-qt/src/         thin Qt/QML adapters and icon installer
-qt/qml/         the UI (com.pocketbook.controls) + Tr.qml (i18n) + icons
-vendor/         vendored SQLite 3.55.0 + miniz 3.1.2 (source only)
-third_party/    pocketbook-sdk-qt6 (fetched by `make sdk`, git-ignored)
-test/           host-side unit tests
-packaging/      runtime dispatcher and atomic release activator
-tools/          icon generator and hard-float builder image
-```
+See the annotated layout in the [main README](../README.md#project-layout).
+Fetched SDK files live in the git-ignored `third_party/` directory.
 
 ## How the pieces fit
 

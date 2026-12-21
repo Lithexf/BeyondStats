@@ -57,7 +57,7 @@ Do these first inside their respective WPs:
 - **Files:**
   - Create `packaging/BetterStats.app` (executable POSIX `#!/bin/sh`)
   - Create `.gitattributes`
-  - Edit `Makefile`, `tools/Dockerfile.hardfp`, `BUILDING.md`
+  - Edit `Makefile`, `tools/Dockerfile.hardfp`, `docs/BUILDING.md`
   - Optional: Create `.github/workflows/ci.yml`
 - **Step-by-step instructions:**
   1. Create `.gitattributes` enforcing `text eol=lf` for `*.sh`, `packaging/BetterStats.app`, `packaging/activate-release`, `Makefile`, `*.c`, `*.h`, `*.cpp`, `*.qml`.
@@ -74,8 +74,8 @@ Do these first inside their respective WPs:
      - Change `DEVICE := /Volumes/PB710` to `DEVICE ?= /Volumes/PB710`.
      - Remove unused `zlib1g-dev` from `tools/Dockerfile.hardfp`; pin `debian:bookworm-slim` and `QT_IMG` to explicit digests/tags; pin `pocketbook-sdk-qt6` commit SHA in `make sdk`.
      - Update `make test` to compile against vendored `qt/third_party/sqlite3.c` (matching device SQLite 3.45.1) and avoid GNU-only `-rdynamic` on macOS.
-  4. Document WSL2/Linux/Docker requirements and `zip` prerequisite in `BUILDING.md`.
-- **Rollback notes:** `git checkout -- Makefile tools/Dockerfile.hardfp BUILDING.md && rm -f packaging/BetterStats.app .gitattributes`.
+  4. Document WSL2/Linux/Docker requirements and `zip` prerequisite in `docs/BUILDING.md`.
+- **Rollback notes:** `git checkout -- Makefile tools/Dockerfile.hardfp docs/BUILDING.md && rm -f packaging/BetterStats.app .gitattributes`.
 - **Acceptance criteria:**
   - `sh test/test_launcher.sh` exits `0` with `"all launcher tests ok"`.
   - `make test` runs all 8 test suites cleanly on Linux/WSL.
@@ -337,12 +337,12 @@ Do these first inside their respective WPs:
 ### WP-09: Code Cleanup, Vendored Library Upgrades & Documentation Sync
 - **Resolves:** `AUD-011`, `AUD-034`, `AUD-035` (remaining coverage), `AUD-037` (dedup), `AUD-038`, `AUD-041`
 - **Effort:** M | **Risk:** Low | **Dependencies:** WP-02 through WP-08 | **Parallelizable:** No (final pass)
-- **Files:** `src/stats_db.{h,c}`, `src/stats_model.{h,c}`, `qt/src/stats_bridge.{h,cpp}`, `third_party/` (move from `qt/third_party/`), `CMakeLists.txt`, `Makefile`, `README.md`, `KOREADER.md`, `docs/*.png`
+- **Files:** `src/stats_db.{h,c}`, `src/stats_model.{h,c}`, `qt/src/stats_bridge.{h,cpp}`, `third_party/` (move from `qt/third_party/`), `CMakeLists.txt`, `Makefile`, `README.md`, `docs/KOREADER.md`, `docs/*.png`
 - **Step-by-step instructions:**
   1. Remove unused `StatsBridge::currentBook()`, `bs_load_current_book()`, `stats_book()`, `overall_stats.{books_total,books_finished,week_pages}` queries, and `bs_book.source_path`.
   2. Deduplicate `parse_date()` and `open_explorer()` into one shared internal helper header (`src/db_util.h`).
   3. Move `qt/third_party/{sqlite3,miniz}.{c,h}` to top-level `vendor/` (updating `CMakeLists.txt` and `Makefile`), and upgrade `miniz` to latest `3.0.2+` and `sqlite3` to latest 3.x amalgamation with `-DSQLITE_DQS=0`.
-  4. Update `README.md`, `KOREADER.md`, and `docs/*.png` screenshots so every claim matches actual implemented behavior (daemon model, "Pages per hour", 6-metric Streak grid + single-row scrollable heatmap, prior-time estimation, and fork repo links).
+  4. Update `README.md`, `docs/KOREADER.md`, and `docs/*.png` screenshots so every claim matches actual implemented behavior (daemon model, "Pages per hour", 6-metric Streak grid + single-row scrollable heatmap, prior-time estimation, and fork repo links).
 - **Rollback notes:** Revert commit.
 - **Acceptance criteria:**
   - `make test`, `make qt`, `make hardfp`, and `make package` all succeed cleanly.

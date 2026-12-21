@@ -76,8 +76,8 @@ occurrence count; files not in the top churn list have lower churn.
 | `packaging/BetterStats.app`, `packaging/activate-release`, `packaging/INSTALL.txt` | — | Dispatcher with Qt crash-loop guard; atomic activator; user instructions. |
 | `tools/Dockerfile.hardfp`, `tools/make_icon.py` | 2/— | Hardfp cross builder (includes `zlib1g-dev` for `inkview.h`); icon generator. |
 | `tools/check.sh`, `tools/check_hardfp_symbols.sh` | — | Tripwires and weak-symbol parity check. |
-| `README.md`, `BUILDING.md`, `KOREADER.md`, `HANDOVER.md`, `docs/resolution/{BASELINE,LEDGER}.md` | 4/— | User/dev docs, operational handover and v2 ledger. |
-| `docs/overview.png`, `docs/streak.png`, `docs/calendar.png` | — | Current previews; Year preview removed. |
+| `README.md`, `docs/BUILDING.md`, `docs/KOREADER.md`, `docs/HANDOVER.md`, `audit/resolution/{BASELINE,LEDGER}.md` | 4/— | User/dev docs, operational handover and v2 ledger. |
+| `docs/images/overview.png`, `docs/images/streak.png`, `docs/images/calendar.png` | — | Current previews; Year preview removed. |
 
 ## Vendored and generated assets
 

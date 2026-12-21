@@ -92,7 +92,7 @@ housekeeping and may be deferred only with explicit human approval.
 **Resolves:** AUD-104, AUD-105, AUD-110  
 **Effort:** M | **Risk:** Medium | **Files:** `src/updater.c`,
 `src/updater.h`, `test/test_updater.c`, `Makefile`, `CMakeLists.txt`,
-`VERSION`, `README.md`, `HANDOVER.md`
+`VERSION`, `README.md`, `docs/HANDOVER.md`
 
 **Steps**
 1. After successful activation in `bs_update_install()` (after 1279), prune
@@ -132,7 +132,7 @@ and ASan pass.
 **Effort:** L | **Risk:** Medium | **Files:** `Makefile`,
 `.github/workflows/ci.yml`, `test/fuzz/*`, `test/fixtures/*` (new),
 `test/test_launcher.sh`/`test/test_stats_model.c` as needed,
-`docs/resolution/LEDGER.md`, `HANDOVER.md`
+`audit/resolution/LEDGER.md`, `docs/HANDOVER.md`
 
 **Steps**
 1. Add a Linux CI `qmllint` job using the pinned Qt tooling (or a documented

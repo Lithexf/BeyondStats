@@ -36,7 +36,7 @@ Run `/help` first and use what your environment offers; do not assume a command 
 
 ### 0.3 The ledger: your memory across sessions
 
-Create `docs/resolution/LEDGER.md` in WP-00 and update it **after every WP** (and after every blocker). Format:
+Create `audit/resolution/LEDGER.md` in WP-00 and update it **after every WP** (and after every blocker). Format:
 
 ```
 ## WP-XX — <title>   [DONE | PARTIAL | BLOCKED]
@@ -198,14 +198,14 @@ Execute strictly in order. Each WP lists: what it resolves, what must be finishe
 ### WP-00: Preflight, Baseline, and Ledger
 - **Resolves:** nothing directly; enables everything (supports `AUD-033`, `AUD-035`)
 - **Effort:** S | **Risk:** Low | **Depends on:** nothing
-- **Files:** create `docs/resolution/LEDGER.md`, `docs/resolution/BASELINE.md`
+- **Files:** create `audit/resolution/LEDGER.md`, `audit/resolution/BASELINE.md`
 - **Steps:**
   1. Confirm the checkout: `git rev-parse HEAD` must equal (or descend from) `d7a94f8eb28210acbbe40935cca48a2f2034f97c`; `git status` must be clean. Confirm the `baseline-original` tag and `backup/baseline-original` branch exist; never touch them.
   2. Create and switch to branch `resolution/main`.
   3. Inventory the toolchain and record versions in `BASELINE.md`: `gcc --version`, `clang --version`, `make --version`, `cmake --version`, `docker --version`, `sh -c 'command -v shellcheck qmllint cppcheck zip unzip sha256sum shasum valgrind'`, OS and kernel. Apply section 0.7 if no compiler or `make` exists.
   4. Run the project's own entry points **as they are** and record the real output tails: `make test`, `make qt`, `make hardfp`, `make package`. Expected on the audited revision: `make package` and `make test` fail on the missing `packaging/BetterStats.app` (`AUD-001`). Anything else that fails is a new fact; record it.
   5. Record repository metrics: file count and LOC by language (`git ls-files | xargs wc -l` grouped by extension), the two god files' sizes (`inkview/main.c` ≈ 2,133 lines, `src/stats_model.c` ≈ 1,562 lines), and the test list.
-  6. Create `docs/resolution/LEDGER.md` using the template in section 0.3, with a WP-00 entry and the Decisions table copied in with current values.
+  6. Create `audit/resolution/LEDGER.md` using the template in section 0.3, with a WP-00 entry and the Decisions table copied in with current values.
   7. Tag `wp-00-done`.
 - **Rollback:** delete the branch and the two docs; no source is modified.
 - **Acceptance criteria:**
@@ -218,10 +218,10 @@ Execute strictly in order. Each WP lists: what it resolves, what must be finishe
 ### WP-01: Restore the Launcher, Line Endings, and a Portable Build
 - **Resolves:** `AUD-001` (CRITICAL), `AUD-033` (part), supports `AUD-003`
 - **Effort:** M | **Risk:** Medium | **Depends on:** WP-00
-- **Files:** create `packaging/BetterStats.app`, `.gitattributes`; edit `Makefile`, `CMakeLists.txt`, `tools/Dockerfile.hardfp`, `BUILDING.md`, `.gitignore`
+- **Files:** create `packaging/BetterStats.app`, `.gitattributes`; edit `Makefile`, `CMakeLists.txt`, `tools/Dockerfile.hardfp`, `docs/BUILDING.md`, `.gitignore`
 - **Steps:**
   1. **`.gitattributes`:** `* text=auto`; force `eol=lf` for `*.sh`, `*.c`, `*.h`, `*.cpp`, `*.qml`, `Makefile`, `CMakeLists.txt`, `packaging/BetterStats.app`, `packaging/activate-release`, `packaging/INSTALL.txt`, `test/*.sh`. Run `git add --renormalize .` and commit it separately (pure line-ending commit, no logic).
-  2. **Recreate `packaging/BetterStats.app`** (POSIX `#!/bin/sh`, mode `100755` in git: verify with `git ls-files -s packaging/BetterStats.app`). Its contract is defined by `test/test_launcher.sh`, `README.md`, `BUILDING.md`, and `qt/src/main.cpp`; read all four first. Required behavior:
+  2. **Recreate `packaging/BetterStats.app`** (POSIX `#!/bin/sh`, mode `100755` in git: verify with `git ls-files -s packaging/BetterStats.app`). Its contract is defined by `test/test_launcher.sh`, `README.md`, `docs/BUILDING.md`, and `qt/src/main.cpp`; read all four first. Required behavior:
      - Honor `BETTERSTATS_INSTALL_ROOT` (default `/mnt/ext1`), `BETTERSTATS_ABI` (default `auto`), `BETTERSTATS_LOADER_ROOT` (default `/`).
      - Read `$root/applications/betterstats/current`; accept only a safe release name (starts alphanumeric, then `[A-Za-z0-9._-]`; reject `..`, `/`, a leading `.` or `-`, empty, and over-long names).
      - ABI: if `auto`, `[ -e "$loader_root/lib/ld-linux-armhf.so.3" ]` means `hardfp`, otherwise `softfp`.
@@ -233,8 +233,8 @@ Execute strictly in order. Each WP lists: what it resolves, what must be finishe
      - Use `set -u`, quote every expansion, `printf` instead of `echo` for data, and never `eval`.
   4. **`Makefile`:** `DEVICE ?= /Volumes/PB710`; portable checksum helper (`sha256sum` if present, else `shasum -a 256`); drop GNU-only flags on macOS; `make test` must compile against the **vendored** `qt/third_party/sqlite3.c` (the version that ships on-device), not host `-lsqlite3`; make `make package` fail loudly if `packaging/BetterStats.app` or `packaging/activate-release` is missing or not executable.
   5. **`CMakeLists.txt`:** set `CMAKE_C_STANDARD 11` and `CMAKE_C_STANDARD_REQUIRED ON`; add `-Wall -Wextra` for project (not vendored) sources.
-  6. **Pin the toolchain:** `tools/Dockerfile.hardfp` base image by digest, SDK checkout by commit SHA, remove unused `zlib1g-dev`; pin the Qt builder image by tag or digest in the `Makefile`. Record each pin and why in `BUILDING.md`.
-  7. **`BUILDING.md`:** document Linux, macOS, and WSL2 + Docker prerequisites (`zip`, `unzip`, a SHA-256 tool, `make`, `cmake`, `docker`), the exact build/test/package commands, and the environment variables above. No Windows-native build path is promised unless D4 says so.
+  6. **Pin the toolchain:** `tools/Dockerfile.hardfp` base image by digest, SDK checkout by commit SHA, remove unused `zlib1g-dev`; pin the Qt builder image by tag or digest in the `Makefile`. Record each pin and why in `docs/BUILDING.md`.
+  7. **`docs/BUILDING.md`:** document Linux, macOS, and WSL2 + Docker prerequisites (`zip`, `unzip`, a SHA-256 tool, `make`, `cmake`, `docker`), the exact build/test/package commands, and the environment variables above. No Windows-native build path is promised unless D4 says so.
 - **Rollback:** `git revert` the WP-01 commits.
 - **Acceptance criteria:**
   - `sh test/test_launcher.sh` exits 0 and prints its success line.
@@ -253,7 +253,7 @@ Execute strictly in order. Each WP lists: what it resolves, what must be finishe
 ### WP-02: Quality Gates (CI, Sanitizers, Static Analysis, Tripwires)
 - **Resolves:** `AUD-035` (infrastructure), `AUD-033` (CI), guards against recurrence of `AUD-016`, `AUD-037`, `AUD-039`
 - **Effort:** M | **Risk:** Low | **Depends on:** WP-01
-- **Files:** create `.github/workflows/ci.yml`, `tools/check.sh`, `tools/check_hardfp_symbols.sh`, `.shellcheckrc`, `.clang-format` (optional); edit `Makefile`, `test/include/sys/inotify.h` (stub fix is in WP-06), `BUILDING.md`
+- **Files:** create `.github/workflows/ci.yml`, `tools/check.sh`, `tools/check_hardfp_symbols.sh`, `.shellcheckrc`, `.clang-format` (optional); edit `Makefile`, `test/include/sys/inotify.h` (stub fix is in WP-06), `docs/BUILDING.md`
 - **Steps:**
   1. **Sanitized host tests:** add a `make test-asan` target compiling host tests with `-Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -g` (project sources only; vendored files excluded from `-Werror`). `make test` stays the fast default. Leave known failures as explicit, documented `KNOWN_FAIL` entries tied to an `AUD-###`, **not** as silenced warnings; each is removed by the WP that fixes it.
   2. **Hardening flags** for device builds where the toolchain supports them: `-D_FORTIFY_SOURCE=2 -fstack-protector-strong -Wformat=2 -Wformat-security -Wshadow -Wconversion` (start `-Wconversion` as warnings; do not break the build).
@@ -269,7 +269,7 @@ Execute strictly in order. Each WP lists: what it resolves, what must be finishe
      - the hardfp symbol check above
      Tripwires start with `warn` for items whose fixing WP has not run yet, and are flipped to `fail` by that WP. The script prints which are armed.
   5. **Shell and QML linting:** run `shellcheck` on `packaging/*`, `test/*.sh`, `tools/*.sh`, **and on the generated `handler_script`** (extract it at test time to a temp file from `src/autostart.c`). Run `qmllint` over `qt/qml/*.qml` when available.
-  6. **`cppcheck`** (or `clang-tidy` if present) over `src/`, `inkview/`, `qt/src/` with `--error-exitcode=1` on a curated, documented ruleset; record the baseline of existing warnings in `docs/resolution/static-baseline.txt` so only **new** warnings fail.
+  6. **`cppcheck`** (or `clang-tidy` if present) over `src/`, `inkview/`, `qt/src/` with `--error-exitcode=1` on a curated, documented ruleset; record the baseline of existing warnings in `audit/resolution/static-baseline.txt` so only **new** warnings fail.
   7. **CI workflow** (`ubuntu-24.04`): jobs for `make test`, `make test-asan`, `tools/check.sh`, shellcheck/qmllint/cppcheck, and (if the pinned images are available to Actions) `make qt` and `make hardfp`. Cache nothing that hides failures. Upload test logs as artifacts. Do **not** add release publishing here (WP-16).
   8. Add a coverage run (`gcov`/`lcov` or `--coverage`) as an informational job; record per-file coverage for `src/updater.c`, `src/tracker.c`, `src/stats_model.c`, `src/autostart.c` as the baseline in the ledger so later WPs can show improvement.
 - **Rollback:** revert the workflow and tooling commits; no product code is changed.
@@ -323,7 +323,7 @@ Execute strictly in order. Each WP lists: what it resolves, what must be finishe
   6. **Permissions (`AUD-002`):** after extraction, `chmod(path, 0755)` on the three ELFs, the launcher, and the activator; failure of any `chmod` aborts the install. Do this on the staged copies, before activation.
   7. **Atomic staging (`AUD-010`):** stage **on the same filesystem as the destination** (`install_root()/applications/` for the launcher, the release base directory for the activator), created with `O_CREAT|O_EXCL|O_NOFOLLOW`, mode `0600` then `chmod 0755`; `fsync` the file and its directory before `rename()`. Do not stage under `STATS_DIR/update` and rename across mounts.
   8. **Rollback:** before replacing `BetterStats.app` and `activate-release`, back them up (`*.bak`). If `run_activator()` fails, restore both and report a distinct error. Clean the `stage` and any half-written `final` directory **recursively** (not a fixed list of five filenames; `remove_release()` must handle `ENOTEMPTY`).
-  9. **Release retention:** keep the previous release directory and a `previous` pointer so a bad update can be undone manually (document in `BUILDING.md`/`RELEASING.md`); prune releases older than the last two.
+  9. **Release retention:** keep the previous release directory and a `previous` pointer so a bad update can be undone manually (document in `docs/BUILDING.md`/`RELEASING.md`); prune releases older than the last two.
   10. **`activate-release` (`AUD-028`):** require `[ -f ] && [ -x ]` for each file; align its version regex with `safe_name()` (no leading `-`/`_`; decide on `-v1` explicitly and make both agree); `sync` before the atomic `mv`; write the `current` pointer via temp file + `mv` so power loss cannot leave a 0-byte `current`.
   11. **Version compare (`AUD-030`):** parse the numeric `X.Y.Z` prefix first, then handle suffixes; required results: `v2.0.0-dirty` > `v1.2.4`; `v1.2.4-dirty` < `v1.2.4` (or equal, per a documented rule, tested explicitly); `v1.10.0` > `v1.9.9`; leading `v` optional; garbage compares as "do not update."
   12. **`bs_update_parse_release()`:** use `json_type()` so booleans are real booleans (`draft`/`prerelease` as `true`/`false`, a string `"true"` is rejected); require `size` to be an integer.

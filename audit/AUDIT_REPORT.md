@@ -250,7 +250,7 @@
   if (ok) { sync(); ok = run_activator(base, info->latest_version, activator); }
   ```
 - **What's wrong:** New scripts are staged in `update_root()` (`BETTERSTATS_UPDATE_DIR` / `STATS_DIR/update`) and `rename()`d into `install_root()` (`EXDEV` if on different filesystems). Worse, `BetterStats.app` and `activate-release` are permanently overwritten **before** `run_activator()` succeeds, with no rollback; `remove_release()` also fails with `ENOTEMPTY` if any unexpected file exists in a failed `final` directory.
-- **Impact:** Failed activation (including due to `AUD-002`) leaves a mismatched new `BetterStats.app` running against the old `current` release, contradicting `BUILDING.md:77-80`.
+- **Impact:** Failed activation (including due to `AUD-002`) leaves a mismatched new `BetterStats.app` running against the old `current` release, contradicting `docs/BUILDING.md:77-80`.
 - **Root cause / vibe-code pattern:** Staging directory chosen under `STATS_DIR` instead of alongside destination, and `bs_update_install()` never tested.
 - **Related findings:** AUD-002, AUD-035
 
@@ -639,8 +639,8 @@
 - **Severity:** MEDIUM
 - **Confidence:** CONFIRMED
 - **Category:** G (DevEx, build & operations)
-- **Location:** `Makefile:1-131`, `CMakeLists.txt:1-62`, `tools/Dockerfile.hardfp:1-6`, `.gitattributes` (missing), `BUILDING.md:12-18`
-- **Evidence:** (1) No `.gitattributes`: `packaging/activate-release` and `test/test_launcher.sh` check out with CRLF on Windows (`i/lf w/crlf`), breaking Linux `/bin/sh` if packaged from Windows. (2) Unpinned Docker image (`ghcr.io/fstanis/pocketbook-sdk-qt6-builder`), unpinned `git clone --depth 1` SDK, unpinned `debian:bookworm-slim`, unused `zlib1g-dev` in `Dockerfile.hardfp`. (3) macOS-specific `shasum -a 256`, `DEVICE := /Volumes/PB710`, Linux-only `-rdynamic`, missing `zip`/`shasum` in `BUILDING.md`, no Windows build path. (4) `make test` links host `-lsqlite3` instead of vendored `qt/third_party/sqlite3.c`; `CMakeLists.txt` lacks `-Wall -Wextra` and `CMAKE_C_STANDARD`.
+- **Location:** `Makefile:1-131`, `CMakeLists.txt:1-62`, `tools/Dockerfile.hardfp:1-6`, `.gitattributes` (missing), `docs/BUILDING.md:12-18`
+- **Evidence:** (1) No `.gitattributes`: `packaging/activate-release` and `test/test_launcher.sh` check out with CRLF on Windows (`i/lf w/crlf`), breaking Linux `/bin/sh` if packaged from Windows. (2) Unpinned Docker image (`ghcr.io/fstanis/pocketbook-sdk-qt6-builder`), unpinned `git clone --depth 1` SDK, unpinned `debian:bookworm-slim`, unused `zlib1g-dev` in `Dockerfile.hardfp`. (3) macOS-specific `shasum -a 256`, `DEVICE := /Volumes/PB710`, Linux-only `-rdynamic`, missing `zip`/`shasum` in `docs/BUILDING.md`, no Windows build path. (4) `make test` links host `-lsqlite3` instead of vendored `qt/third_party/sqlite3.c`; `CMakeLists.txt` lacks `-Wall -Wextra` and `CMAKE_C_STANDARD`.
 - **Impact:** Non-reproducible builds, broken Linux/Windows packaging, and host-test vs device SQLite divergence.
 - **Root cause / vibe-code pattern:** Written interactively on a single macOS machine with no CI pipeline.
 - **Related findings:** AUD-001, AUD-034, AUD-035
@@ -727,8 +727,8 @@
 - **Severity:** INFO
 - **Confidence:** CONFIRMED
 - **Category:** A (Fake or incomplete work) / H (UX/product integrity)
-- **Location:** `README.md:16, 19, 21`, `docs/overview.png`, `docs/streak.png`, `qt/qml/main.qml:267, 434-438`, `inkview/main.c:1451-1454`, `KOREADER.md:29`
-- **Evidence:** `README.md` says "pages per minute" (UI displays "Pages per hour"), "no scrolling" (`StreakTab` now scrolls horizontally), and describes the old 2-counter Streak tab; `docs/*.png` predate commits `a4f9350`/`d7a94f8`; `KOREADER.md:29` claims `make test` passes despite missing `BetterStats.app`; Settings Autostart copy has minor phrasing differences between Qt and InkView.
+- **Location:** `README.md:16, 19, 21`, `docs/images/overview.png`, `docs/images/streak.png`, `qt/qml/main.qml:267, 434-438`, `inkview/main.c:1451-1454`, `docs/KOREADER.md:29`
+- **Evidence:** `README.md` says "pages per minute" (UI displays "Pages per hour"), "no scrolling" (`StreakTab` now scrolls horizontally), and describes the old 2-counter Streak tab; `docs/*.png` predate commits `a4f9350`/`d7a94f8`; `docs/KOREADER.md:29` claims `make test` passes despite missing `BetterStats.app`; Settings Autostart copy has minor phrasing differences between Qt and InkView.
 - **Impact:** Documentation and screenshots misrepresent current UI and test state.
 - **Root cause / vibe-code pattern:** Docs not updated alongside code changes.
 - **Related findings:** AUD-001, AUD-011
@@ -749,4 +749,4 @@
 
 - **Actual compilation & binary execution:** No host C/C++ compiler (`gcc`/`clang`/`cl`), `make`, `cmake`, `docker`, or installed WSL distro exists on this Windows host. All findings were verified via forensic source inspection, Python 3.45.3 SQLite query execution, and lexer-level syntax verification.
 - **On-device PocketBook firmware behavior:** `com.pocketbook.controls` QML runtime APIs, `pocketbook2` QPA touch/hover synthesis (`AUD-020`), `libinkview.so` actual runtime `SetClip`/`DrawPanel` interaction (`AUD-017` marked `LIKELY` for `DrawPanel` clip behavior), `QuickDownloadExt3` TLS/redirect behavior (`AUD-007`), and `explorer-3.db` multi-profile schemas could not be executed against real hardware.
-- **Upstream `packaging/BetterStats.app` original contents:** Not present in git history (squashed 1-commit baseline `91a2622`); its required contract is fully recoverable from `test/test_launcher.sh`, `README.md`, `BUILDING.md`, and `qt/src/main.cpp`.
+- **Upstream `packaging/BetterStats.app` original contents:** Not present in git history (squashed 1-commit baseline `91a2622`); its required contract is fully recoverable from `test/test_launcher.sh`, `README.md`, `docs/BUILDING.md`, and `qt/src/main.cpp`.

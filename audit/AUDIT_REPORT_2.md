@@ -36,7 +36,7 @@ speed.
 
 **Still open / partial from v2 (carried forward):**
 - WP-04 updater retention + deterministic restart handshake and WP-02
-  cppcheck/QML-lint/coverage gates remain partial (`docs/resolution/LEDGER.md`).
+  cppcheck/QML-lint/coverage gates remain partial (`audit/resolution/LEDGER.md`).
 - WP-07 real fuzzing and WP-08 benchmark are not present; fuzz-smoke only
   covers validators.
 - WP-10–WP-17 are absent from the 461-line `RESOLUTION_PLAN_v2.md`.
@@ -128,7 +128,7 @@ By category: A=0 B=4 C=1 D=3 E=0 F=1 G=2 H=0 (primary category per finding).
 - **Severity:** MEDIUM
 - **Confidence:** CONFIRMED
 - **Category:** G — DevEx, build & operations
-- **Location:** `src/updater.c:1269-1312`, `docs/resolution/LEDGER.md:45-56`
+- **Location:** `src/updater.c:1269-1312`, `audit/resolution/LEDGER.md:45-56`
 - **Evidence:** successful install only writes current `previous` pointer; no release-directory cleanup appears adjacent to activation, and restart path still uses `sleep(2); execl("/bin/sh", ...)`. Ledger WP-04 explicitly says "Not added: pruning old release directories and replacement of restart delay with a PID handshake."
 - **What's wrong:** Every update leaves all old `releases/<version>/` directories, growing device storage; restart relies on a hard-coded sleep rather than waiting for launcher/daemon handshake, so slow firmware can race or reboot before readiness.
 - **Impact:** Long-term storage bloat on constrained e-readers and occasional failed/manual restarts after OTA.
@@ -150,7 +150,7 @@ By category: A=0 B=4 C=1 D=3 E=0 F=1 G=2 H=0 (primary category per finding).
 - **Severity:** MEDIUM
 - **Confidence:** CONFIRMED
 - **Category:** G — DevEx, build & operations
-- **Location:** `test/fuzz/fuzz_smoke.c:1-37`, `.github/workflows/ci.yml:24-46`, `Makefile:103-110`, `docs/resolution/LEDGER.md:26-40,75-92`
+- **Location:** `test/fuzz/fuzz_smoke.c:1-37`, `.github/workflows/ci.yml:24-46`, `Makefile:103-110`, `audit/resolution/LEDGER.md:26-40,75-92`
 - **Evidence:** fuzz-smoke only calls `bs_valid_release_name`, `bs_valid_relative_filename`, `bs_valid_zip_entry_name`, `bs_valid_cache_key`, `bs_parse_date_strict`; CI has no qmllint/cppcheck/coverage command or QML launch. Ledger marks WP-02/WP-07 partial and WP-08 benchmark not added.
 - **What's wrong:** The high-risk attack surface (EPUB/EPUB/OPF XML, CBZ/FB2/gzip extractors, releases ZIP/JSON/SUM parser) is not fuzzed; QML binding/runtime errors can compile fine yet fail on device. Tests added for Completed only cover one normal/mild fixture in `test_consistency.c`, not UI behavior.
 - **Impact:** Regressions in the feature just delivered or archive parsers can reach release with a green CI run.
@@ -161,7 +161,7 @@ By category: A=0 B=4 C=1 D=3 E=0 F=1 G=2 H=0 (primary category per finding).
 - **Severity:** MEDIUM
 - **Confidence:** CONFIRMED
 - **Category:** G — DevEx, build & operations
-- **Location:** `audit/RESOLUTION_PLAN_v2.md:1-10,461`; `docs/resolution/LEDGER.md:99-103`
+- **Location:** `audit/RESOLUTION_PLAN_v2.md:1-10,461`; `audit/resolution/LEDGER.md:99-103`
 - **Evidence:** document ends at `### WP-09` verification line 461; intro/strategy references WP-10..17; ledger states "NOT DEFINED".
 - **What's wrong:** An executing agent/auditor cannot validate or implement work packages absent from the artifact. The ledger cannot truthfully mark the full plan done; completion claims are limited to visible WP-00–09.
 - **Impact:** Unknown/unreviewed requirements remain; stakeholders may think the repository was fully audited against an end-to-end plan when it was not.

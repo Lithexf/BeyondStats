@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-21  
 **Repository:** `C:\Users\marti\Desktop\programming\ebook`  
-**Plans:** [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md) (v1) and
-[audit/RESOLUTION_PLAN_v2.md](audit/RESOLUTION_PLAN_v2.md) (v2)
+**Plans:** [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1) and
+[audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (v2)
 
 ## Audit 2 decisions applied (2026-12-21)
 
@@ -35,6 +35,16 @@
   normal InkView launch. `test/test_icons.c` covers exact embedded bytes,
   idempotent reinstall, and repair of an old wrong entry.
 
+## Repository organization (2026-12-21)
+
+- Guides and internal handover now live under `docs/` (`BUILDING.md`,
+  `KOREADER.md`, `HANDOVER.md`, plus a `docs/README.md` index); preview images
+  moved to `docs/images/`.
+- Resolution records were consolidated under `audit/resolution/`; audit reports,
+  maps, plans and notes remain under `audit/`.
+- Main `README.md` was tightened and now includes an annotated ASCII layout and
+  runtime data-flow graph.
+
 ## Current State
 
 Fork build version: **v1.5.2-fork.33** - fork patch release with the launcher-icon fix; `fork.31`
@@ -46,7 +56,7 @@ The v1 plan is fully implemented. The v2 re-audit is on branch
 `50851116124` and the refreshed `v1.5.2-fork.33` install bundle is in `to_install/`.
 The supplied v2 file ends after WP-09, so WP-10 through WP-17 are not defined
 and cannot be executed from it; exact status and remaining partial gates are
-tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
+tracked in [audit/resolution/LEDGER.md](../audit/resolution/LEDGER.md).
 
 | Work package | Status | Commit / notes |
 |---|---|---|
@@ -162,23 +172,23 @@ tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
      `bs_load_current_book()`, `stats_book()`, `bs_book.source_path`,
      `overall_stats.{books_total,books_finished,week_pages}`, and the unused
      `today_pages` / `week_secs` fields and queries.
-   - Added [src/db_util.h](src/db_util.h) for shared strict date parsing,
+   - Added [src/db_util.h](../src/db_util.h) for shared strict date parsing,
      calendar helpers, and the read-only `explorer-3.db` opener. Removed the
      duplicated implementations from tracker/stats model/stats DB.
-   - Moved vendored code from `qt/third_party/` to [vendor/](vendor/) and
+   - Moved vendored code from `qt/third_party/` to [vendor/](../vendor/) and
      updated `Makefile` and `CMakeLists.txt`.
    - Upgraded SQLite to **3.55.0** and miniz to **3.1.2**.
    - Added `-DSQLITE_DQS=0` to host tests, CMake targets, and the hard-float
      build. Project sources are compiled with `-Wall -Wextra`; the vendor
      amalgamations are exempted with `-w`.
-   - Updated [README.md](README.md), [BUILDING.md](BUILDING.md), and
+   - Updated [README.md](../README.md), [BUILDING.md](BUILDING.md), and
      [KOREADER.md](KOREADER.md) to remove the old nonexistent-daemon claims and
      document the actual tracking model, metrics, fork links, and build layout.
-   - Regenerated the stale Overview and Streak previews in [docs/](docs/);
+   - Regenerated the stale Overview and Streak previews in [docs/](./);
      README now labels previews as illustrative sample data.
-   - Extended [test/test_tracker.c](test/test_tracker.c) to cover the shared
+   - Extended [test/test_tracker.c](../test/test_tracker.c) to cover the shared
      strict date parser, including impossible dates such as `2024-02-31`.
-   - Updated [test/test_stats_model.c](test/test_stats_model.c) to exercise the
+   - Updated [test/test_stats_model.c](../test/test_stats_model.c) to exercise the
      reading-books API instead of the removed single-current-book API.
 
 3. **`8ed5836` — armel linker CI follow-up**
@@ -188,7 +198,7 @@ tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
      implementation emits futex calls that the device's armel libstdc++ does
      not export.
    - Replaced the three `QThread::create()` calls in
-     [qt/src/stats_bridge.cpp](qt/src/stats_bridge.cpp) with a small
+     [qt/src/stats_bridge.cpp](../qt/src/stats_bridge.cpp) with a small
      `FunctionThread : QThread` subclass. It preserves the worker-thread
      behavior and `finished`/`deleteLater` cleanup without using
      `std::async`/`std::future`.
@@ -257,7 +267,7 @@ still need a PocketBook:
    install from `to_install/original-upstream-v1.4.5/`, which is only the
    unmodified upstream reference release. Then run the on-device
    golden-path smoke test from the end of
-   [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md):
+   [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md):
    install ZIP, verify Overview/Streak metrics, read EPUB/FB2/CBZ, check
    phantom-time behavior, dark-mode covers, Back-key dialog handling, and OTA
    installation.
@@ -310,18 +320,18 @@ These are environment facts, not repository requirements:
 
 ## Key Files for the Next Engineer
 
-- [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md) — original acceptance
+- [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) — original acceptance
   criteria and verification commands.
-- [audit/AUDIT_REPORT.md](audit/AUDIT_REPORT.md) — full finding descriptions.
-- [Makefile](Makefile) — host tests, cross builds, packaging.
-- [CMakeLists.txt](CMakeLists.txt) — Qt/InkView target definitions and vendor
+- [audit/AUDIT_REPORT.md](../audit/AUDIT_REPORT.md) — full finding descriptions.
+- [Makefile](../Makefile) — host tests, cross builds, packaging.
+- [CMakeLists.txt](../CMakeLists.txt) — Qt/InkView target definitions and vendor
   source list.
-- [src/db_util.h](src/db_util.h) — shared date/database helpers added in WP-09.
-- [qt/src/installer.cpp](qt/src/installer.cpp) and
-  [qt/qml/main.qml](qt/qml/main.qml) — Qt autostart enum plumbing.
-- [inkview/main.c](inkview/main.c) — InkView autostart enum usage and rendered
+- [src/db_util.h](../src/db_util.h) — shared date/database helpers added in WP-09.
+- [qt/src/installer.cpp](../qt/src/installer.cpp) and
+  [qt/qml/main.qml](../qt/qml/main.qml) — Qt autostart enum plumbing.
+- [inkview/main.c](../inkview/main.c) — InkView autostart enum usage and rendered
   settings description.
-- [.github/workflows/ci.yml](.github/workflows/ci.yml) — Linux test/build/package
+- [.github/workflows/ci.yml](../.github/workflows/ci.yml) — Linux test/build/package
   pipeline to run after pushing.
 - `to_install/README_FIRST.txt` — identifies the fork build vs the original
   upstream reference bundle; `to_install/fork-better-2-stats-v1.5.2-fork.33/README_FIRST.txt`

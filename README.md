@@ -1,195 +1,129 @@
 # Better Stats
 
-Reading statistics for stock PocketBook e-readers — no KOReader, no account, no
-cloud. Better Stats reads what the firmware already records and turns it into the
-kind of stats screen you'd expect from Kobo or Fable.
+Reading statistics for stock PocketBook e-readers — no KOReader, account, cloud,
+or telemetry. Better Stats turns the reading history your firmware already keeps
+into an e-ink-friendly stats app.
 
-> Built and tested on a **PocketBook Era Lite (PB710), firmware 6.x**. The bundle
-> also includes a Qt-free InkView UI for soft-float PocketBooks and a separate
-> hard-float build for the PB1030/RK3566 family. Device testing beyond PB710 is
-> still welcome.
+Fork of [nikljuel/better-stats](https://github.com/nikljuel/better-stats). See
+[FORK_CHANGES.md](FORK_CHANGES.md) for what's different from upstream v1.4.5.
+
+> Built and tested on **PocketBook Era Lite (PB710), firmware 6.x**. Soft-float
+> builds include Qt and InkView fallback UIs; hard-float builds target
+> PB1030/RK3566 hardware.
 
 | Overview | Streak | Calendar |
 |:---:|:---:|:---:|
-| ![Overview](docs/overview.png) | ![Streak](docs/streak.png) | ![Calendar](docs/calendar.png) |
-
-Previews illustrate the current layouts with sample data; exact fonts and
-spacing depend on the firmware.
+| ![Overview](docs/images/overview.png) | ![Streak](docs/images/streak.png) | ![Calendar](docs/images/calendar.png) |
 
 ## Features
 
-- **Four tabs with e-ink-friendly layouts:** Overview · Streak · Calendar ·
-  Completed. Pages themselves do not scroll; only the single-row Streak heatmap
-  scrolls horizontally.
-- **Overview** — a carousel of unfinished books with cover, progress, estimated
-  time left, and an estimate for pages read before tracking began; tiles for
-  time read today, average minutes per session, and pages per hour; plus an
-  all-books donut with finished count and total reading time.
-- **Streak** — a six-metric grid (days and hours read this month and this year,
-  books this year, longest streak), a current/longest-streak summary, and a
-  single-row GitHub-style heatmap with read and finished-book markers.
-- **Calendar** — a month grid showing the cover of the most-read book per day;
-  tap a day for a breakdown of books and time.
-- **Completed** — a responsive cover grid of all completed books; tap a cover
-  for title, reading days, extrapolated time spent, and session count.
-- **Automatic compatibility fallback** — the launcher tries the richer Qt UI on
-  compatible soft-float firmware and switches to a Qt-free InkView UI if Qt does
-  not reach its ready state. Hard-float devices go directly to InkView.
-- **Native look** — Qt uses the firmware's `com.pocketbook.controls`; the fallback
-  draws with InkView fonts, dialogs and screen updates.
-- **Real covers** — extracted straight from EPUB and FB2 files, or from the
-  first image in a CBZ (the firmware's cover cache is sometimes wrong for
-  sideloaded/Calibre books).
-- **Bilingual** — German by default, English automatically when the device
-  language isn't German.
-- **Automatic tracking** — starts before the stock reader opens an EPUB, FB2, or
-  CBZ book; it can be switched off on devices where the handler interferes with
-  G-sensor rotation. Measures time while the stock reader process is running,
-  uses a page-progress ceiling to limit idle credit, and is driven by a
-  monotonic clock so wall-clock changes do not add time.
-- **Updates over Wi-Fi** — installs stable GitHub releases without another USB
-  copy; automatic updates are enabled by default and can be switched off.
-
-## How it works
-
-A small background daemon watches the directory containing the firmware's
-library database (`explorer-3.db`) with `inotify`, falling back to a 30-second
-poll, and opens that database **read-only**. After a library change it waits
-two seconds for SQLite to settle before reading the current book's position and
-metadata. It also scans `/proc` for the stock `eink-reader` process. Time is
-credited only while that process is present: when the reader closes, the
-current session is flushed and active tracking stops, so browsing the library
-or leaving Better Stats open does not add reading time.
-
-The clock that drives the measurement and poll timeouts is monotonic
-(`CLOCK_MONOTONIC`, so suspend time is not credited), so wall-clock changes do
-not extend a session. Gaps longer than 120 seconds between daemon
-loops are treated as standby and ignored. To separate reading from a book left
-open on an awake device, measured time is also bounded by page progress: at
-most 300 seconds per tracked page, with abrupt page-number jumps (for example a
-TOC jump) capped so they cannot inflate that budget. Re-reading and paging
-backwards count as page movement. An unchanged tick performs no SQLite write.
-
-When a page update arrives, the session's start and end times come from the
-firmware's `opentime` and `position_ts`; `active_seconds` is the measured
-reading time. Sessions crossing local midnight are split at the day boundary
-inside one transaction, preserving both days' pages and measured time across a
-daemon restart. The next session update or reader close persists the final
-endpoint and net pages. Better Stats stores its own sessions and book metadata
-in a separate SQLite database using the self-contained TRUNCATE journal mode
-(WAL is opt-in with `-DBS_USE_WAL`) and never writes to `explorer-3.db`.
-
-Autostart installs a small EPUB/FB2/CBZ file handler: a shell script that
-backgrounds the daemon and then `exec`s the stock reader, so it *becomes* the
-reader in the same process and task slot the firmware already created. If the
-daemon fails to start for any reason the `exec` still runs, so the tracking hook
-can never keep a book from opening. PDF and other file types are unchanged.
-Existing reader order stays intact. Better Stats is added directly before the
-stock reader, so a preceding KOReader association remains the default. A
-partial user `extensions.cfg` inherits missing EPUB/FB2/CBZ entries from the
-firmware file; comments and unrelated associations are preserved.
-On some PocketBook firmware the handler prevents G-sensor rotation inside the
-reader. Turning Autostart off in Settings removes the handler; open Better Stats
-once after each reboot to start tracking manually while keeping rotation. The
-app offers to restart the reader after turning Autostart off because the
-firmware caches file-handler assignments. Turning it on needs no immediate
-restart: the open app already started the daemon, and the handler takes over
-after the next normal reboot.
-
-Note that the `eink-reader_with_<engine>.app` names in `extensions.cfg` are
-virtual — only `/ebrmain/bin/eink-reader.app` exists on disk — so the handler
-resolves the name to that binary and passes no engine flag.
-
-"Finished" books come from the firmware's own *mark as read* flag, so they match
-what you see in the Library.
-
-## Privacy
-
-Reading data stays on the device. There is no account and no telemetry. Network
-access is only used to check and download releases from
-[this fork's GitHub repository](https://github.com/Lithexf/ereader--better-2-stats):
-automatically at app launch when enabled by silently connecting to a configured
-Wi-Fi network, or when **Check now** is selected in Settings. Better Stats only
-**reads** the firmware database. It writes its own stats database and cover cache under
-`system/pbreadstats/`. While Autostart is enabled, it also creates a marked book
-handler under `system/bin/` and updates the user `extensions.cfg` (with a backup
-before the first change).
+- **Four tabs:** Overview (unfinished books + per-book stats), Streak (metrics +
+  heatmap), Calendar (daily reading), and Completed (finished-book covers,
+  days read, estimated time, session count).
+- **Per-book accuracy:** today's time, session average, pages/hour, and estimated
+  total reading time use the selected book's data. Midnight-split reads count as
+  one logical session.
+- **Automatic tracking:** the EPUB/FB2/CBZ handler starts a background daemon,
+  then runs the stock reader. It measures foreground reader time with a
+  monotonic clock, caps idle credit by page progress, and never writes to
+  `explorer-3.db`.
+- **Real covers and local stats:** EPUB/FB2/CBZ cover extraction, completion
+  state straight from the firmware Library, bilingual DE/EN UI.
+- **Safe OTA updates:** fork-hosted releases with digest/checksum validation,
+  atomic activation, rollback support, and an update toggle.
+- **Native feel:** Qt on compatible soft-float firmware, automatic InkView
+  fallback, hard-float InkView build, and a launcher icon installed on all paths.
 
 ## Install
 
-1. Download the `.zip` from the [latest release](https://github.com/Lithexf/ereader--better-2-stats/releases/latest).
-2. Connect your reader via USB and extract the ZIP into the reader's top-level
-   directory. It installs `applications/BetterStats.app` plus the versioned
-   binaries below `applications/betterstats/`.
-3. Eject the reader and open **BetterStats** once.
+1. Download the release ZIP and extract it into the reader's top-level
+   directory (or copy `BetterStats.app`, `betterstats/`, and `icons/` into the
+   existing `applications/` folder).
+2. Eject safely and open **BetterStats** once. Autostart and the launcher icon
+   are registered on first launch; restart the reader once if the old generic
+   icon is still cached.
+3. Later releases can be installed from **Settings → Check now**.
 
-This USB install is only required once. Later stable releases can be installed
-from **Settings → Check now**. Automatic update checks are on by default; at app
-launch they silently connect to a configured Wi-Fi network and ask before
-installing a new release. Choosing **Later** stores nothing, so the next launch
-checks again for the newest release. Confirmed updates require the GitHub
-SHA-256 asset digest and validate the bundled `SHA256SUMS` and `SCRIPTS.SHA256`
-before atomic activation and restarting Better Stats. PocketBook
-controls when Wi-Fi disconnects again. Switching automatic checks off does not
-disable the manual Wi-Fi update button; a manual check can show the connection
-dialog when needed.
+The launcher detects hard/soft-float ABI. Soft-float devices try Qt first and
+fall back to InkView if Qt cannot create its view. Autostart is enabled by
+default; turn it off in Settings if the file handler interferes with G-sensor
+rotation. See [docs/HANDOVER.md](docs/HANDOVER.md) for lifecycle and recovery
+details.
 
-The dispatcher detects soft-float versus hard-float from the firmware loader.
-On soft-float devices it starts Qt first and falls back to InkView only if Qt
-cannot create its root view. Startup decisions and errors are written to
-`system/pbreadstats/app.log` (rotated at 256 KiB).
+Reading data stays in `system/pbreadstats/`; network access is only to
+[this fork's GitHub repository](https://github.com/Lithexf/ereader--better-2-stats)
+for release checks/downloads, and firmware configuration edits are backed up.
 
-On first launch Better Stats also sets up EPUB/FB2/CBZ autostart, because the
-daemon otherwise does not start automatically after a reboot. It writes a
-marked handler to `system/bin/` and puts it ahead of the stock reader in the user
-`extensions.cfg`, backing that file up first
-(`extensions.cfg.betterstats-backup`). PDF and other file types are untouched.
-If KOReader is already associated with one of these formats, it remains the
-default and Better Stats is inserted directly before the stock reader. Autostart
-is enabled by default and can be disabled persistently in Settings. No immediate
-reboot is needed after installation or after enabling it: opening Better Stats
-has already started the daemon, and the handler is ready for the next normal
-reboot. Turning Autostart off shows a restart prompt so the firmware drops its
-cached handler.
+## Project layout
 
-When the Qt UI starts, it registers a custom launcher icon by adding one entry
-to `system/config/desktop/view.json` and saving a backup next to it
-(`view.json.betterstats-backup`). The icon is refreshed automatically on each
-launch when a new version ships an updated image. It appears after the reader
-rescans its apps (reboot if needed). InkView-only devices keep the default
-user-app icon.
+```text
+Better Stats
+|
++-- README.md                  project overview
++-- FORK_CHANGES.md            short changelog vs upstream
++-- VERSION                    current fork release
++-- Makefile / CMakeLists.txt  build, test, package
+|
++-- src/                       shared C core
+|   +-- tracker.c, daemon.c    sessions, midnight split, background daemon
+|   +-- stats_db.c, stats_model.c   SQL aggregates, view models, covers
+|   +-- updater.c, sha256.c    OTA release fetch, checksums, atomic install
+|   +-- autostart.c, file_handler_config.c
+|   +-- app_icons.c(.h)        shared launcher icon/view.json installer
+|   +-- app_icons_data.h       generated embedded BMP bytes
+|   \-- bs_*.c(.h), db_util.h  validation, time, logging, DB helpers
+|
++-- qt/                        Qt 6 / QML frontend (soft-float)
+|   +-- src/                   entrypoint, bridges, installer adapter
+|   \-- qml/                   views, Tr.qml, resources, BMP icons
+|
++-- inkview/                   Qt-free InkView UI + hard-float link stubs
++-- packaging/                 launcher, atomic activator, INSTALL.txt
++-- test/                      host tests, fuzz smoke, launcher tests
++-- tools/                     icon generator, Dockerfile, check scripts
++-- vendor/                    SQLite 3.55.0 + miniz 3.1.2 source
++-- docs/                      BUILDING, HANDOVER, KOREADER, images
++-- audit/                     audit reports, resolution plans, notes
+\-- to_install/                prebuilt test bundles
+    +-- fork-better-2-stats-v1.5.2-fork.33/   <-- test this bundle
+    \-- original-upstream-v1.4.5/              reference only
+```
 
-For a clean uninstall, first turn Autostart off in Settings and choose
-**Restart now**. Then delete `applications/BetterStats.app` and
-`applications/betterstats/`. The toggle removes Better Stats from
-`system/config/extensions.cfg` without overwriting other reader associations and
-deletes `system/bin/betterstats-handler.app`. If the Qt UI registered its custom
-icon, remove the `U_betterstats` entry from `system/config/desktop/view.json` and
-the two `applications/icons/betterstats*.bmp` files. The two
-`*.betterstats-backup` files can then be deleted; restore one only if you are sure
-the corresponding firmware configuration has not gained unrelated changes
-since installation. Reading statistics and settings remain in
-`system/pbreadstats/` until that folder is deleted.
+Runtime data flow:
 
-## Building
+```text
+stock reader <--> explorer-3.db (read-only)
+                       |
+                       v
+                 tracker / daemon ---> betterstats.db
+                                            |
+                                            v
+                             stats_model --> Qt QML UI
+                                         \--> InkView UI
+```
 
-See [BUILDING.md](BUILDING.md). In short: `make sdk` once, then `make package`
-builds Qt/InkView soft-float, InkView hard-float and the installable ZIP.
-`make test` runs the host-side logic and launcher tests.
+## Build and test
 
-## Credits
+```sh
+make sdk                  # fetch pinned PocketBook SDK (once)
+make package              # Qt + InkView + hard-float + installable ZIP
+make test                 # host suite
+make test-asan            # ASan/UBSan suite
+make fuzz-smoke           # validator smoke
+sh tools/check.sh         # regression tripwires
+```
 
-- Cross-compilation and the on-device Qt/InkView bridge build on
-  [fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6).
-- Bundles [SQLite 3.55.0](https://www.sqlite.org/) (public domain) and
-  [miniz 3.1.2](https://github.com/richgel999/miniz) (MIT) as source.
+Full toolchain, cross-build, icon, and packaging notes are in
+[docs/BUILDING.md](docs/BUILDING.md). Architecture and verification history lives
+in [docs/HANDOVER.md](docs/HANDOVER.md); KOReader coexistence is covered in
+[docs/KOREADER.md](docs/KOREADER.md).
 
-## License
+## Credits and license
 
-MIT — see [LICENSE](LICENSE).
+Cross-compilation and the Qt/InkView bridge build on
+[fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6).
+Bundles [SQLite 3.55.0](https://www.sqlite.org/) (public domain) and
+[miniz 3.1.2](https://github.com/richgel999/miniz) (MIT) as source.
 
-## Disclaimer
-
-Not affiliated with PocketBook. Use at your own risk. It only reads the firmware
-database. Its optional configuration edits are backed up, but you are
-installing third-party software on your device.
+MIT — see [LICENSE](LICENSE). Not affiliated with PocketBook; use at your own
+risk.
