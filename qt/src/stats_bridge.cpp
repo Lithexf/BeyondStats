@@ -1,7 +1,9 @@
 #include "stats_bridge.h"
 
 #include <cstdio>
+#include <functional>
 #include <memory>
+#include <utility>
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -24,6 +26,22 @@ namespace {
 
 constexpr int kUpdateErrSettings = -101;
 constexpr int kUpdateErrRestart = -102;
+
+/* QThread::create() routes through std::async/std::future. On the armel
+ * softfp target that instantiates futex symbols which the device's libstdc++
+ * does not export. A plain QThread subclass keeps the same worker-thread
+ * behavior without depending on that C++ runtime path. */
+class FunctionThread final : public QThread {
+public:
+    explicit FunctionThread(std::function<void()> function)
+        : function_(std::move(function)) {}
+
+protected:
+    void run() override { function_(); }
+
+private:
+    std::function<void()> function_;
+};
 
 QString coverUrl(const char *path)
 {
@@ -389,7 +407,7 @@ void StatsBridge::checkForUpdates(bool automatic)
         emit updateChanged();
     }
 
-    QThread *worker = QThread::create([res, connectMode] {
+    QThread *worker = new FunctionThread([res, connectMode] {
         res->result = bs_update_check(&res->info, connectMode);
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
@@ -431,7 +449,7 @@ void StatsBridge::installUpdate()
     updateBusy_ = true;
     setUpdateState("downloading");
 
-    QThread *worker = QThread::create([res] {
+    QThread *worker = new FunctionThread([res] {
         res->result = bs_update_install(&res->info);
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
@@ -444,7 +462,7 @@ void StatsBridge::installUpdate()
         }
         setUpdateState("restarting");
         auto restartRc = std::make_shared<int>(-1);
-        QThread *restartWorker = QThread::create([restartRc] {
+        QThread *restartWorker = new FunctionThread([restartRc] {
             *restartRc = bs_update_restart();
         });
         connect(restartWorker, &QThread::finished, restartWorker,

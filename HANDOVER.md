@@ -7,8 +7,8 @@
 ## Current State
 
 The work described in the resolution plan is implemented and committed on `main`.
-The working tree was clean when this handover was written. The final handover
-commit only adds this document.
+The handover was added in `89b3a16`; the armel linker follow-up commit also
+records that fix here.
 
 | Work package | Status | Commit / notes |
 |---|---|---|
@@ -54,6 +54,19 @@ commit only adds this document.
      strict date parser, including impossible dates such as `2024-02-31`.
    - Updated [test/test_stats_model.c](test/test_stats_model.c) to exercise the
      reading-books API instead of the removed single-current-book API.
+
+3. **Armel linker CI follow-up (this commit)**
+   - The first Linux CI run reached 100% linking of the Qt target, then failed
+     on armel with undefined `std::__atomic_futex_unsigned_base` symbols.
+   - `QThread::create()` in Qt 6.8 expands to `std::async`, whose `std::future`
+     implementation emits futex calls that the device's armel libstdc++ does
+     not export.
+   - Replaced the three `QThread::create()` calls in
+     [qt/src/stats_bridge.cpp](qt/src/stats_bridge.cpp) with a small
+     `FunctionThread : QThread` subclass. It preserves the worker-thread
+     behavior and `finished`/`deleteLater` cleanup without using
+     `std::async`/`std::future`.
+   - This needs a fresh CI run to confirm the link and subsequent package steps.
 
 ## Verification Already Performed
 
