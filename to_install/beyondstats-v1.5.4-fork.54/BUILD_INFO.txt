@@ -1,0 +1,18 @@
+Build commit: cf0003f022ee59c9b6e4fc5017121a6c0c2dc1df
+Version in manifest/current: v1.5.4-fork.54
+Version rationale: BeyondStats rebrand release; fork.54 matches the 54th repository commit.
+GitHub Actions run: 50876819954
+Workflow: CI
+Artifact: BeyondStats-package (id 17471082610)
+Package ZIP: BeyondStats-v1.5.4-fork.54.zip
+Package ZIP SHA-256: 9d42afb89ffb1af3ae83df693df6d96d73f8fda333a8d7c96ee30cdec3275da7
+
+Release file checksums:
+60b6d8a0bc7fac5a0d776bc0370587f406d3683ab070ab80247662bc88e7a4c4  beyondstats-qt-softfp
+a539b69a01a121902ebd0f0df91f08e119e97d3b998eb2531a74a0e162fbe86c  beyondstats-inkview-softfp
+5ebe75beb4077da119ef55da5242254c96c04a56eea98735dff827788107a684  beyondstats-inkview-hardfp
+8f75b2e6a26f21d67c093af0b5784046d6536de4c22761bb2f030fc331676e55  manifest
+
+Script checksums:
+1d91464e24e00aeaedb1f320d828d645ae35560805a9af860029e61ab462f150  BeyondStats.app
+c6ce41d9ed65be967ae2d9e2757917aa82a7cdba0a8c5a5c2503610a781427a8  activate-release

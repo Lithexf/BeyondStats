@@ -1,12 +1,12 @@
-Better Stats test bundles - WHICH ONE TO INSTALL
-=================================================
+BeyondStats test bundles - WHICH ONE TO INSTALL
+================================================
 
-For testing the Lithexf fork, install ONLY from:
+For testing BeyondStats, install ONLY from:
 
-    fork-better-2-stats-v1.5.3-fork.34/
+    beyondstats-v1.5.4-fork.54/
 
-That folder contains the fork build from commit 9ffa0d6 and the v1.5.3-fork.34
-installation instructions.
+That folder contains the BeyondStats build from commit cf0003f and the
+v1.5.4-fork.54 installation instructions.
 
 DO NOT install from:
 
@@ -17,14 +17,13 @@ nikljuel, kept only for reference/comparison. It does not include the fork
 fixes or the new Completed subpage. Its official ZIP and metadata are tracked;
 extracted ELF copies remain local because of GitHub push protection.
 
-Quick install of the fork build:
+Quick install:
   1. Open the reader's existing "applications" folder.
-  2. Copy "fork-better-2-stats-v1.5.3-fork.34/BetterStats.app" into it.
-  3. Copy "fork-better-2-stats-v1.5.3-fork.34/betterstats/" into it (merge/replace the old
-     betterstats folder if present).
-  4. Copy "fork-better-2-stats-v1.5.3-fork.34/icons/" into the existing applications folder
-     (as applications/icons; it contains betterstats.bmp and betterstats_f.bmp).
-  5. Eject safely and open BetterStats on the reader. If the desktop still shows a
-     cached generic icon, restart the reader once.
+  2. Copy BeyondStats.app, beyondstats/ and icons/ from the current bundle folder
+     into it (merge/replace the old folder if one exists).
+  3. Eject safely and open BeyondStats on the reader. If the desktop still shows
+     a cached generic icon, restart the reader once.
 
+Existing reading history is migrated automatically from system/pbreadstats to
+system/beyondstats on the first launch of this release.
 Do not copy both bundles to the reader.
