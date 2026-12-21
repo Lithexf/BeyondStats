@@ -381,8 +381,8 @@ These are environment facts, not repository requirements:
   [qt/qml/main.qml](../qt/qml/main.qml) — Qt autostart enum plumbing.
 - [inkview/main.c](../inkview/main.c) — InkView autostart enum usage and rendered
   settings description.
-- [.github/workflows/ci.yml](../.github/workflows/ci.yml) — Linux test/build/package
-  pipeline to run after pushing.
+- GitHub Actions workflow was removed at the owner's request; use the local
+  `make test` / build targets and the verification commands above.
 - `to_install/README_FIRST.txt` — identifies the fork build vs the original
   upstream reference bundle; `to_install/beyondstats-v1.5.6-fork.59/README_FIRST.txt`
   has installation instructions and validation hashes.

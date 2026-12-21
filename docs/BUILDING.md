@@ -24,9 +24,9 @@ The builds run in Docker, so no host Qt or ARM toolchain is required.
   `-DSQLITE_DQS=0`, so no host `libsqlite3-dev` package is required.
 - Optional: **Python 3 + Pillow** only if you want to regenerate the icons.
 
-GitHub Actions CI (`.github/workflows/ci.yml`) automatically runs `make test`,
-`make sdk`, `make qt`, `make hardfp`, and `make package` on Linux and uploads
-the resulting `BeyondStats-*.zip` artifact.
+Automatic GitHub Actions CI is not enabled. Run `make test`, `make sdk`,
+`make qt`, `make hardfp`, and `make package` directly on a Linux host (the
+same commands the former workflow used).
 
 ## One-time setup
 

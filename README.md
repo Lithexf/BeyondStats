@@ -11,6 +11,12 @@ Fork of [nikljuel/better-stats](https://github.com/nikljuel/better-stats). See
 > builds include Qt and InkView fallback UIs; hard-float builds target
 > PB1030/RK3566 hardware.
 
+## Versioning
+
+Release names follow the commit count: **f65** means the release was built from
+the 65th commit (`Fork + 65`). The installed app still shows simply
+**BeyondStats** — release numbers appear only in tags and package names.
+
 ## Fork highlights
 
 This fork is based on upstream v1.4.5 and adds:
@@ -21,9 +27,7 @@ This fork is based on upstream v1.4.5 and adds:
 - **Reliable sessions** — midnight splits count once, short accidental opens do not skew averages, and reading days are deduplicated.
 - **Working launcher** — app dispatcher, soft-/hard-float launch paths, Qt crash-loop fallback, autostart handling, and an installed launcher logo.
 - **Hardened tracking and updates** — monotonic/idle-safe tracking, database recovery and backups, safer cover extraction, fork-owned OTA with digest/checksum verification and rollback.
-- **Modern foundations** — refreshed SQLite/miniz dependencies, updated UI fixes, live refresh, and CI with tests, sanitizers, fuzzing smoke, and ShellCheck.
-
-This fork follows the release-name of "version number = the number of the commit when it was made" ie. published at 65th commit is f65 (cuz. Fork+65)
+- **Modern foundations** — refreshed SQLite/miniz dependencies, updated UI fixes, live refresh, and local test targets with sanitizers, fuzzing smoke, and ShellCheck.
 
 The copy-ready changelog is in [FORK_CHANGES.md](FORK_CHANGES.md).
 

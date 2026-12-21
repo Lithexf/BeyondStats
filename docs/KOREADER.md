@@ -27,9 +27,9 @@ Automated coverage includes KOReader marker-only files (including the reported
 `#koreader\n#beyondstats` file without a trailing newline), partial overrides,
 real KOReader associations, third-party readers, repeated preparation,
 disabling, malformed entries, and live execution of the generated handler
-against mock readers. `make test` runs these host checks, while the CI workflow
-builds the Qt, InkView soft-float/hard-float, and package targets. The device
-checks below are still outstanding.
+against mock readers. `make test` runs these host checks; build the Qt, InkView
+soft-float/hard-float, and package targets locally. The device checks below
+are still outstanding.
 
 ## Not implemented
 
