@@ -5,6 +5,7 @@
 struct AutostartStatus {
     bool enabled = false;
     bool available = false;
+    int thirdPartyReader = 0;
     QString message;
 };
 

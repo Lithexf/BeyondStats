@@ -119,6 +119,7 @@ AutostartStatus fromCore(const bs_autostart_status &source)
     AutostartStatus out;
     out.enabled = source.enabled != 0;
     out.available = source.available != 0;
+    out.thirdPartyReader = source.third_party_reader;
     out.message = QString::fromUtf8(source.message);
     return out;
 }

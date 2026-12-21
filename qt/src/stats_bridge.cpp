@@ -53,6 +53,7 @@ QVariantMap autostartMap(const AutostartStatus &status)
     QVariantMap out;
     out[QStringLiteral("enabled")] = status.enabled;
     out[QStringLiteral("available")] = status.available;
+    out[QStringLiteral("thirdPartyReader")] = status.thirdPartyReader;
     out[QStringLiteral("message")] = status.message;
     return out;
 }

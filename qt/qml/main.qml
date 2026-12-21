@@ -481,8 +481,7 @@ Window {
             styledFont: FontStyles.BodyS
             color: GlobalValues.defaultDisabledTextColor
             wrapMode: Text.Wrap
-            text: settingsDialog.status.message === "KOReader association detected"
-                  || settingsDialog.status.message === "Another reader is registered"
+            text: settingsDialog.status.thirdPartyReader !== 0
                 ? settingsDialog.status.enabled === true
                   ? Tr.t("Der andere Reader bleibt Standard. Der Better-Stats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
                          "The other reader remains the default. The Better Stats handler is also installed before the stock reader.")
@@ -497,8 +496,7 @@ Window {
 
         StyledText {
             readonly property bool isThirdPartyNote:
-                settingsDialog.status.message === "KOReader association detected"
-                || settingsDialog.status.message === "Another reader is registered"
+                settingsDialog.status.thirdPartyReader !== 0
             visible: settingsDialog.status.message !== ""
                      && (!isThirdPartyNote || settingsDialog.status.enabled !== true)
             width: parent.width
@@ -507,10 +505,10 @@ Window {
                    ? GlobalValues.defaultDisabledTextColor
                    : GlobalValues.defaultTextColor
             wrapMode: Text.Wrap
-            text: settingsDialog.status.message === "KOReader association detected"
+            text: settingsDialog.status.thirdPartyReader === 1
                 ? Tr.t("KOReader ist eingetragen. Beim Aktivieren bleibt KOReader Standard.",
                        "KOReader is registered. Enabling keeps it as the default.")
-                : settingsDialog.status.message === "Another reader is registered"
+                : settingsDialog.status.thirdPartyReader === 2
                 ? Tr.t("Ein anderer Reader ist eingetragen. Beim Aktivieren bleibt er Standard.",
                        "Another reader is registered. Enabling keeps it as the default.")
                 : Tr.t("Grund: ", "Reason: ") + settingsDialog.status.message

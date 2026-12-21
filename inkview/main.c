@@ -1546,9 +1546,7 @@ static const char *update_error_text(void)
 
 static const char *settings_autostart_desc(void)
 {
-    int mixed_reader = !strcmp(app.autostart.message,
-                               "KOReader association detected")
-        || !strcmp(app.autostart.message, "Another reader is registered");
+    int mixed_reader = app.autostart.third_party_reader != BS_READER_NONE;
     if (mixed_reader) {
         return app.autostart.enabled
             ? tr("Der andere Reader bleibt Standard. Der Better-Stats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
