@@ -1,0 +1,17 @@
+Build commit: 3cace1e2bda0f041a918ce86fe9ff05e1f3aa4fe
+Version in manifest/current: 3cace1e
+GitHub Actions run: 50820458971
+Workflow: CI
+Artifact: BetterStats-package (id 17446806552)
+Package ZIP: BetterStats-3cace1e.zip
+Package ZIP SHA-256: d4f438dc6274e92e74275e3f91ae81e15863f6fa07213600f041e07a9d65719d
+
+Release file checksums:
+8ed931c25dd10e3b0bdb58fc9beaf75be236d5888b4228e46eaa36299b3f729b  betterstats-qt-softfp
+b6893d23ac3cde7c715ba693c3d5cee256b9a3ddb3f729a03109cea4e00a2b83  betterstats-inkview-softfp
+c50a520c468a44b8cc93759bab9e047dd18a0be3637dced17b1177318b273ec1  betterstats-inkview-hardfp
+7b51bdd0487bcefeaec38c667c420ed31408d215cd5f3420b9c1ddd37fe89fd4  manifest
+
+Script checksums:
+8b28aba912d8a87cacc96c6bb04bc814cf56674bc18c409b6f2065c4e4d9a67f  BetterStats.app
+2d6994bd61cfb4f3d691858994f0a84553e56bd521c0ef566be2a8e55664f6de  activate-release
