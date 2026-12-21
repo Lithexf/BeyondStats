@@ -17,8 +17,10 @@ fail_if_found() {
     fi
 }
 
+# Only runtime/build inputs matter here. Documentation legitimately links to
+# the upstream repository (README credits) and must not trip the OTA check.
 fail_if_found "upstream OTA URL returned" \
-    grep -R -I -q -n 'nikljuel/better-stats' src test qt inkview packaging Makefile CMakeLists.txt README.md BUILDING.md KOREADER.md
+    grep -R -I -q -n 'nikljuel/better-stats' src test qt inkview packaging Makefile CMakeLists.txt
 fail_if_found "processEvents in Qt stats bridge" \
     grep -q -n 'processEvents(' qt/src/stats_bridge.cpp
 fail_if_found "truncating QIODevice in Qt installer" \
