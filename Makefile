@@ -108,6 +108,13 @@ test-asan:
 	$(MAKE) test BUILD=build-asan \
 	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
 
+# Short deterministic mutation smoke for the fuzz-friendly validators.
+fuzz-smoke:
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/fuzz_smoke \
+	  test/fuzz/fuzz_smoke.c src/bs_validate.c
+	./$(BUILD)/fuzz_smoke
+
 # ---- Build the app (single ELF, links the device's Qt at runtime) ----
 qt:
 	docker run --rm -v "$(CURDIR):/src" -w /src $(QT_IMG) bash -c '\
@@ -186,4 +193,4 @@ icons:
 clean:
 	rm -rf build build-asan build-qt build-hardfp build-package
 
-.PHONY: sdk test test-asan qt hardfp package deploy icons clean
+.PHONY: sdk test test-asan fuzz-smoke qt hardfp package deploy icons clean

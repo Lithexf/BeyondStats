@@ -33,6 +33,9 @@ jobs:
       - name: Run regression tripwires
         run: sh tools/check.sh
 
+      - name: Run fuzz smoke
+        run: make fuzz-smoke
+
       - name: ShellCheck scripts
         run: |
           command -v shellcheck >/dev/null 2>&1 || {

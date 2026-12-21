@@ -43,7 +43,8 @@ tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
   `-DBS_USE_WAL`; busy timeout is 5000 ms; pre-migration backup + test added.
 - **WP-06** — daemon uses `CLOCK_MONOTONIC` only and closes inherited fds.
 - **WP-07** — cover limit reduced to 8 MiB and ZIP entry names validated.
-  ZIP compression-ratio cap added; fuzz harnesses remain unimplemented.
+  ZIP compression-ratio cap added; `make fuzz-smoke` now mutates validator
+  inputs. Full extractor/parser fuzz coverage remains unimplemented.
 - **WP-08** — added cross-tab consistency test; performance benchmark remains
   unimplemented.
 - **WP-09** — existing handler/parser behavior remains green; ShellCheck clean.

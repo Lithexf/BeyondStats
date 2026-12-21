@@ -79,8 +79,9 @@ exists in the supplied file.
   verification and junk-entry tests remain green.
 - Added explicit ZIP compression-ratio rejection (200x plus 64 KiB slack) in
   central archives and CBZ/FB2 scans.
-- Not added in this pass: libFuzzer/AFL harnesses and sustained
-  `make fuzz-smoke` corpus runs.
+- Added deterministic `make fuzz-smoke` mutation smoke for all validator
+  entry points. Full libFuzzer/AFL coverage of extractors and parsers remains
+  unimplemented.
 
 ## WP-08 — Model correctness and performance — PARTIAL
 - Existing exact-title, reading-day threshold, future-date streak, unread
