@@ -103,7 +103,7 @@ v1.4.5 is kept separately as the reference baseline.
 
 The v1 plan is fully implemented. The v2 re-audit is on branch
 `resolution/main`; its implemented work is verified by GitHub Actions run
-`50879680447` and the refreshed `v1.5.6-fork.59` install bundle is in `to_install/`.
+`50881605569` and the refreshed `v1.5.6-fork.59` install bundle is in `to_install/`.
 The supplied v2 file ends after WP-09, so WP-10 through WP-17 are not defined
 and cannot be executed from it; exact status and remaining partial gates are
 tracked in [audit/resolution/LEDGER.md](../audit/resolution/LEDGER.md).
@@ -178,10 +178,10 @@ tracked in [audit/resolution/LEDGER.md](../audit/resolution/LEDGER.md).
   If a completed book has no `npage` or no session
   rows its time/days remain safely zero/raw. Qt QML runtime and PocketBook
   on-device rendering still need the CI/device smoke checks below.
-- **Build verification:** GitHub Actions run `50879680447` on `5aff4bf`
+- **Build verification:** GitHub Actions run `50881605569` on `6019d4a`
   passed Linux host tests, ASan/UBSan, tripwires, ShellCheck, Qt soft-float,
   InkView soft/hard-float compile, and packaging. The `to_install/` v1.5.6-fork.59
-  bundle was refreshed from artifact `17473000129`.
+  bundle was refreshed from artifact `17473905609`.
 
 ### Resolution Plan v2 re-audit
 
@@ -293,15 +293,15 @@ Additional checks performed:
 
 ### Linux CI build and package evidence
 
- - Latest verified workflow run: `50879680447`, commit
- `5aff4bf296b0ba952ea7249e2965e41c07e29634`.
+- Latest verified workflow run: `50881605569`, commit
+`6019d4a1f79e2af49e1528338dc7ee4b49758047`.
 - `Host tests`: success — Linux host suite, ASan/UBSan target, tripwires, and
   ShellCheck.
 - `Build and package release`: success — SDK fetch, `make qt`, `make hardfp`,
   `make package`, and artifact upload.
-- Artifact `BeyondStats-package` (id `17473000129`) contains
+- Artifact `BeyondStats-package` (id `17473905609`) contains
   `BeyondStats-v1.5.6-fork.59.zip`, SHA-256
-`e127cc2e270c49fe435ffe7fb21acaa179a5fa711badcfb3067edae79a06a6a0`.
+`139cfbefc0dc5c08a4b40e22a90a31fecad723c6478ab021de74b1531fb709ce`.
 - The refreshed bundle was flattened into `to_install/` and re-validated:
   both script checksums and all four `SHA256SUMS` entries match; the three
   executables are ARM EABI5 ELF files (two soft-float, one hard-float with VFP
