@@ -46,7 +46,7 @@ static int64_t monotonic_seconds(void)
 
 static int configured_poll_seconds(void)
 {
-    const char *env = getenv("BETTERSTATS_POLL_SECONDS");
+    const char *env = getenv("BEYONDSTATS_POLL_SECONDS");
     if (!env || !*env)
         return POLL_SECONDS;
     char *end = NULL;
@@ -90,14 +90,14 @@ static int daemon_pid_matches(int pid)
     if (!arg1)
         return 0;
 
-    /* Verify argv[0] basename contains "betterstats" to prevent matching
+    /* Verify argv[0] basename contains "beyondstats" to prevent matching
      * unrelated daemons on PID reuse. */
     const char *base = cmdline;
     for (const char *p = cmdline; p < arg1; ++p)
         if (*p == '/')
             base = p + 1;
     size_t base_len = (size_t)(arg1 - base);
-    if (!contains_ci(base, base_len, "betterstats"))
+    if (!contains_ci(base, base_len, "beyondstats"))
         return 0;
 
     static const char expected[] = "--daemon";

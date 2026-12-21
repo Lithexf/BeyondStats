@@ -1,6 +1,8 @@
-# Better Stats Fork — Changes from Upstream
+# BeyondStats — Changes from Upstream
 
-*Compared with upstream BetterStats v1.4.5; current build: `v1.5.3-fork.34`.*
+*Compared with upstream BetterStats v1.4.5; current build: `v1.5.4-fork.54`.*
+
+- **New name: BeyondStats** — fully renamed app, launcher IDs/icons, release packages, executables, environment variables, and user-facing documents; reading history is migrated automatically from the old data directory.
 
 - **New Completed shelf** — replaced the Year tab with a responsive cover grid and per-book detail: days read, estimated completion time (i have installed the app while i was 40% into a book, so i made function that is able to estimate the reading speed from before i had the app - meaning it can calculate the reading time, even if it wasnt recorded), and session count.
 - **Truly per-book Overview** — today’s time, average session, and pages/hour follow the selected book; missing pace shows `—`, not another book’s speed.

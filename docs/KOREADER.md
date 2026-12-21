@@ -8,23 +8,23 @@ The current change only covers coexistence with KOReader's PocketBook file
 associations:
 
 - A user `system/config/extensions.cfg` is treated as a partial override. For
-  EPUB, FB2 and CBZ, Better Stats uses the user entry when present and otherwise
+  EPUB, FB2 and CBZ, BeyondStats uses the user entry when present and otherwise
   inherits the firmware entry from `/ebrmain/config/extensions.cfg`.
 - Existing comments, unrelated entries and reader order are preserved. The
   original user configuration is backed up before it is changed.
-- `betterstats-handler.app` is placed immediately before the first stock
+- `beyondstats-handler.app` is placed immediately before the first stock
   `eink-reader*.app`. A preceding KOReader or other third-party reader therefore
   remains the default.
 - When selected through "Open with", the handler only searches entries after
   itself before falling back to the stock reader. This avoids opening KOReader
-  again through the Better Stats entry.
+  again through the BeyondStats entry.
 - Autostart status and both UIs describe this mixed-reader setup instead of
   disabling the setting whenever KOReader is present.
 - Malformed user entries fail visibly instead of silently falling back to the
   firmware configuration.
 
 Automated coverage includes KOReader marker-only files (including the reported
-`#koreader\n#betterstats` file without a trailing newline), partial overrides,
+`#koreader\n#beyondstats` file without a trailing newline), partial overrides,
 real KOReader associations, third-party readers, repeated preparation,
 disabling, malformed entries, and live execution of the generated handler
 against mock readers. `make test` runs these host checks, while the CI workflow
@@ -35,7 +35,7 @@ checks below are still outstanding.
 
 - No read-only import from KOReader's `statistics.sqlite3`.
 - No import consent, settings switch, combined statistics, or removal of an
-  imported Better Stats copy.
+  imported BeyondStats copy.
 - No daemon pause/resume based on `/tmp/koreader.pid`.
 - No live KOReader progress, close, or completion bridge/plugin.
 - No writes to KOReader data or PocketBook's `explorer-3.db` are planned.
@@ -45,18 +45,18 @@ checks below are still outstanding.
 This has not yet been validated on a PocketBook Era Lite. Do not advertise or
 release it until these checks pass:
 
-1. Install KOReader before and after Better Stats.
+1. Install KOReader before and after BeyondStats.
 2. Change KOReader file associations after both installation orders.
 3. Confirm that a normal tap opens the configured default reader.
-4. Confirm that "Open with -> Better Stats" opens the stock reader and tracks
+4. Confirm that "Open with -> BeyondStats" opens the stock reader and tracks
    it without looping back to KOReader.
 5. Check restart caching, display names, and G-sensor rotation.
 
 KOReader may rewrite the user `extensions.cfg` when its associations change and
-remove the Better Stats hook. The intended recovery is that the next Better
+remove the BeyondStats hook. The intended recovery is that the next Better
 Stats launch repairs only its own entry; this still needs the device test.
 Also, when KOReader precedes the handler, a normal tap starts KOReader directly,
-so the Better Stats handler and daemon do not run for that opening.
+so the BeyondStats handler and daemon do not run for that opening.
 
 ## Later phases
 

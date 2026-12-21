@@ -17,7 +17,7 @@
 #define CONFIG_PATH CONFIG_DIR "/extensions.cfg"
 #define SYSTEM_CONFIG_PATH CONFIG_DIR "/system-extensions.cfg"
 #define BACKUP_PATH CONFIG_DIR "/extensions.cfg.backup"
-#define HANDLER_PATH_TEST BIN_DIR "/betterstats-handler.app"
+#define HANDLER_PATH_TEST BIN_DIR "/beyondstats-handler.app"
 #define DISABLED_PATH STATS_PATH "/autostart-disabled"
 #define INVOKED_LOG ROOT "/invoked.log"
 
@@ -61,11 +61,11 @@ static void run_handler(const char *book_arg, char *out, size_t out_size)
     pid_t pid = fork();
     assert(pid >= 0);
     if (pid == 0) {
-        setenv("BETTERSTATS_APP", MOCK_BIN_DIR "/BetterStats.app", 1);
-        setenv("BETTERSTATS_USER_EXTENSIONS", CONFIG_PATH, 1);
-        setenv("BETTERSTATS_SYSTEM_EXTENSIONS", SYSTEM_CONFIG_PATH, 1);
-        setenv("BETTERSTATS_APP_DIRS", MOCK_BIN_DIR, 1);
-        setenv("BETTERSTATS_FALLBACK_READER", MOCK_BIN_DIR "/eink-reader.app", 1);
+        setenv("BEYONDSTATS_APP", MOCK_BIN_DIR "/BeyondStats.app", 1);
+        setenv("BEYONDSTATS_USER_EXTENSIONS", CONFIG_PATH, 1);
+        setenv("BEYONDSTATS_SYSTEM_EXTENSIONS", SYSTEM_CONFIG_PATH, 1);
+        setenv("BEYONDSTATS_APP_DIRS", MOCK_BIN_DIR, 1);
+        setenv("BEYONDSTATS_FALLBACK_READER", MOCK_BIN_DIR "/eink-reader.app", 1);
         execl("/bin/sh", "sh", HANDLER_PATH_TEST, book_arg, (char *)NULL);
         _exit(127);
     }
@@ -104,9 +104,9 @@ int main(void)
     assert(status.third_party_reader == BS_READER_NONE);
     assert(access(HANDLER_PATH_TEST, X_OK) == 0);
     char *config = read_text(CONFIG_PATH);
-    assert(strstr(config, "fb2:@FB2_file:1:betterstats-handler.app,eink-reader.app"));
-    assert(strstr(config, "epub:@EPUB_file:1:betterstats-handler.app,eink-reader_with_blink.app"));
-    assert(strstr(config, "cbz:@CBZ_file:1:betterstats-handler.app,eink-reader.app"));
+    assert(strstr(config, "fb2:@FB2_file:1:beyondstats-handler.app,eink-reader.app"));
+    assert(strstr(config, "epub:@EPUB_file:1:beyondstats-handler.app,eink-reader_with_blink.app"));
+    assert(strstr(config, "cbz:@CBZ_file:1:beyondstats-handler.app,eink-reader.app"));
     free(config);
 
     assert(rmdir(STATS_PATH) == 0);
@@ -123,7 +123,7 @@ int main(void)
     assert(access(DISABLED_PATH, F_OK) == 0);
     assert(access(HANDLER_PATH_TEST, F_OK) != 0);
     config = read_text(CONFIG_PATH);
-    assert(strstr(config, "betterstats-handler.app") == NULL);
+    assert(strstr(config, "beyondstats-handler.app") == NULL);
     free(config);
 
     assert(bs_autostart_prepare(&status));
@@ -139,7 +139,7 @@ int main(void)
      * disabled. Missing formats must inherit their firmware entries without
      * discarding either KOReader's marker or unrelated comments. */
     reset_files();
-    const char *markers = "#koreader\n#betterstats";
+    const char *markers = "#koreader\n#beyondstats";
     write_text(CONFIG_PATH, markers);
     bs_autostart_get(&status);
     assert(!status.enabled && status.available);
@@ -148,11 +148,11 @@ int main(void)
     config = read_text(CONFIG_PATH);
     assert(strstr(config, markers) == config);
     assert(strstr(config,
-        "epub:@EPUB_file:1:betterstats-handler.app,eink-reader_with_blink.app"));
+        "epub:@EPUB_file:1:beyondstats-handler.app,eink-reader_with_blink.app"));
     assert(strstr(config,
-        "fb2:@FB2_file:1:betterstats-handler.app,eink-reader.app"));
+        "fb2:@FB2_file:1:beyondstats-handler.app,eink-reader.app"));
     assert(strstr(config,
-        "cbz:@CBZ_file:1:betterstats-handler.app,eink-reader.app"));
+        "cbz:@CBZ_file:1:beyondstats-handler.app,eink-reader.app"));
     char *unchanged = strdup(config);
     assert(unchanged != NULL);
     free(config);
@@ -165,7 +165,7 @@ int main(void)
     assert(strcmp(backup, markers) == 0);
     free(backup);
     char *handler = read_text(HANDLER_PATH_TEST);
-    assert(strstr(handler, "# Better Stats autostart v3"));
+    assert(strstr(handler, "# BeyondStats autostart v3"));
     assert(strstr(handler, "after_self=0"));
     free(handler);
 
@@ -173,11 +173,11 @@ int main(void)
     assert(!status.enabled);
     config = read_text(CONFIG_PATH);
     assert(strstr(config, markers) == config);
-    assert(strstr(config, "betterstats-handler.app") == NULL);
+    assert(strstr(config, "beyondstats-handler.app") == NULL);
     free(config);
 
-    /* When KOReader owns a format, keep it first and put Better Stats directly
-     * before the stock reader so selecting Better Stats uses the stock path. */
+    /* When KOReader owns a format, keep it first and put BeyondStats directly
+     * before the stock reader so selecting BeyondStats uses the stock path. */
     reset_files();
     const char *mixed =
         "#koreader\n"
@@ -192,7 +192,7 @@ int main(void)
     assert(strstr(config,
         "pdf:@PDF_file:1:koreader.app,eink-reader.app:ICON_PDF"));
     assert(strstr(config,
-        "epub:@EPUB_file:1:koreader.app,betterstats-handler.app,eink-reader.app"));
+        "epub:@EPUB_file:1:koreader.app,beyondstats-handler.app,eink-reader.app"));
     free(config);
     backup = read_text(BACKUP_PATH);
     assert(strcmp(backup, mixed) == 0);
@@ -203,7 +203,7 @@ int main(void)
     config = read_text(CONFIG_PATH);
     assert(strstr(config,
         "epub:@EPUB_file:1:koreader.app,eink-reader.app:ICON_EPUB"));
-    assert(strstr(config, "betterstats-handler.app") == NULL);
+    assert(strstr(config, "beyondstats-handler.app") == NULL);
     free(config);
 
     reset_files();
@@ -215,7 +215,7 @@ int main(void)
     assert(strcmp(status.message, "Another reader is registered") == 0);
     config = read_text(CONFIG_PATH);
     assert(strstr(config,
-        "plato.app,betterstats-handler.app,eink-reader.app"));
+        "plato.app,beyondstats-handler.app,eink-reader.app"));
     free(config);
 
     /* A present but malformed user entry is not silently shadowed by the
@@ -252,10 +252,10 @@ int main(void)
     bs_autostart_set(0, &status);
     assert(access(DISABLED_PATH, F_OK) != 0);
 
-    /* Live execution of generated betterstats-handler.app on Book.FB2,
+    /* Live execution of generated beyondstats-handler.app on Book.FB2,
      * KOReader partial overrides, and eink-reader_with_blink.app. */
     reset_files();
-    write_exec_script(MOCK_BIN_DIR "/BetterStats.app", "#!/bin/sh\nexit 0\n");
+    write_exec_script(MOCK_BIN_DIR "/BeyondStats.app", "#!/bin/sh\nexit 0\n");
     write_exec_script(MOCK_BIN_DIR "/eink-reader.app",
                       "#!/bin/sh\nprintf 'eink-reader:%s' \"$1\" > " INVOKED_LOG "\n");
     write_exec_script(MOCK_BIN_DIR "/eink-reader_with_blink.app",
@@ -283,8 +283,8 @@ int main(void)
 
     /* Case 2: Uppercase Book.FB2, Book.FB2.ZIP, Book.FB2.GZ match fb2: */
     write_text(CONFIG_PATH,
-               "fb2:@FB2_file:1: betterstats-handler.app , ../evil.app , fb2-reader.app :ICON_FB2\r\n"
-               "epub:@EPUB_file:1:betterstats-handler.app,eink-reader_with_blink.app:ICON_EPUB\r\n");
+               "fb2:@FB2_file:1: beyondstats-handler.app , ../evil.app , fb2-reader.app :ICON_FB2\r\n"
+               "epub:@EPUB_file:1:beyondstats-handler.app,eink-reader_with_blink.app:ICON_EPUB\r\n");
     run_handler("/books/Book.FB2", invoked, sizeof(invoked));
     assert(strcmp(invoked, "fb2-reader:/books/Book.FB2") == 0);
     run_handler("/books/Book.FB2.ZIP", invoked, sizeof(invoked));
@@ -295,11 +295,11 @@ int main(void)
     /* Case 3: KOReader partial override (user config lacks fb2:) falls back to system config */
     write_text(CONFIG_PATH,
                "#koreader\n"
-               "epub:@EPUB_file:1:koreader.app,betterstats-handler.app,eink-reader.app:ICON_EPUB\n");
+               "epub:@EPUB_file:1:koreader.app,beyondstats-handler.app,eink-reader.app:ICON_EPUB\n");
     run_handler("/books/Partial.FB2", invoked, sizeof(invoked));
     assert(strcmp(invoked, "fb2-reader:/books/Partial.FB2") == 0);
 
-    /* Case 4: User config lacks betterstats-handler.app on epub: falls back to system config */
+    /* Case 4: User config lacks beyondstats-handler.app on epub: falls back to system config */
     write_text(CONFIG_PATH,
                "#koreader\n"
                "epub:@EPUB_file:1:koreader.app:ICON_EPUB\n");

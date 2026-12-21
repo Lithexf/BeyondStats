@@ -85,7 +85,7 @@ static pid_t spawn_daemon(const char *exe)
         execl(exe, exe, "--daemon", (char *)NULL);
         _exit(127);
     }
-    write_cmdline_args(child, "/mnt/ext1/applications/betterstats/betterstats-inkview-softfp",
+    write_cmdline_args(child, "/mnt/ext1/applications/beyondstats/beyondstats-inkview-softfp",
                        "--daemon");
     return child;
 }
@@ -125,8 +125,8 @@ int main(int argc, char **argv)
     remove_cmdline(MOCK_READER_PID);
 
     /* Empty env variables must fall back to compiled defaults (AUD-039). */
-    assert(setenv("BETTERSTATS_DB", "", 1) == 0);
-    assert(setenv("BETTERSTATS_EXPLORER_DB", "", 1) == 0);
+    assert(setenv("BEYONDSTATS_DB", "", 1) == 0);
+    assert(setenv("BEYONDSTATS_EXPLORER_DB", "", 1) == 0);
     assert(strcmp(stats_db_path(), STATS_DB) == 0);
     assert(strcmp(explorer_db_path(), EXPLORER_DB) == 0);
 
@@ -145,7 +145,7 @@ int main(int argc, char **argv)
         assert(fclose(pf) == 0);
 
         assert(stop_daemon() == 0);
-        assert(kill(dummy, 0) == 0); /* Still alive: not mistaken for betterstats */
+        assert(kill(dummy, 0) == 0); /* Still alive: not mistaken for beyondstats */
         kill(dummy, SIGKILL);
         waitpid(dummy, NULL, 0);
         remove_cmdline(dummy);
@@ -153,9 +153,9 @@ int main(int argc, char **argv)
 
     FILE *explorer = fopen(EXPLORER_DB_TEST, "wb");
     assert(explorer != NULL && fclose(explorer) == 0);
-    assert(setenv("BETTERSTATS_DB", STATS_DB_TEST, 1) == 0);
-    assert(setenv("BETTERSTATS_EXPLORER_DB", EXPLORER_DB_TEST, 1) == 0);
-    unsetenv("BETTERSTATS_POLL_SECONDS");
+    assert(setenv("BEYONDSTATS_DB", STATS_DB_TEST, 1) == 0);
+    assert(setenv("BEYONDSTATS_EXPLORER_DB", EXPLORER_DB_TEST, 1) == 0);
+    unsetenv("BEYONDSTATS_POLL_SECONDS");
 
     /* Test 1: Singleton lock + fast SIGTERM (< 1.0 s) across repeated cycles. */
     for (int cycle = 0; cycle < 3; ++cycle) {
@@ -220,7 +220,7 @@ int main(int argc, char **argv)
         sqlite3_close(exp);
     }
 
-    assert(setenv("BETTERSTATS_POLL_SECONDS", "1", 1) == 0);
+    assert(setenv("BEYONDSTATS_POLL_SECONDS", "1", 1) == 0);
     write_cmdline_args(MOCK_READER_PID, "/ebrmain/bin/eink-reader.app",
                        "/mnt/ext1/books/demo.epub");
 

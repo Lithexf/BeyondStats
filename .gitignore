@@ -1,8 +1,8 @@
 # Build output
 build*/
 *.app
-!packaging/BetterStats.app
-!to_install/fork-better-2-stats-v1.5.3-fork.34/BetterStats.app
+!packaging/BeyondStats.app
+!to_install/beyondstats-v1.5.4-fork.54/BeyondStats.app
 !to_install/original-upstream-v1.4.5/BetterStats.app
 
 # The upstream reference is tracked as the official ZIP + text metadata. Its

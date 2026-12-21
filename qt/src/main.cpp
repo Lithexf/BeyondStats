@@ -101,7 +101,7 @@ int main(int argc, char *argv[])
     if (engine.rootObjects().isEmpty())
         return 1;
 
-    const QByteArray readyPath = qgetenv("BETTERSTATS_READY_FILE");
+    const QByteArray readyPath = qgetenv("BEYONDSTATS_READY_FILE");
     if (!readyPath.isEmpty()) {
         QFile ready(QString::fromUtf8(readyPath));
         if (ready.open(QIODevice::WriteOnly | QIODevice::Truncate))

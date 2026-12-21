@@ -27,21 +27,21 @@
 
 extern char **environ;
 
-#ifndef BETTERSTATS_INSTALL_ROOT
-#define BETTERSTATS_INSTALL_ROOT "/mnt/ext1"
+#ifndef BEYONDSTATS_INSTALL_ROOT
+#define BEYONDSTATS_INSTALL_ROOT "/mnt/ext1"
 #endif
 
-#ifndef BETTERSTATS_GITHUB_REPO
-#define BETTERSTATS_GITHUB_REPO "Lithexf/ereader--better-2-stats"
+#ifndef BEYONDSTATS_GITHUB_REPO
+#define BEYONDSTATS_GITHUB_REPO "Lithexf/BeyondStats"
 #endif
 
 #define API_URL \
-    "https://api.github.com/repos/" BETTERSTATS_GITHUB_REPO "/releases/latest"
+    "https://api.github.com/repos/" BEYONDSTATS_GITHUB_REPO "/releases/latest"
 #define RELEASE_DOWNLOAD_PREFIX \
-    "https://github.com/" BETTERSTATS_GITHUB_REPO "/releases/download/"
+    "https://github.com/" BEYONDSTATS_GITHUB_REPO "/releases/download/"
 
-#ifndef BETTERSTATS_RELEASE_NOTES_VERSION
-#define BETTERSTATS_RELEASE_NOTES_VERSION ""
+#ifndef BEYONDSTATS_RELEASE_NOTES_VERSION
+#define BEYONDSTATS_RELEASE_NOTES_VERSION ""
 #endif
 
 #define MAX_JSON_BYTES       (1024 * 1024)
@@ -50,7 +50,7 @@ extern char **environ;
 #define MAX_LOG_BYTES        (256 * 1024)
 
 /* Filled immediately before a release; empty version keeps the dialog hidden. */
-static const char *release_notes_version = BETTERSTATS_RELEASE_NOTES_VERSION;
+static const char *release_notes_version = BEYONDSTATS_RELEASE_NOTES_VERSION;
 static const char *release_notes_de =
     "Neu in 1.3.2:\n"
     "- Ein Fehler wurde behoben, durch den das automatische Tracking nach "
@@ -61,30 +61,30 @@ static const char *release_notes_en =
     "after an update restart.";
 
 static const char *release_files[] = {
-    "betterstats-qt-softfp",
-    "betterstats-inkview-softfp",
-    "betterstats-inkview-hardfp",
+    "beyondstats-qt-softfp",
+    "beyondstats-inkview-softfp",
+    "beyondstats-inkview-hardfp",
     "manifest",
     "SHA256SUMS",
     "SCRIPTS.SHA256"
 };
 
 static const char *const required_checksum_files[] = {
-    "betterstats-qt-softfp",
-    "betterstats-inkview-softfp",
-    "betterstats-inkview-hardfp",
+    "beyondstats-qt-softfp",
+    "beyondstats-inkview-softfp",
+    "beyondstats-inkview-hardfp",
     "manifest"
 };
 
 static const char *install_root(void)
 {
-    const char *root = getenv("BETTERSTATS_INSTALL_ROOT");
-    return root && *root ? root : BETTERSTATS_INSTALL_ROOT;
+    const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
+    return root && *root ? root : BEYONDSTATS_INSTALL_ROOT;
 }
 
 static const char *update_root(void)
 {
-    const char *root = getenv("BETTERSTATS_UPDATE_DIR");
+    const char *root = getenv("BEYONDSTATS_UPDATE_DIR");
     return root && *root ? root : STATS_DIR "/update";
 }
 
@@ -131,7 +131,7 @@ static void update_log(const char *format, ...)
     localtime_r(&now, &local);
     char stamp[32];
     strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
-    fprintf(file, "%s Better Stats updater: ", stamp);
+    fprintf(file, "%s BeyondStats updater: ", stamp);
     va_list args;
     va_start(args, format);
     vfprintf(file, format, args);
@@ -252,7 +252,7 @@ static int disabled_path(char out[1024])
 
 static int ota_disabled_by_env(void)
 {
-    const char *value = getenv("BETTERSTATS_OTA");
+    const char *value = getenv("BEYONDSTATS_OTA");
     return value && strcmp(value, "off") == 0;
 }
 
@@ -457,7 +457,7 @@ static int build_expected_asset_url(const char *version, char *out, size_t size)
     if (!version || !safe_name(version))
         return 0;
     int n = snprintf(out, size,
-                     RELEASE_DOWNLOAD_PREFIX "%s/BetterStats-%s.zip",
+                     RELEASE_DOWNLOAD_PREFIX "%s/BeyondStats-%s.zip",
                      version, version);
     return n > 0 && (size_t)n < size;
 }
@@ -493,7 +493,7 @@ int bs_update_parse_release(const char *json, bs_update_info *info)
 
     char expected[128];
     int exp_n = ok
-        ? snprintf(expected, sizeof(expected), "BetterStats-%s.zip",
+        ? snprintf(expected, sizeof(expected), "BeyondStats-%s.zip",
                    info->latest_version)
         : -1;
     ok = ok && exp_n > 0 && (size_t)exp_n < sizeof(expected);
@@ -535,7 +535,7 @@ int bs_update_read_current(bs_update_info *info)
 {
     char path[1024];
     if (!path_join(path, sizeof(path), install_root(),
-                   "applications/betterstats/current"))
+                   "applications/beyondstats/current"))
         return fail(info, BS_UPDATE_ERR_INSTALL, "Current release path too long");
     FILE *file = fopen(path, "r");
     if (!file)
@@ -679,7 +679,7 @@ int bs_update_check(bs_update_info *info, int connect_mode)
     memset(info, 0, sizeof(*info));
     if (ota_disabled_by_env())
         return fail(info, BS_UPDATE_ERR_UNSUPPORTED,
-                    "OTA updates disabled by BETTERSTATS_OTA=off");
+                    "OTA updates disabled by BEYONDSTATS_OTA=off");
     if (bs_update_read_current(info) != 0)
         return info->error;
     if (connect_mode != BS_UPDATE_CONNECT_NONE
@@ -949,7 +949,7 @@ static void close_extra_fds(int limit)
 
 static char **build_env_with_base(const char *base, char **owned_entry)
 {
-    const char prefix[] = "BETTERSTATS_BASE=";
+    const char prefix[] = "BEYONDSTATS_BASE=";
     const size_t prefix_len = sizeof(prefix) - 1;
     const size_t base_len = strlen(base);
     char *entry = malloc(prefix_len + base_len + 1);
@@ -1015,7 +1015,7 @@ int bs_update_install(bs_update_info *info)
         return BS_UPDATE_ERR_ASSET;
     if (ota_disabled_by_env())
         return fail(info, BS_UPDATE_ERR_UNSUPPORTED,
-                    "OTA updates disabled by BETTERSTATS_OTA=off");
+                    "OTA updates disabled by BEYONDSTATS_OTA=off");
     int parsed[3];
     if (!safe_name(info->latest_version)
         || !parse_version(info->latest_version, parsed)
@@ -1049,7 +1049,7 @@ int bs_update_install(bs_update_info *info)
 
     const long pid = (long)getpid();
     char zip_name[64];
-    snprintf(zip_name, sizeof(zip_name), "BetterStats.%ld.zip", pid);
+    snprintf(zip_name, sizeof(zip_name), "BeyondStats.%ld.zip", pid);
     char zip_path[1024];
     if (!path_join(zip_path, sizeof(zip_path), update_root(), zip_name))
         return fail(info, BS_UPDATE_ERR_INSTALL, "Update ZIP path too long");
@@ -1100,20 +1100,20 @@ int bs_update_install(bs_update_info *info)
     snprintf(stage_name, sizeof(stage_name), ".%s.tmp.%ld",
              info->latest_version, pid);
     snprintf(launcher_new_name, sizeof(launcher_new_name),
-             ".BetterStats.app.new.%ld", pid);
+             ".BeyondStats.app.new.%ld", pid);
     snprintf(activator_new_name, sizeof(activator_new_name),
              ".activate-release.new.%ld", pid);
     snprintf(launcher_bak_name, sizeof(launcher_bak_name),
-             ".BetterStats.app.bak.%ld", pid);
+             ".BeyondStats.app.bak.%ld", pid);
     snprintf(activator_bak_name, sizeof(activator_bak_name),
              ".activate-release.bak.%ld", pid);
 
     if (!path_join(apps_dir, sizeof(apps_dir), install_root(), "applications")
-        || !path_join(base, sizeof(base), apps_dir, "betterstats")
+        || !path_join(base, sizeof(base), apps_dir, "beyondstats")
         || !path_join(releases, sizeof(releases), base, "releases")
         || !path_join(final, sizeof(final), releases, info->latest_version)
         || !path_join(stage, sizeof(stage), releases, stage_name)
-        || !path_join(launcher, sizeof(launcher), apps_dir, "BetterStats.app")
+        || !path_join(launcher, sizeof(launcher), apps_dir, "BeyondStats.app")
         || !path_join(activator, sizeof(activator), base, "activate-release")
         || !path_join(launcher_new, sizeof(launcher_new), apps_dir,
                       launcher_new_name)
@@ -1143,7 +1143,7 @@ int bs_update_install(bs_update_info *info)
     char archive_path[1024], destination[1024];
     for (size_t i = 0; ok && i < sizeof(release_files) / sizeof(release_files[0]); ++i) {
         int an = snprintf(archive_path, sizeof(archive_path),
-                          "applications/betterstats/releases/%s/%s",
+                          "applications/beyondstats/releases/%s/%s",
                           info->latest_version, release_files[i]);
         if (an < 0 || (size_t)an >= sizeof(archive_path)
             || !path_join(destination, sizeof(destination), stage, release_files[i])) {
@@ -1158,11 +1158,11 @@ int bs_update_install(bs_update_info *info)
     unlink(launcher_new);
     unlink(activator_new);
     if (ok) {
-        ok = extract_entry(&archive, "applications/BetterStats.app",
+        ok = extract_entry(&archive, "applications/BeyondStats.app",
                            launcher_new, 0755)
             && chmod(launcher_new, 0755) == 0
             && extract_entry(&archive,
-                             "applications/betterstats/activate-release",
+                             "applications/beyondstats/activate-release",
                              activator_new, 0755)
             && chmod(activator_new, 0755) == 0;
     }
@@ -1183,7 +1183,7 @@ int bs_update_install(bs_update_info *info)
     if (!bundle_error) {
         char scripts_sums[1024];
         const bs_sha256_target script_targets[] = {
-            {"BetterStats.app", launcher_new},
+            {"BeyondStats.app", launcher_new},
             {"activate-release", activator_new}
         };
         if (!path_join(scripts_sums, sizeof(scripts_sums), stage, "SCRIPTS.SHA256")
@@ -1289,7 +1289,7 @@ int bs_update_restart(void)
 {
     char launcher[1024];
     if (!path_join(launcher, sizeof(launcher), install_root(),
-                   "applications/BetterStats.app"))
+                   "applications/BeyondStats.app"))
         return -1;
     const int fd_limit = max_open_fd();
 

@@ -88,14 +88,14 @@ int main(void)
     assert(bs_icons_install(root) == 0);
 
     char path[512];
-    snprintf(path, sizeof(path), "%s/applications/icons/betterstats.bmp", root);
+    snprintf(path, sizeof(path), "%s/applications/icons/beyondstats.bmp", root);
     size_t length = 0;
     char *normal = read_all(path, &length);
     assert(length == sizeof(bs_icon_normal_bmp));
     assert(memcmp(normal, bs_icon_normal_bmp, length) == 0);
     free(normal);
 
-    snprintf(path, sizeof(path), "%s/applications/icons/betterstats_f.bmp", root);
+    snprintf(path, sizeof(path), "%s/applications/icons/beyondstats_f.bmp", root);
     char *focused = read_all(path, &length);
     assert(length == sizeof(bs_icon_focused_bmp));
     assert(memcmp(focused, bs_icon_focused_bmp, length) == 0);
@@ -106,54 +106,54 @@ int main(void)
     sqlite3 *db = NULL;
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
     char expected[512];
-    snprintf(expected, sizeof(expected), "%s/applications/icons/betterstats.bmp", root);
-    expect_path(db, first, "$.applications.U_betterstats.icon", expected);
-    snprintf(expected, sizeof(expected), "%s/applications/icons/betterstats_f.bmp", root);
-    expect_path(db, first, "$.applications.U_betterstats.focused_icon", expected);
-    snprintf(expected, sizeof(expected), "%s/applications/BetterStats.app", root);
-    expect_path(db, first, "$.applications.U_betterstats.path", expected);
-    expect_path(db, first, "$.applications.U_betterstats.title", "Better Stats");
+    snprintf(expected, sizeof(expected), "%s/applications/icons/beyondstats.bmp", root);
+    expect_path(db, first, "$.applications.U_beyondstats.icon", expected);
+    snprintf(expected, sizeof(expected), "%s/applications/icons/beyondstats_f.bmp", root);
+    expect_path(db, first, "$.applications.U_beyondstats.focused_icon", expected);
+    snprintf(expected, sizeof(expected), "%s/applications/BeyondStats.app", root);
+    expect_path(db, first, "$.applications.U_beyondstats.path", expected);
+    expect_path(db, first, "$.applications.U_beyondstats.title", "BeyondStats");
     assert(json_int(db, "SELECT COUNT(*) FROM json_each(?1,'$.view.groups[0].apps')"
-                        " WHERE value='U_betterstats'", first) == 1);
+                        " WHERE value='U_beyondstats'", first) == 1);
 
     /* Re-running is a no-op: no duplicate group entry and identical JSON. */
     assert(bs_icons_install(root) == 0);
     char *second = read_all(path, &length);
     assert(strcmp(first, second) == 0);
     assert(json_int(db, "SELECT COUNT(*) FROM json_each(?1,'$.view.groups[0].apps')"
-                        " WHERE value='U_betterstats'", second) == 1);
+                        " WHERE value='U_beyondstats'", second) == 1);
     free(second);
     free(first);
 
     /* Repair an old/broken entry whose icon was wrong and whose group entry
      * was added before the new logo existed. */
     write_all(path,
-        "{\"applications\":{\"U_betterstats\":{\"path\":\"/old\","
+        "{\"applications\":{\"U_beyondstats\":{\"path\":\"/old\","
         "\"title\":\"Old\",\"icon\":{\"path\":\"wrong.bmp\"}}},"
         "\"view\":{\"groups\":[{\"title\":\"@General\","
         "\"apps\":[\"PB_Reader\"]}]}}");
     assert(bs_icons_install(root) == 0);
     char *repaired = read_all(path, &length);
-    snprintf(expected, sizeof(expected), "%s/applications/icons/betterstats.bmp", root);
-    expect_path(db, repaired, "$.applications.U_betterstats.icon", expected);
-    snprintf(expected, sizeof(expected), "%s/applications/BetterStats.app", root);
-    expect_path(db, repaired, "$.applications.U_betterstats.path", expected);
-    expect_path(db, repaired, "$.applications.U_betterstats.title", "Better Stats");
+    snprintf(expected, sizeof(expected), "%s/applications/icons/beyondstats.bmp", root);
+    expect_path(db, repaired, "$.applications.U_beyondstats.icon", expected);
+    snprintf(expected, sizeof(expected), "%s/applications/BeyondStats.app", root);
+    expect_path(db, repaired, "$.applications.U_beyondstats.path", expected);
+    expect_path(db, repaired, "$.applications.U_beyondstats.title", "BeyondStats");
     assert(json_int(db, "SELECT COUNT(*) FROM json_each(?1,'$.view.groups[0].apps')"
-                        " WHERE value='U_betterstats'", repaired) == 1);
+                        " WHERE value='U_beyondstats'", repaired) == 1);
     free(repaired);
     sqlite3_close(db);
 
     /* Cleanup the temporary tree. */
-    snprintf(path, sizeof(path), "%s/applications/icons/betterstats.bmp", root);
+    snprintf(path, sizeof(path), "%s/applications/icons/beyondstats.bmp", root);
     unlink(path);
-    snprintf(path, sizeof(path), "%s/applications/icons/betterstats_f.bmp", root);
+    snprintf(path, sizeof(path), "%s/applications/icons/beyondstats_f.bmp", root);
     unlink(path);
     snprintf(path, sizeof(path), "%s/applications/icons", root);
     rmdir(path);
     snprintf(path, sizeof(path), "%s/applications", root);
     rmdir(path);
-    snprintf(path, sizeof(path), "%s/system/config/desktop/view.json.betterstats-backup", root);
+    snprintf(path, sizeof(path), "%s/system/config/desktop/view.json.beyondstats-backup", root);
     unlink(path);
     snprintf(path, sizeof(path), "%s/system/config/desktop/view.json", root);
     unlink(path);

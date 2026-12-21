@@ -14,7 +14,7 @@ constexpr const char *kDefaultInstallRoot = "/mnt/ext1";
 
 QByteArray installRoot()
 {
-    const QByteArray env = qgetenv("BETTERSTATS_INSTALL_ROOT");
+    const QByteArray env = qgetenv("BEYONDSTATS_INSTALL_ROOT");
     QByteArray root = env.isEmpty()
         ? QByteArray(kDefaultInstallRoot) : env;
     while (root.size() > 1 && root.endsWith('/'))

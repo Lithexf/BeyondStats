@@ -1,11 +1,26 @@
 #!/bin/sh
 set -eu
 
-root=${BETTERSTATS_INSTALL_ROOT:-/mnt/ext1}
-base="$root/applications/betterstats"
-abi=${BETTERSTATS_ABI:-auto}
-loader_root=${BETTERSTATS_LOADER_ROOT:-/}
-stats_dir="$root/system/pbreadstats"
+root=${BEYONDSTATS_INSTALL_ROOT:-/mnt/ext1}
+base="$root/applications/beyondstats"
+abi=${BEYONDSTATS_ABI:-auto}
+loader_root=${BEYONDSTATS_LOADER_ROOT:-/}
+stats_dir="$root/system/beyondstats"
+
+# One-time upgrade from the former BetterStats name. Keep reading history and
+# cover cache: move the old data directory, then rename its database files.
+legacy_dir="$root/system/pbreadstats"
+if [ -d "$legacy_dir" ] && [ ! -e "$stats_dir" ]; then
+    mv "$legacy_dir" "$stats_dir" 2>/dev/null || :
+fi
+if [ -d "$stats_dir" ]; then
+    for suffix in "" "-wal" "-shm"; do
+        legacy_db="$stats_dir/betterstats.db$suffix"
+        if [ -f "$legacy_db" ] && [ ! -e "$stats_dir/beyondstats.db$suffix" ]; then
+            mv "$legacy_db" "$stats_dir/beyondstats.db$suffix" 2>/dev/null || :
+        fi
+    done
+fi
 
 version=
 if [ -f "$base/current" ]; then
@@ -24,13 +39,13 @@ case "$version" in
 esac
 
 if [ -z "$version" ]; then
-    echo "Better Stats: invalid or missing release pointer" >&2
+    echo "BeyondStats: invalid or missing release pointer" >&2
     exit 1
 fi
 
 release="$base/releases/$version"
 if [ ! -d "$release" ]; then
-    echo "Better Stats: release directory not found: $version" >&2
+    echo "BeyondStats: release directory not found: $version" >&2
     exit 1
 fi
 
@@ -50,13 +65,13 @@ fi
 case "$abi" in
     hardfp|softfp) ;;
     *)
-        echo "Better Stats: unsupported ABI: $abi" >&2
+        echo "BeyondStats: unsupported ABI: $abi" >&2
         exit 1
         ;;
 esac
 
-inkview_bin="$release/betterstats-inkview-$abi"
-qt_bin="$release/betterstats-qt-softfp"
+inkview_bin="$release/beyondstats-inkview-$abi"
+qt_bin="$release/beyondstats-qt-softfp"
 
 case "${1:-}" in
     --daemon|--prepare)
@@ -88,7 +103,7 @@ if [ -f "$qt_bin" ] && [ -x "$qt_bin" ]; then
     # five minutes send the next launch straight to InkView. A successful Qt
     # start clears the counter, and the five-minute window lets it retry later.
     guard_file="$stats_dir/qt-not-ready"
-    now=${BETTERSTATS_NOW:-$(date +%s 2>/dev/null || printf '0')}
+    now=${BEYONDSTATS_NOW:-$(date +%s 2>/dev/null || printf '0')}
     failures=0
     last_failure=0
     if [ -f "$guard_file" ]; then
@@ -111,8 +126,8 @@ if [ -f "$qt_bin" ] && [ -x "$qt_bin" ]; then
         exec "$inkview_bin" "$@"
     fi
 
-    ready_dir=$(mktemp -d "${TMPDIR:-/tmp}/betterstats-ready.XXXXXX" 2>/dev/null) || {
-        ready_dir="${TMPDIR:-/tmp}/betterstats-ready.$$"
+    ready_dir=$(mktemp -d "${TMPDIR:-/tmp}/beyondstats-ready.XXXXXX" 2>/dev/null) || {
+        ready_dir="${TMPDIR:-/tmp}/beyondstats-ready.$$"
         mkdir -p "$ready_dir"
     }
     ready_file="$ready_dir/ready"
@@ -120,7 +135,7 @@ if [ -f "$qt_bin" ] && [ -x "$qt_bin" ]; then
     trap 'rm -rf "$ready_dir"' EXIT HUP INT TERM
 
     qt_status=0
-    BETTERSTATS_READY_FILE="$ready_file" "$qt_bin" "$@" || qt_status=$?
+    BEYONDSTATS_READY_FILE="$ready_file" "$qt_bin" "$@" || qt_status=$?
     if [ -e "$ready_file" ]; then
         rm -f "$guard_file"
         rm -rf "$ready_dir"

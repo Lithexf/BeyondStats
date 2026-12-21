@@ -19,28 +19,28 @@
 #define USER_EXTENSIONS "/mnt/ext1/system/config/extensions.cfg"
 #endif
 #ifndef EXTENSIONS_BACKUP
-#define EXTENSIONS_BACKUP "/mnt/ext1/system/config/extensions.cfg.betterstats-backup"
+#define EXTENSIONS_BACKUP "/mnt/ext1/system/config/extensions.cfg.beyondstats-backup"
 #endif
 #ifndef HANDLER_DIR
 #define HANDLER_DIR "/mnt/ext1/system/bin"
 #endif
-#define HANDLER_NAME "betterstats-handler.app"
+#define HANDLER_NAME "beyondstats-handler.app"
 #ifndef HANDLER_PATH
 #define HANDLER_PATH HANDLER_DIR "/" HANDLER_NAME
 #endif
-#define HANDLER_MARKER "# Better Stats autostart v3"
+#define HANDLER_MARKER "# BeyondStats autostart v3"
 #define AUTOSTART_DISABLED STATS_DIR "/autostart-disabled"
 #define MAX_CONFIG_SIZE (1024U * 1024U)
 
 static const char handler_script[] =
     "#!/bin/sh\n"
-    "# Better Stats autostart v3\n"
-    "self=\"betterstats-handler.app\"\n"
-    "app=\"${BETTERSTATS_APP:-/mnt/ext1/applications/BetterStats.app}\"\n"
-    "user_cfg=\"${BETTERSTATS_USER_EXTENSIONS:-/mnt/ext1/system/config/extensions.cfg}\"\n"
-    "sys_cfg=\"${BETTERSTATS_SYSTEM_EXTENSIONS:-/ebrmain/config/extensions.cfg}\"\n"
-    "app_dirs=\"${BETTERSTATS_APP_DIRS:-/ebrmain/bin:/mnt/ext1/system/bin:/mnt/ext1/applications}\"\n"
-    "fallback_reader=\"${BETTERSTATS_FALLBACK_READER:-/ebrmain/bin/eink-reader.app}\"\n"
+    "# BeyondStats autostart v3\n"
+    "self=\"beyondstats-handler.app\"\n"
+    "app=\"${BEYONDSTATS_APP:-/mnt/ext1/applications/BeyondStats.app}\"\n"
+    "user_cfg=\"${BEYONDSTATS_USER_EXTENSIONS:-/mnt/ext1/system/config/extensions.cfg}\"\n"
+    "sys_cfg=\"${BEYONDSTATS_SYSTEM_EXTENSIONS:-/ebrmain/config/extensions.cfg}\"\n"
+    "app_dirs=\"${BEYONDSTATS_APP_DIRS:-/ebrmain/bin:/mnt/ext1/system/bin:/mnt/ext1/applications}\"\n"
+    "fallback_reader=\"${BEYONDSTATS_FALLBACK_READER:-/ebrmain/bin/eink-reader.app}\"\n"
     "\n"
     "[ -f \"$app\" ] && [ -x \"$app\" ] && \"$app\" --daemon </dev/null >/dev/null 2>&1 &\n"
     "\n"
@@ -417,7 +417,7 @@ void bs_autostart_get(bs_autostart_status *out)
         return;
     }
     int handler_exists = installed_handler(&handler, &handler_size);
-    int owned = handler_exists && contains(handler, handler_size, "# Better Stats");
+    int owned = handler_exists && contains(handler, handler_size, "# BeyondStats");
     int current = handler_exists && access(HANDLER_PATH, X_OK) == 0
         && contains(handler, handler_size, HANDLER_MARKER);
     free(handler);
@@ -437,7 +437,7 @@ void bs_autostart_get(bs_autostart_status *out)
     else if (any_other_reader)
         message(out, "Another reader is registered");
     else if (any_present && !out->enabled)
-        message(out, "Better Stats handler needs updating");
+        message(out, "BeyondStats handler needs updating");
 }
 
 static int apply_autostart(int enabled, bs_autostart_status *out)
@@ -484,7 +484,7 @@ static int apply_autostart(int enabled, bs_autostart_status *out)
         goto cleanup;
     }
     int handler_exists = installed_handler(&handler, &handler_size);
-    int owned = handler_exists && contains(handler, handler_size, "# Better Stats");
+    int owned = handler_exists && contains(handler, handler_size, "# BeyondStats");
     free(handler);
     if (enabled && handler_exists && !owned) {
         failure = "Handler path is already in use";

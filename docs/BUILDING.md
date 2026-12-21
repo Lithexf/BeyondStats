@@ -1,10 +1,10 @@
-# Building Better Stats
+# Building BeyondStats
 
-Better Stats ships three ARM ELFs behind one small dispatcher:
+BeyondStats ships three ARM ELFs behind one small dispatcher:
 
-- `betterstats-qt-softfp` — Qt 6.8.2/QML UI for compatible firmware.
-- `betterstats-inkview-softfp` — Qt-free fallback for normal ARM EABI devices.
-- `betterstats-inkview-hardfp` — Qt-free hard-float build for PB1030/RK3566.
+- `beyondstats-qt-softfp` — Qt 6.8.2/QML UI for compatible firmware.
+- `beyondstats-inkview-softfp` — Qt-free fallback for normal ARM EABI devices.
+- `beyondstats-inkview-hardfp` — Qt-free hard-float build for PB1030/RK3566.
 
 Qt is never bundled; each executable dynamically links the firmware libraries.
 The builds run in Docker, so no host Qt or ARM toolchain is required.
@@ -26,7 +26,7 @@ The builds run in Docker, so no host Qt or ARM toolchain is required.
 
 GitHub Actions CI (`.github/workflows/ci.yml`) automatically runs `make test`,
 `make sdk`, `make qt`, `make hardfp`, and `make package` on Linux and uploads
-the resulting `BetterStats-*.zip` artifact.
+the resulting `BeyondStats-*.zip` artifact.
 
 ## One-time setup
 
@@ -50,10 +50,10 @@ make package  # both builds + installable ZIP
 The outputs are:
 
 ```
-build-qt/betterstats-qt-softfp
-build-qt/betterstats-inkview-softfp
-build-hardfp/betterstats-inkview-hardfp
-build-package/BetterStats-<version>.zip
+build-qt/beyondstats-qt-softfp
+build-qt/beyondstats-inkview-softfp
+build-hardfp/beyondstats-inkview-hardfp
+build-package/BeyondStats-<version>.zip
 ```
 
 `make qt` uses the pinned `QT_IMG` image from `Makefile`:
@@ -76,25 +76,25 @@ below that baseline.
 The ZIP extracts directly onto the reader:
 
 ```
-applications/BetterStats.app
-applications/betterstats/current
-applications/betterstats/activate-release
-applications/betterstats/releases/<version>/
-  betterstats-qt-softfp
-  betterstats-inkview-softfp
-  betterstats-inkview-hardfp
+applications/BeyondStats.app
+applications/beyondstats/current
+applications/beyondstats/activate-release
+applications/beyondstats/releases/<version>/
+  beyondstats-qt-softfp
+  beyondstats-inkview-softfp
+  beyondstats-inkview-hardfp
   manifest
   SHA256SUMS
   SCRIPTS.SHA256
 ```
 
 The on-device updater reads the latest stable GitHub release (configurable at
-build time via `BETTERSTATS_GITHUB_REPO`, defaulting to
-`Lithexf/ereader--better-2-stats`) and expects an asset named exactly
-`BetterStats-<tag>.zip`. It requires and verifies the asset size and GitHub
+build time via `BEYONDSTATS_GITHUB_REPO`, defaulting to
+`Lithexf/BeyondStats`) and expects an asset named exactly
+`BeyondStats-<tag>.zip`. It requires and verifies the asset size and GitHub
 SHA-256 digest, stages the entire new release directory and scripts on the
 target filesystem, sets `0755` permissions, validates `SHA256SUMS` (all three
-binaries and `manifest`) and `SCRIPTS.SHA256` (`BetterStats.app` and
+binaries and `manifest`) and `SCRIPTS.SHA256` (`BeyondStats.app` and
 `activate-release`), backs up existing scripts, then runs
 `activate-release <version>`. The helper rechecks the release name, manifest and
 all three executable files, then syncs and atomically renames a temporary
@@ -126,7 +126,7 @@ needed.
 The launcher icons are checked in under `qt/qml/` and embedded into both
 frontends (8-bit 106x128 BMP; the focused variant uses a filled disc matching
 the firmware's round highlight). `src/app_icons.c` installs them and repairs
-the `U_betterstats` entry in `view.json` from both Qt and the Qt-free InkView
+the `U_beyondstats` entry in `view.json` from both Qt and the Qt-free InkView
 `--prepare`/launch paths, so hard-float and fallback readers also get the
 icon. To regenerate both BMPs and `src/app_icons_data.h`:
 
@@ -149,7 +149,7 @@ Fetched SDK files live in the git-ignored `third_party/` directory.
   `stats_bridge.cpp` exposes the shared statistics and updater to QML.
 - `inkview/main.c` renders the same four tabs and settings directly through
   InkView and also supplies the daemon entry point for both ABIs.
-- `packaging/BetterStats.app` selects the ABI, starts tracking, attempts Qt and
+- `packaging/BeyondStats.app` selects the ABI, starts tracking, attempts Qt and
   falls back to InkView when no ready marker appears.
 - `qt/qml/` is the UI. Text goes through the `Tr` singleton for DE/EN; all
   spacing/colors come from the firmware's `GlobalValues`.

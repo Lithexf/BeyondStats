@@ -1,5 +1,5 @@
-#ifndef BETTERSTATS_TEST_INOTIFY_H
-#define BETTERSTATS_TEST_INOTIFY_H
+#ifndef BEYONDSTATS_TEST_INOTIFY_H
+#define BEYONDSTATS_TEST_INOTIFY_H
 
 #include <fcntl.h>
 #include <stdint.h>

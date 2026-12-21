@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
-project(betterstats CXX C)
+project(beyondstats CXX C)
 
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" BETTERSTATS_VERSION LIMIT_COUNT 1)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" BEYONDSTATS_VERSION LIMIT_COUNT 1)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,7 +14,7 @@ endif()
 
 add_subdirectory(third_party/pocketbook-sdk-qt6)
 
-pocketbook_add_app(BetterStats
+pocketbook_add_app(BeyondStats
   SOURCES
     qt/src/main.cpp
     qt/src/inkview_bridge.cpp
@@ -35,23 +35,23 @@ pocketbook_add_app(BetterStats
     src/bs_time.c
     vendor/sqlite3.c
     vendor/miniz.c
-  QRC qt/qml/betterstats.qrc
+  QRC qt/qml/beyondstats.qrc
 )
 
-set_target_properties(BetterStats PROPERTIES
-  OUTPUT_NAME "betterstats-qt-softfp"
+set_target_properties(BeyondStats PROPERTIES
+  OUTPUT_NAME "beyondstats-qt-softfp"
   SUFFIX ""
 )
 
-target_include_directories(BetterStats PRIVATE vendor src qt/src)
-target_compile_definitions(BetterStats PRIVATE
+target_include_directories(BeyondStats PRIVATE vendor src qt/src)
+target_compile_definitions(BeyondStats PRIVATE
   SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
-  BETTERSTATS_RELEASE_NOTES_VERSION="v1.3.2")
-target_link_libraries(BetterStats PRIVATE m pthread dl)
+  BEYONDSTATS_RELEASE_NOTES_VERSION="v1.3.2")
+target_link_libraries(BeyondStats PRIVATE m pthread dl)
 
 # Qt-free fallback and daemon. The default builder produces the classic
 # PocketBook softfp ABI; the hardfp target builds the same source list separately.
-add_executable(BetterStatsInkView
+add_executable(BeyondStatsInkView
   inkview/main.c
   src/tracker.c
   src/stats_db.c
@@ -69,15 +69,15 @@ add_executable(BetterStatsInkView
   vendor/sqlite3.c
   vendor/miniz.c
 )
-set_target_properties(BetterStatsInkView PROPERTIES
-  OUTPUT_NAME "betterstats-inkview-softfp"
+set_target_properties(BeyondStatsInkView PROPERTIES
+  OUTPUT_NAME "beyondstats-inkview-softfp"
   SUFFIX ""
 )
-target_include_directories(BetterStatsInkView PRIVATE vendor src)
-target_compile_definitions(BetterStatsInkView PRIVATE
+target_include_directories(BeyondStatsInkView PRIVATE vendor src)
+target_compile_definitions(BeyondStatsInkView PRIVATE
   SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
-  BETTERSTATS_RELEASE_NOTES_VERSION="v1.3.2")
-target_link_libraries(BetterStatsInkView PRIVATE PocketBook::InkView m pthread dl)
+  BEYONDSTATS_RELEASE_NOTES_VERSION="v1.3.2")
+target_link_libraries(BeyondStatsInkView PRIVATE PocketBook::InkView m pthread dl)
 
 # Keep warnings actionable: third-party amalgamations are not project code.
 set_source_files_properties(vendor/sqlite3.c vendor/miniz.c

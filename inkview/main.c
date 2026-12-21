@@ -579,10 +579,10 @@ static void draw_header(void)
     if (DrawApplicationCaption) {
         irect title = {dp(56), 0, app.width - dp(112), caption,
                        ALIGN_CENTER | VALIGN_MIDDLE | DOTS};
-        DrawApplicationCaption("Better Stats", &title);
+        DrawApplicationCaption("BeyondStats", &title);
     } else {
         set_font(app.heading, BLACK);
-        text(0, 0, app.width, caption, "Better Stats",
+        text(0, 0, app.width, caption, "BeyondStats",
              ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
     }
     draw_home_icon(dp(28), caption / 2);
@@ -1547,7 +1547,7 @@ static void draw_release_dialog(void)
 
     char title[128];
     snprintf(title, sizeof(title),
-             tr("Neu in Better Stats %s", "What's new in Better Stats %s"),
+             tr("Neu in BeyondStats %s", "What's new in BeyondStats %s"),
              *app.update.current_version ? app.update.current_version : "");
     set_font(app.heading, BLACK);
     text(layout.x + dp(20), layout.y + dp(16),
@@ -1620,15 +1620,15 @@ static const char *settings_autostart_desc(void)
     if (mixed_reader) {
         return app.autostart.enabled
             ? tr("Der andere Reader bleibt Standard. Der Better-Stats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
-                 "The other reader remains the default. The Better Stats handler is also installed before the stock reader.")
+                 "The other reader remains the default. The BeyondStats handler is also installed before the stock reader.")
             : tr("Der andere Reader bleibt Standard. Beim Aktivieren bleibt seine Zuordnung unverändert.",
                  "The other reader remains the default. Enabling leaves its association unchanged.");
     }
     return app.autostart.enabled
         ? tr("Tracking startet automatisch bei EPUB, FB2 und CBZ. Auf manchen Geräten kann dadurch die G-Sensor-Drehung ausfallen.",
              "Tracking starts automatically for EPUB, FB2, and CBZ. On some devices this can disable G-sensor rotation.")
-        : tr("Öffne Better Stats einmal nach jedem Neustart, um Tracking zu starten. Bücher öffnen direkt im Stock-Reader und der G-Sensor bleibt verfügbar.",
-             "Open Better Stats once after each restart to start tracking. Books open directly in the stock reader and the G-sensor remains available.");
+        : tr("Öffne BeyondStats einmal nach jedem Neustart, um Tracking zu starten. Bücher öffnen direkt im Stock-Reader und der G-Sensor bleibt verfügbar.",
+             "Open BeyondStats once after each restart to start tracking. Books open directly in the stock reader and the G-sensor remains available.");
 }
 
 static const char *settings_update_hint(void)
@@ -1645,7 +1645,7 @@ static void settings_update_status(char *out, size_t size)
                  app.update.latest_version);
     } else if (app.update_state == UPDATE_CURRENT) {
         snprintf(out, size, "%s",
-                 tr("Better Stats ist aktuell.", "Better Stats is up to date."));
+                 tr("BeyondStats ist aktuell.", "BeyondStats is up to date."));
     } else if (app.update_state == UPDATE_ERROR) {
         snprintf(out, size, "%s", update_error_text());
     } else {
@@ -1952,7 +1952,7 @@ static int load_tab(void)
         ok = bs_load_completed_books(app.context, &app.completed,
                                      &app.error) == 0;
     if (!ok)
-        fprintf(stderr, "Better Stats: %s\n", app.error.message);
+        fprintf(stderr, "BeyondStats: %s\n", app.error.message);
     return ok;
 }
 
@@ -2104,8 +2104,8 @@ static void check_for_updates(int automatic)
             draw();
         if (!automatic) {
             Message(ICON_INFORMATION, tr("Update", "Update"),
-                    tr("Better Stats ist aktuell.",
-                       "Better Stats is up to date."),
+                    tr("BeyondStats ist aktuell.",
+                       "BeyondStats is up to date."),
                     5000);
         }
     } else if (!automatic) {
@@ -2207,7 +2207,7 @@ static void poll_data_changes(void)
         }
     }
     if (!app.exiting)
-        SetWeakTimer("betterstats-data-watch", poll_data_changes, 2000);
+        SetWeakTimer("beyondstats-data-watch", poll_data_changes, 2000);
 }
 
 static void automatic_update(void)
@@ -2239,7 +2239,7 @@ static void dismiss_release_notes(void)
     app.release_scroll = 0;
     draw();
     if (!app.exiting)
-        SetWeakTimer("betterstats-update-after-notes",
+        SetWeakTimer("beyondstats-update-after-notes",
                      continue_automatic_update, 200);
 }
 
@@ -2555,11 +2555,11 @@ static int handler(int type, int par1, int par2)
         draw();
         if (!app.auto_update_scheduled) {
             app.auto_update_scheduled = 1;
-            SetWeakTimer("betterstats-update", automatic_update, 750);
+            SetWeakTimer("beyondstats-update", automatic_update, 750);
         }
         if (!app.data_watch_scheduled) {
             app.data_watch_scheduled = 1;
-            SetWeakTimer("betterstats-data-watch", poll_data_changes, 2000);
+            SetWeakTimer("beyondstats-data-watch", poll_data_changes, 2000);
         }
         return 1;
     }
@@ -2686,7 +2686,7 @@ int main(int argc, char **argv)
         return run_daemon();
     if (argc > 1 && strcmp(argv[1], "--prepare") == 0) {
         bs_autostart_status status;
-        const char *root = getenv("BETTERSTATS_INSTALL_ROOT");
+        const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
         if (!root || !*root)
             root = "/mnt/ext1";
         int icons_ok = bs_icons_install(root) == 0;
@@ -2695,7 +2695,7 @@ int main(int argc, char **argv)
     /* Also repair the launcher entry when InkView runs without --prepare
      * (direct launch / hard-float fallback). */
     {
-        const char *root = getenv("BETTERSTATS_INSTALL_ROOT");
+        const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
         if (!root || !*root)
             root = "/mnt/ext1";
         (void)bs_icons_install(root);

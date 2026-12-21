@@ -15,7 +15,7 @@ struct AutostartStatus {
 void ensureRegistered();
 
 /* EPUB/FB2/CBZ proxy setup. All writes stay below /mnt/ext1 and preserve the
- * existing handler order; Better Stats is placed directly before the stock
+ * existing handler order; BeyondStats is placed directly before the stock
  * reader so another default reader remains untouched. */
 AutostartStatus autostartStatus();
 AutostartStatus setAutostartEnabled(bool enabled);

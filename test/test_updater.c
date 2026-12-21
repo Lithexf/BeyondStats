@@ -13,7 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define TEST_REPO "Lithexf/ereader--better-2-stats"
+#define TEST_REPO "Lithexf/BeyondStats"
 #define TEST_DL_BASE "https://github.com/" TEST_REPO "/releases/download/"
 
 static int stop_result;
@@ -74,9 +74,9 @@ void *QuickDownloadExt3(const char *url, int *size, int timeout,
 {
     static const char response[] =
         "{\"tag_name\":\"v1.2.4\",\"draft\":false,\"prerelease\":false,"
-        "\"assets\":[{\"name\":\"BetterStats-v1.2.4.zip\","
+        "\"assets\":[{\"name\":\"BeyondStats-v1.2.4.zip\","
         "\"browser_download_url\":\"" TEST_DL_BASE
-        "v1.2.4/BetterStats-v1.2.4.zip\",\"size\":123}]}";
+        "v1.2.4/BeyondStats-v1.2.4.zip\",\"size\":123}]}";
     assert(cookie == NULL);
     assert(post == NULL);
     ++download_count;
@@ -176,22 +176,22 @@ static void build_release_zip(const char *version,
     char sha_sums[1024];
     if (omit_hardfp_sum) {
         snprintf(sha_sums, sizeof(sha_sums),
-                 "%s  betterstats-qt-softfp\n"
-                 "%s  betterstats-inkview-softfp\n"
+                 "%s  beyondstats-qt-softfp\n"
+                 "%s  beyondstats-inkview-softfp\n"
                  "%s  manifest\n",
                  h_qt, h_soft, h_man);
     } else {
         snprintf(sha_sums, sizeof(sha_sums),
-                 "%s  betterstats-qt-softfp\n"
-                 "%s  betterstats-inkview-softfp\n"
-                 "%s  betterstats-inkview-hardfp\n"
+                 "%s  beyondstats-qt-softfp\n"
+                 "%s  beyondstats-inkview-softfp\n"
+                 "%s  beyondstats-inkview-hardfp\n"
                  "%s  manifest\n",
                  h_qt, h_soft, h_hard, h_man);
     }
 
     char script_sums[512];
     snprintf(script_sums, sizeof(script_sums),
-             "%s  BetterStats.app\n"
+             "%s  BeyondStats.app\n"
              "%s  activate-release\n",
              h_app, h_act);
 
@@ -201,45 +201,45 @@ static void build_release_zip(const char *version,
 
     char entry[256];
     snprintf(entry, sizeof(entry),
-             "applications/betterstats/releases/%s/betterstats-qt-softfp",
+             "applications/beyondstats/releases/%s/beyondstats-qt-softfp",
              version);
     assert(mz_zip_writer_add_mem(&zip, entry, qt_elf, sizeof(qt_elf) - 1,
                                  MZ_DEFAULT_COMPRESSION));
 
     snprintf(entry, sizeof(entry),
-             "applications/betterstats/releases/%s/betterstats-inkview-softfp",
+             "applications/beyondstats/releases/%s/beyondstats-inkview-softfp",
              version);
     assert(mz_zip_writer_add_mem(&zip, entry, iv_soft_elf,
                                  sizeof(iv_soft_elf) - 1,
                                  MZ_DEFAULT_COMPRESSION));
 
     snprintf(entry, sizeof(entry),
-             "applications/betterstats/releases/%s/betterstats-inkview-hardfp",
+             "applications/beyondstats/releases/%s/beyondstats-inkview-hardfp",
              version);
     assert(mz_zip_writer_add_mem(&zip, entry, iv_hard_elf,
                                  sizeof(iv_hard_elf) - 1,
                                  MZ_DEFAULT_COMPRESSION));
 
     snprintf(entry, sizeof(entry),
-             "applications/betterstats/releases/%s/manifest", version);
+             "applications/beyondstats/releases/%s/manifest", version);
     assert(mz_zip_writer_add_mem(&zip, entry, manifest, strlen(manifest),
                                  MZ_DEFAULT_COMPRESSION));
 
     snprintf(entry, sizeof(entry),
-             "applications/betterstats/releases/%s/SHA256SUMS", version);
+             "applications/beyondstats/releases/%s/SHA256SUMS", version);
     assert(mz_zip_writer_add_mem(&zip, entry, sha_sums, strlen(sha_sums),
                                  MZ_DEFAULT_COMPRESSION));
 
     snprintf(entry, sizeof(entry),
-             "applications/betterstats/releases/%s/SCRIPTS.SHA256", version);
+             "applications/beyondstats/releases/%s/SCRIPTS.SHA256", version);
     assert(mz_zip_writer_add_mem(&zip, entry, script_sums, strlen(script_sums),
                                  MZ_DEFAULT_COMPRESSION));
 
-    assert(mz_zip_writer_add_mem(&zip, "applications/BetterStats.app",
+    assert(mz_zip_writer_add_mem(&zip, "applications/BeyondStats.app",
                                  launcher_script, strlen(launcher_script),
                                  MZ_DEFAULT_COMPRESSION));
     assert(mz_zip_writer_add_mem(&zip,
-                                 "applications/betterstats/activate-release",
+                                 "applications/beyondstats/activate-release",
                                  activator_script, strlen(activator_script),
                                  MZ_DEFAULT_COMPRESSION));
 
@@ -260,15 +260,15 @@ static void test_end_to_end_install(void)
 
     char root[] = "/tmp/bs_update_e2e_XXXXXX";
     assert(mkdtemp(root) != NULL);
-    assert(setenv("BETTERSTATS_INSTALL_ROOT", root, 1) == 0);
+    assert(setenv("BEYONDSTATS_INSTALL_ROOT", root, 1) == 0);
 
     char apps[256], base[256], releases[256];
     char cur_path[512], launcher_path[512], activator_path[512];
     snprintf(apps, sizeof(apps), "%s/applications", root);
-    snprintf(base, sizeof(base), "%s/applications/betterstats", root);
-    snprintf(releases, sizeof(releases), "%s/applications/betterstats/releases", root);
+    snprintf(base, sizeof(base), "%s/applications/beyondstats", root);
+    snprintf(releases, sizeof(releases), "%s/applications/beyondstats/releases", root);
     snprintf(cur_path, sizeof(cur_path), "%s/current", base);
-    snprintf(launcher_path, sizeof(launcher_path), "%s/BetterStats.app", apps);
+    snprintf(launcher_path, sizeof(launcher_path), "%s/BeyondStats.app", apps);
     snprintf(activator_path, sizeof(activator_path), "%s/activate-release", base);
 
     assert(mkdir(apps, 0755) == 0);
@@ -288,7 +288,7 @@ static void test_end_to_end_install(void)
     bs_update_info info = {0};
     strcpy(info.latest_version, "v1.2.4");
     snprintf(info.asset_url, sizeof(info.asset_url),
-             TEST_DL_BASE "v1.2.4/BetterStats-v1.2.4.zip");
+             TEST_DL_BASE "v1.2.4/BeyondStats-v1.2.4.zip");
     info.asset_size = 100;
     info.digest[0] = '\0';
     assert(bs_update_install(&info) == BS_UPDATE_ERR_CORRUPT);
@@ -297,7 +297,7 @@ static void test_end_to_end_install(void)
     memset(&info, 0, sizeof(info));
     strcpy(info.latest_version, "v1.2.3");
     snprintf(info.asset_url, sizeof(info.asset_url),
-             TEST_DL_BASE "v1.2.3/BetterStats-v1.2.3.zip");
+             TEST_DL_BASE "v1.2.3/BeyondStats-v1.2.3.zip");
     info.asset_size = 100;
     memset(info.digest, 'a', 64);
     info.digest[64] = '\0';
@@ -306,7 +306,7 @@ static void test_end_to_end_install(void)
     /* 3. Untrusted asset URL is rejected */
     memset(&info, 0, sizeof(info));
     strcpy(info.latest_version, "v1.2.4");
-    strcpy(info.asset_url, "https://evil.example/BetterStats-v1.2.4.zip");
+    strcpy(info.asset_url, "https://evil.example/BeyondStats-v1.2.4.zip");
     info.asset_size = 100;
     memset(info.digest, 'a', 64);
     info.digest[64] = '\0';
@@ -323,7 +323,7 @@ static void test_end_to_end_install(void)
     memset(&info, 0, sizeof(info));
     strcpy(info.latest_version, "v1.2.4");
     snprintf(info.asset_url, sizeof(info.asset_url),
-             TEST_DL_BASE "v1.2.4/BetterStats-v1.2.4.zip");
+             TEST_DL_BASE "v1.2.4/BeyondStats-v1.2.4.zip");
     info.asset_size = (long long)zip_len;
     strcpy(info.digest, zip_hash);
     assert(bs_update_install(&info) == BS_UPDATE_ERR_CORRUPT);
@@ -337,13 +337,13 @@ static void test_end_to_end_install(void)
     memset(&info, 0, sizeof(info));
     strcpy(info.latest_version, "v1.2.4");
     snprintf(info.asset_url, sizeof(info.asset_url),
-             TEST_DL_BASE "v1.2.4/BetterStats-v1.2.4.zip");
+             TEST_DL_BASE "v1.2.4/BeyondStats-v1.2.4.zip");
     info.asset_size = (long long)zip_len;
     strcpy(info.digest, zip_hash);
     assert(bs_update_install(&info) == BS_UPDATE_ERR_CORRUPT);
     mz_free(zip_buf);
 
-    /* 6. Failing activator triggers rollback of BetterStats.app & activate-release */
+    /* 6. Failing activator triggers rollback of BeyondStats.app & activate-release */
     build_release_zip("v1.2.4", "#!/bin/sh\necho broken-new\n",
                       "#!/bin/sh\nexit 1\n",
                       0, 0, &zip_buf, &zip_len, zip_hash);
@@ -352,7 +352,7 @@ static void test_end_to_end_install(void)
     memset(&info, 0, sizeof(info));
     strcpy(info.latest_version, "v1.2.4");
     snprintf(info.asset_url, sizeof(info.asset_url),
-             TEST_DL_BASE "v1.2.4/BetterStats-v1.2.4.zip");
+             TEST_DL_BASE "v1.2.4/BeyondStats-v1.2.4.zip");
     info.asset_size = (long long)zip_len;
     strcpy(info.digest, zip_hash);
     assert(bs_update_install(&info) == BS_UPDATE_ERR_INSTALL);
@@ -377,7 +377,7 @@ static void test_end_to_end_install(void)
     memset(&info, 0, sizeof(info));
     strcpy(info.latest_version, "v1.2.4");
     snprintf(info.asset_url, sizeof(info.asset_url),
-             TEST_DL_BASE "v1.2.4/BetterStats-v1.2.4.zip");
+             TEST_DL_BASE "v1.2.4/BeyondStats-v1.2.4.zip");
     info.asset_size = (long long)zip_len;
     strcpy(info.digest, zip_hash);
     assert(bs_update_install(&info) == 0);
@@ -393,14 +393,14 @@ static void test_end_to_end_install(void)
     assert(installed_launcher && strcmp(installed_launcher, new_launcher) == 0);
     free(installed_launcher);
 
-    /* Verify 0755 permissions on all 3 ELFs, BetterStats.app, and activate-release */
+    /* Verify 0755 permissions on all 3 ELFs, BeyondStats.app, and activate-release */
     struct stat st;
     assert(stat(launcher_path, &st) == 0 && (st.st_mode & 0777) == 0755);
     assert(stat(activator_path, &st) == 0 && (st.st_mode & 0777) == 0755);
     const char *elfs[] = {
-        "betterstats-qt-softfp",
-        "betterstats-inkview-softfp",
-        "betterstats-inkview-hardfp"
+        "beyondstats-qt-softfp",
+        "beyondstats-inkview-softfp",
+        "beyondstats-inkview-hardfp"
     };
     for (int i = 0; i < 3; ++i) {
         char elf_path[512];
@@ -430,9 +430,9 @@ int main(void)
     char json[2048];
     snprintf(json, sizeof(json),
         "{\"tag_name\":\"v1.1.0\",\"draft\":false,\"prerelease\":false,"
-        "\"assets\":[{\"name\":\"BetterStats-v1.1.0.zip\","
+        "\"assets\":[{\"name\":\"BeyondStats-v1.1.0.zip\","
         "\"browser_download_url\":\"" TEST_DL_BASE
-        "v1.1.0/BetterStats-v1.1.0.zip\","
+        "v1.1.0/BeyondStats-v1.1.0.zip\","
         "\"size\":123,\"digest\":\"sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
         "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}]}");
     bs_update_info info = {0};
@@ -444,9 +444,9 @@ int main(void)
 
     snprintf(json, sizeof(json),
         "{\"tag_name\":\"v1.1.0\",\"draft\":false,\"prerelease\":false,"
-        "\"assets\":[{\"name\":\"BetterStats-v1.1.0.zip\","
+        "\"assets\":[{\"name\":\"BeyondStats-v1.1.0.zip\","
         "\"browser_download_url\":\"" TEST_DL_BASE
-        "v1.1.0/BetterStats-v1.1.0.zip\","
+        "v1.1.0/BeyondStats-v1.1.0.zip\","
         "\"size\":123,\"digest\":null}]}");
     memset(&info, 0, sizeof(info));
     assert(bs_update_parse_release(json, &info) == 0);
@@ -454,9 +454,9 @@ int main(void)
 
     snprintf(json, sizeof(json),
         "{\"tag_name\":\"v1.1.0\",\"draft\":false,\"prerelease\":false,"
-        "\"assets\":[{\"name\":\"BetterStats-v1.1.0.zip\","
+        "\"assets\":[{\"name\":\"BeyondStats-v1.1.0.zip\","
         "\"browser_download_url\":\"" TEST_DL_BASE
-        "v1.1.0/BetterStats-v1.1.0.zip\","
+        "v1.1.0/BeyondStats-v1.1.0.zip\","
         "\"size\":123,\"digest\":\"md5:bad\"}]}");
     memset(&info, 0, sizeof(info));
     assert(bs_update_parse_release(json, &info) == BS_UPDATE_ERR_ASSET);
@@ -464,17 +464,17 @@ int main(void)
     /* Reject string draft/prerelease, missing draft/prerelease, and non-integer size */
     snprintf(json, sizeof(json),
         "{\"tag_name\":\"v1.1.0\",\"draft\":\"true\",\"prerelease\":false,"
-        "\"assets\":[{\"name\":\"BetterStats-v1.1.0.zip\","
+        "\"assets\":[{\"name\":\"BeyondStats-v1.1.0.zip\","
         "\"browser_download_url\":\"" TEST_DL_BASE
-        "v1.1.0/BetterStats-v1.1.0.zip\",\"size\":123}]}");
+        "v1.1.0/BeyondStats-v1.1.0.zip\",\"size\":123}]}");
     memset(&info, 0, sizeof(info));
     assert(bs_update_parse_release(json, &info) == BS_UPDATE_ERR_ASSET);
 
     snprintf(json, sizeof(json),
         "{\"tag_name\":\"v1.1.0\",\"draft\":false,\"prerelease\":false,"
-        "\"assets\":[{\"name\":\"BetterStats-v1.1.0.zip\","
+        "\"assets\":[{\"name\":\"BeyondStats-v1.1.0.zip\","
         "\"browser_download_url\":\"" TEST_DL_BASE
-        "v1.1.0/BetterStats-v1.1.0.zip\",\"size\":\"123\"}]}");
+        "v1.1.0/BeyondStats-v1.1.0.zip\",\"size\":\"123\"}]}");
     memset(&info, 0, sizeof(info));
     assert(bs_update_parse_release(json, &info) == BS_UPDATE_ERR_ASSET);
 
@@ -492,23 +492,23 @@ int main(void)
     assert(bs_update_auto_enabled());
 
     /* Runtime OTA kill-switch: no network, no automatic checks, no install. */
-    setenv("BETTERSTATS_OTA", "off", 1);
+    setenv("BEYONDSTATS_OTA", "off", 1);
     assert(!bs_update_auto_enabled());
     int download_before_kill = download_count;
     memset(&info, 0, sizeof(info));
     assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE)
            == BS_UPDATE_ERR_UNSUPPORTED);
     assert(download_count == download_before_kill);
-    assert(strstr(info.detail, "BETTERSTATS_OTA") != NULL);
-    unsetenv("BETTERSTATS_OTA");
+    assert(strstr(info.detail, "BEYONDSTATS_OTA") != NULL);
+    unsetenv("BEYONDSTATS_OTA");
     assert(bs_update_auto_enabled());
 
-    setenv("BETTERSTATS_INSTALL_ROOT", "/tmp/bs_update_install", 1);
+    setenv("BEYONDSTATS_INSTALL_ROOT", "/tmp/bs_update_install", 1);
     mkdir("/tmp/bs_update_install", 0755);
     mkdir("/tmp/bs_update_install/applications", 0755);
-    mkdir("/tmp/bs_update_install/applications/betterstats", 0755);
+    mkdir("/tmp/bs_update_install/applications/beyondstats", 0755);
     FILE *current = fopen(
-        "/tmp/bs_update_install/applications/betterstats/current", "w");
+        "/tmp/bs_update_install/applications/beyondstats/current", "w");
     assert(current != NULL);
     assert(fputs("v1.2.3\n", current) >= 0);
     assert(fclose(current) == 0);
@@ -545,9 +545,9 @@ int main(void)
     assert(silent_connect_count == 1);
     assert(prompt_connect_count == 0);
 
-#ifdef BETTERSTATS_RELEASE_NOTES_VERSION
+#ifdef BEYONDSTATS_RELEASE_NOTES_VERSION
     current = fopen(
-        "/tmp/bs_update_install/applications/betterstats/current", "w");
+        "/tmp/bs_update_install/applications/beyondstats/current", "w");
     assert(current != NULL);
     assert(fputs("v1.3.2-dirty\n", current) >= 0);
     assert(fclose(current) == 0);
@@ -559,7 +559,7 @@ int main(void)
     assert(!bs_update_release_notes_pending());
 
     current = fopen(
-        "/tmp/bs_update_install/applications/betterstats/current", "w");
+        "/tmp/bs_update_install/applications/beyondstats/current", "w");
     assert(current != NULL);
     assert(fputs("v1.3.2\n", current) >= 0);
     assert(fclose(current) == 0);
@@ -574,7 +574,7 @@ int main(void)
     assert(!bs_update_release_notes_pending());
 
     current = fopen(
-        "/tmp/bs_update_install/applications/betterstats/current", "w");
+        "/tmp/bs_update_install/applications/beyondstats/current", "w");
     assert(current != NULL);
     assert(fputs("v1.3.3\n", current) >= 0);
     assert(fclose(current) == 0);

@@ -5,14 +5,14 @@
 #define EXPLORER_DB "/mnt/ext1/system/explorer-3/explorer-3.db"
 #endif
 #ifndef STATS_DIR
-#define STATS_DIR "/mnt/ext1/system/pbreadstats"
+#define STATS_DIR "/mnt/ext1/system/beyondstats"
 #endif
-#define STATS_DB STATS_DIR "/betterstats.db"
+#define STATS_DB STATS_DIR "/beyondstats.db"
 #ifndef PIDFILE
-#define PIDFILE "/tmp/betterstats.pid"
+#define PIDFILE "/tmp/beyondstats.pid"
 #endif
 #ifndef LEGACY_PIDFILE
-#define LEGACY_PIDFILE STATS_DIR "/betterstats.pid"
+#define LEGACY_PIDFILE STATS_DIR "/beyondstats.pid"
 #endif
 #ifndef COVER_DIR
 #define COVER_DIR "/mnt/ext1/system/cover_chache/hashed"

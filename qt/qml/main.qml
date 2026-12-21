@@ -10,7 +10,7 @@ Window {
     width: screenW
     height: screenH - panelH
     color: GlobalValues.defaultBackgroundColor
-    title: "Better Stats"
+    title: "BeyondStats"
 
     Component.onCompleted: {
         releaseNotesDialog.message = stats.releaseNotes(deviceLang)
@@ -239,7 +239,7 @@ Window {
         id: releaseNotesDialog
 
         property string message: ""
-        title: Tr.t("Neu in Better Stats %1", "What's new in Better Stats %1")
+        title: Tr.t("Neu in BeyondStats %1", "What's new in BeyondStats %1")
                  .arg(stats.currentVersion)
 
         onDismissed: {
@@ -442,7 +442,7 @@ Window {
                 return Tr.t("Update verfügbar: ", "Update available: ")
                        + stats.latestVersion
             if (stats.updateState === "current")
-                return Tr.t("Better Stats ist aktuell.", "Better Stats is up to date.")
+                return Tr.t("BeyondStats ist aktuell.", "BeyondStats is up to date.")
             if (stats.updateState !== "error")
                 return Tr.t("Noch nicht geprüft.", "Not checked yet.")
             if (stats.updateErrorKey === "network" || stats.updateError === -1)
@@ -502,14 +502,14 @@ Window {
             text: settingsDialog.status.thirdPartyReader !== 0
                 ? settingsDialog.status.enabled === true
                   ? Tr.t("Der andere Reader bleibt Standard. Der Better-Stats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
-                         "The other reader remains the default. The Better Stats handler is also installed before the stock reader.")
+                         "The other reader remains the default. The BeyondStats handler is also installed before the stock reader.")
                   : Tr.t("Der andere Reader bleibt Standard. Beim Aktivieren bleibt seine Zuordnung unverändert.",
                          "The other reader remains the default. Enabling leaves its association unchanged.")
                 : settingsDialog.status.enabled === true
                   ? Tr.t("Tracking startet automatisch bei EPUB, FB2 und CBZ. Auf manchen Geräten kann dadurch die G-Sensor-Drehung im Reader ausfallen.",
                          "Tracking starts automatically for EPUB, FB2, and CBZ. On some devices this can disable G-sensor rotation in the reader.")
-                  : Tr.t("Öffne Better Stats einmal nach jedem Neustart, um Tracking zu starten. Bücher öffnen direkt im Stock-Reader und die G-Sensor-Drehung bleibt verfügbar.",
-                         "Open Better Stats once after each restart to start tracking. Books open directly in the stock reader and G-sensor rotation remains available.")
+                  : Tr.t("Öffne BeyondStats einmal nach jedem Neustart, um Tracking zu starten. Bücher öffnen direkt im Stock-Reader und die G-Sensor-Drehung bleibt verfügbar.",
+                         "Open BeyondStats once after each restart to start tracking. Books open directly in the stock reader and G-sensor rotation remains available.")
         }
 
         StyledText {

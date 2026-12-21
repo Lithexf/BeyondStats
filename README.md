@@ -1,7 +1,7 @@
 # BeyondStats
 
 Reading statistics for stock PocketBook e-readers — no KOReader, account, cloud,
-or telemetry. Better Stats turns the reading history your firmware already keeps
+or telemetry. BeyondStats turns the reading history your firmware already keeps
 into an e-ink-friendly stats app.
 
 Fork of [nikljuel/better-stats](https://github.com/nikljuel/better-stats). See
@@ -52,9 +52,9 @@ The copy-ready changelog is in [FORK_CHANGES.md](FORK_CHANGES.md).
 ## Install
 
 1. Download the release ZIP and extract it into the reader's top-level
-   directory (or copy `BetterStats.app`, `betterstats/`, and `icons/` into the
+   directory (or copy `BeyondStats.app`, `beyondstats/`, and `icons/` into the
    existing `applications/` folder).
-2. Eject safely and open **BetterStats** once. Autostart and the launcher icon
+2. Eject safely and open **BeyondStats** once. Autostart and the launcher icon
    are registered on first launch; restart the reader once if the old generic
    icon is still cached.
 3. Later releases can be installed from **Settings → Check now**.
@@ -65,14 +65,14 @@ default; turn it off in Settings if the file handler interferes with G-sensor
 rotation. See [docs/HANDOVER.md](docs/HANDOVER.md) for lifecycle and recovery
 details.
 
-Reading data stays in `system/pbreadstats/`; network access is only to
-[this fork's GitHub repository](https://github.com/Lithexf/ereader--better-2-stats)
+Reading data stays in `system/beyondstats/`; network access is only to
+[this fork's GitHub repository](https://github.com/Lithexf/BeyondStats)
 for release checks/downloads, and firmware configuration edits are backed up.
 
 ## Project layout
 
 ```text
-Better Stats
+BeyondStats
 |
 +-- README.md                  project overview
 +-- FORK_CHANGES.md            short changelog vs upstream
@@ -100,7 +100,7 @@ Better Stats
 +-- docs/                      BUILDING, HANDOVER, KOREADER, images
 +-- audit/                     audit reports, resolution plans, notes
 \-- to_install/                prebuilt test bundles
-    +-- fork-better-2-stats-v1.5.2-fork.33/   <-- test this bundle
+    +-- beyondstats-v1.5.4-fork.54/   <-- test this bundle
     \-- original-upstream-v1.4.5/              reference only
 ```
 
@@ -110,7 +110,7 @@ Runtime data flow:
 stock reader <--> explorer-3.db (read-only)
                        |
                        v
-                 tracker / daemon ---> betterstats.db
+                 tracker / daemon ---> beyondstats.db
                                             |
                                             v
                              stats_model --> Qt QML UI

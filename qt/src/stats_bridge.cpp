@@ -165,7 +165,7 @@ void StatsBridge::recordError(const char *op, int code, const char *message)
     const QString msg = (message && *message)
         ? QString::fromUtf8(message)
         : QStringLiteral("Database error (%1)").arg(code);
-    std::fprintf(stderr, "betterstats: %s failed (code %d): %s\n",
+    std::fprintf(stderr, "beyondstats: %s failed (code %d): %s\n",
                  op, code, msg.toUtf8().constData());
     setLastError(msg);
 }
@@ -382,7 +382,7 @@ void StatsBridge::setUpdateState(const char *state)
 void StatsBridge::setAutomaticUpdates(bool enabled)
 {
     if (bs_update_set_auto_enabled(enabled) != 0) {
-        std::fprintf(stderr, "betterstats: could not save automatic update setting\n");
+        std::fprintf(stderr, "beyondstats: could not save automatic update setting\n");
         if (!updateBusy_) {
             update_.error = kUpdateErrSettings;
             qstrncpy(update_.detail, "Could not save update setting",
@@ -445,7 +445,7 @@ void StatsBridge::checkForUpdates(bool automatic)
             setUpdateState("current");
         } else if (automatic) {
             std::fprintf(stderr,
-                         "betterstats: automatic update check failed (%d): %s\n",
+                         "beyondstats: automatic update check failed (%d): %s\n",
                          res->info.error, res->info.detail);
             emit updateChanged();
         } else {
@@ -495,7 +495,7 @@ void StatsBridge::installUpdate()
             updateBusy_ = false;
             if (*restartRc != 0) {
                 update_.error = kUpdateErrRestart;
-                qstrncpy(update_.detail, "Could not restart Better Stats",
+                qstrncpy(update_.detail, "Could not restart BeyondStats",
                          sizeof(update_.detail));
                 setUpdateState("error");
                 return;

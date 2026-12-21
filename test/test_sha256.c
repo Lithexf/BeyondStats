@@ -148,29 +148,29 @@ int main(void)
     write_text(file1, "abc");
     char scripts_sums[256];
     snprintf(scripts_sums, sizeof(scripts_sums), "%s/SCRIPTS.SHA256", dir);
-    snprintf(line, sizeof(line), "%s  BetterStats.app\n%s  activate-release\n",
+    snprintf(line, sizeof(line), "%s  BeyondStats.app\n%s  activate-release\n",
              ABC_HASH, ABC_HASH_UPPER);
     write_text(scripts_sums, line);
     const bs_sha256_target targets[] = {
-        {"BetterStats.app", file1},
+        {"BeyondStats.app", file1},
         {"activate-release", file2}
     };
     assert(bs_sha256_check_targets(scripts_sums, targets, 2) == 1);
 
     /* Missing target fails */
-    snprintf(line, sizeof(line), "%s  BetterStats.app\n", ABC_HASH);
+    snprintf(line, sizeof(line), "%s  BeyondStats.app\n", ABC_HASH);
     write_text(scripts_sums, line);
     assert(bs_sha256_check_targets(scripts_sums, targets, 2) == 0);
 
     /* Unknown target fails */
     snprintf(line, sizeof(line),
-             "%s  BetterStats.app\n%s  activate-release\n%s  extra\n",
+             "%s  BeyondStats.app\n%s  activate-release\n%s  extra\n",
              ABC_HASH, ABC_HASH, ABC_HASH);
     write_text(scripts_sums, line);
     assert(bs_sha256_check_targets(scripts_sums, targets, 2) == 0);
 
     /* Tampered target fails */
-    snprintf(line, sizeof(line), "%s  BetterStats.app\n%s  activate-release\n",
+    snprintf(line, sizeof(line), "%s  BeyondStats.app\n%s  activate-release\n",
              ABC_HASH, ABC_HASH);
     write_text(scripts_sums, line);
     write_text(file2, "tampered");

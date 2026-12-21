@@ -22,7 +22,7 @@ jobs:
 
       - name: Verify POSIX LF line endings on packaging scripts
         run: |
-          ! grep -U $'\r' packaging/BetterStats.app packaging/activate-release test/test_launcher.sh
+          ! grep -U $'\r' packaging/BeyondStats.app packaging/activate-release test/test_launcher.sh
 
       - name: Run host test suite
         run: make test
@@ -42,7 +42,7 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends shellcheck
           }
-          shellcheck packaging/BetterStats.app packaging/activate-release \
+          shellcheck packaging/BeyondStats.app packaging/activate-release \
             test/*.sh tools/*.sh
 
   build:
@@ -76,6 +76,6 @@ jobs:
       - name: Upload release archive artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BetterStats-package
-          path: build-package/BetterStats-*.zip
+          name: BeyondStats-package
+          path: build-package/BeyondStats-*.zip
           if-no-files-found: error

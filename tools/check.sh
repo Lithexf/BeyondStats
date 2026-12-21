@@ -28,9 +28,9 @@ fail_if_found "truncating QIODevice in Qt installer" \
 fail_if_found "content-height SetClip regression" \
     grep -q -n 'SetClip(0, 0, app.width, app.content_height)' inkview/main.c
 fail_if_found "test -x without regular-file guard" \
-    sh -c 'grep -n "\\[[[:space:]]*-x[[:space:]]" packaging/BetterStats.app packaging/activate-release test/*.sh tools/*.sh | grep -v "\\[ -f " | grep -q .'
+    sh -c 'grep -n "\\[[[:space:]]*-x[[:space:]]" packaging/BeyondStats.app packaging/activate-release test/*.sh tools/*.sh | grep -v "\\[ -f " | grep -q .'
 
-if LC_ALL=C grep -l "$cr" packaging/BetterStats.app packaging/activate-release test/*.sh tools/*.sh >/dev/null 2>&1; then
+if LC_ALL=C grep -l "$cr" packaging/BeyondStats.app packaging/activate-release test/*.sh tools/*.sh >/dev/null 2>&1; then
     printf 'TRIPWIRE FAILED: CRLF in shipped scripts\n' >&2
     fail=1
 else

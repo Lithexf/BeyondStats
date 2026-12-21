@@ -175,13 +175,13 @@ static int patch_view_json(const char *root)
     if (join_path(view_path, sizeof(view_path), root,
                   "system/config/desktop/view.json") != 0
         || join_path(backup_path, sizeof(backup_path), root,
-                     "system/config/desktop/view.json.betterstats-backup") != 0
+                     "system/config/desktop/view.json.beyondstats-backup") != 0
         || join_path(app_path, sizeof(app_path), root,
-                     "applications/BetterStats.app") != 0
+                     "applications/BeyondStats.app") != 0
         || join_path(icon_path, sizeof(icon_path), root,
-                     "applications/icons/betterstats.bmp") != 0
+                     "applications/icons/beyondstats.bmp") != 0
         || join_path(focused_path, sizeof(focused_path), root,
-                     "applications/icons/betterstats_f.bmp") != 0)
+                     "applications/icons/beyondstats_f.bmp") != 0)
         return -1;
 
     char *raw = NULL;
@@ -208,10 +208,10 @@ static int patch_view_json(const char *root)
     }
     const char *set_sql =
         "SELECT json_set(?1,"
-        " '$.applications.U_betterstats.path', ?2,"
-        " '$.applications.U_betterstats.title', 'Better Stats',"
-        " '$.applications.U_betterstats.icon', ?3,"
-        " '$.applications.U_betterstats.focused_icon', ?4)"
+        " '$.applications.U_beyondstats.path', ?2,"
+        " '$.applications.U_beyondstats.title', 'BeyondStats',"
+        " '$.applications.U_beyondstats.icon', ?3,"
+        " '$.applications.U_beyondstats.focused_icon', ?4)"
         " WHERE json_valid(?1)"
         " AND COALESCE(json_type(?1,'$.applications'),'object')='object'";
     sqlite3_stmt *statement = NULL;
@@ -248,8 +248,8 @@ static int patch_view_json(const char *root)
         " WHEN COALESCE(json_type(?1,'$.view.groups[0].apps'),'')!='array'"
         " THEN ?1"
         " WHEN EXISTS (SELECT 1 FROM json_each(?1,'$.view.groups[0].apps')"
-        "              WHERE value='U_betterstats') THEN ?1"
-        " ELSE json_insert(?1,'$.view.groups[0].apps[#]','U_betterstats')"
+        "              WHERE value='U_beyondstats') THEN ?1"
+        " ELSE json_insert(?1,'$.view.groups[0].apps[#]','U_beyondstats')"
         " END WHERE json_valid(?1)";
     char *grouped = NULL;
     if (sqlite3_prepare_v2(db, group_sql, -1, &statement, NULL) != SQLITE_OK
@@ -301,9 +301,9 @@ int bs_icons_install(const char *root)
         || join_path(config_dir, sizeof(config_dir), clean,
                      "system/config/desktop") != 0
         || join_path(icon_path, sizeof(icon_path), clean,
-                     "applications/icons/betterstats.bmp") != 0
+                     "applications/icons/beyondstats.bmp") != 0
         || join_path(focused_path, sizeof(focused_path), clean,
-                     "applications/icons/betterstats_f.bmp") != 0
+                     "applications/icons/beyondstats_f.bmp") != 0
         || make_dirs(apps_dir) != 0 || make_dirs(config_dir) != 0)
         return -1;
 

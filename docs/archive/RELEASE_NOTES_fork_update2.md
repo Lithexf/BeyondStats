@@ -1,6 +1,6 @@
 # What's new since `fork_update1`
 
-*Current build: `v1.5.3-fork.34`*
+*Release build: `v1.5.3-fork.34`*
 
 - **Unified reading hours** — Streak's “Hours read this month/year” now uses the same completed-book extrapolation as the Completed tab, so the totals agree.
 - **Fair period allocation** — estimated prior reading time follows the dates actually read, split proportionally when a book spans multiple months or years. In-progress books stay on recorded time, and incomplete data falls back safely to raw duration.

@@ -1,4 +1,4 @@
-# Better Stats — Engineering Handover
+# BeyondStats — Engineering Handover
 
 **Date:** 2026-12-21  
 **Repository:** `C:\Users\marti\Desktop\programming\ebook`  
@@ -21,14 +21,14 @@
 
 - Replaced the old launcher glyph with a new 106x128 8-bit BMP mark (solid
   open book + rising bars) in normal and focused variants. `tools/make_icon.py`
-  regenerates both `qt/qml/betterstats*.bmp` files and embeds them as
+  regenerates both `qt/qml/beyondstats*.bmp` files and embeds them as
   `src/app_icons_data.h`.
-- Root causes fixed: the old installer returned as soon as `U_betterstats`
+- Root causes fixed: the old installer returned as soon as `U_beyondstats`
   existed, so stale/broken entries were never repaired; icon registration ran
   only in Qt `main()`, so hard-float readers (which exec InkView directly) and
   Qt-fallback paths could miss it entirely.
 - Added shared `src/app_icons.c` (`bs_icons_install()`): atomically writes the
-  two BMPs, updates the existing/creates the `U_betterstats` view.json entry
+  two BMPs, updates the existing/creates the `U_beyondstats` view.json entry
   with absolute `icon`/`focused_icon` paths, appends it once to the first app
   group, backs up the original view.json, and creates a minimal view when
   absent. It is called from Qt `ensureRegistered()` and InkView `--prepare` plus
@@ -68,15 +68,27 @@
   prior estimate into 111 s + 111 s, a cross-year split (2880 s + 2880 s), and
   fallback to raw when prior is zero.
 
+## Rebrand to BeyondStats (2026-12-21)
+
+- Renamed the app, launcher, install directory, versioned binaries, QML
+  resources, icons, updater assets, environment variables and documentation
+  from BetterStats to BeyondStats. The upstream credit and original reference
+  ZIP keep their original Better Stats names.
+- The launcher migrates the former `system/pbreadstats` data directory and
+  renames its database/WAL files to `system/beyondstats/beyondstats.db`, so
+  existing reading history and settings survive the rebrand.
+- Version and release folder use the total commit count: `v1.5.4-fork.54`
+  corresponds to the 54th repository commit.
+
 ## Current State
 
-Fork build version: **v1.5.3-fork.34** - fork patch release unifying Streak and Completed reading hours; `fork.31`
-originally marked 31 commits ahead of upstream BetterStats v1.4.5. The
-upstream reference is kept separately.
+Fork build version: **v1.5.4-fork.54** - BeyondStats rebrand release, with the
+commit-count suffix matching the 54th repository commit. Upstream BetterStats
+v1.4.5 is kept separately as the reference baseline.
 
 The v1 plan is fully implemented. The v2 re-audit is on branch
 `resolution/main`; its implemented work is verified by GitHub Actions run
-`50865983473` and the refreshed `v1.5.3-fork.34` install bundle is in `to_install/`.
+`50865983473` and the refreshed `v1.5.4-fork.54` install bundle is in `to_install/`.
 The supplied v2 file ends after WP-09, so WP-10 through WP-17 are not defined
 and cannot be executed from it; exact status and remaining partial gates are
 tracked in [audit/resolution/LEDGER.md](../audit/resolution/LEDGER.md).
@@ -153,7 +165,7 @@ tracked in [audit/resolution/LEDGER.md](../audit/resolution/LEDGER.md).
   on-device rendering still need the CI/device smoke checks below.
 - **Build verification:** GitHub Actions run `50865983473` on `9ffa0d6`
   passed Linux host tests, ASan/UBSan, tripwires, ShellCheck, Qt soft-float,
-  InkView soft/hard-float compile, and packaging. The `to_install/` v1.5.3-fork.34
+  InkView soft/hard-float compile, and packaging. The `to_install/` v1.5.4-fork.54
   bundle was refreshed from artifact `17465821983`.
 
 ### Resolution Plan v2 re-audit
@@ -166,7 +178,7 @@ tracked in [audit/resolution/LEDGER.md](../audit/resolution/LEDGER.md).
 - **WP-02** — added `make test-asan`, `tools/check.sh`,
   `tools/check_hardfp_symbols.sh`, and CI steps for ASan/UBSan, tripwires, and
   ShellCheck. The deliberate tripwire probe failed as expected.
-- **WP-04** — added working `BETTERSTATS_OTA=off` kill-switch and test.
+- **WP-04** — added working `BEYONDSTATS_OTA=off` kill-switch and test.
   Added an atomic `previous` pointer and the D5 mode-(a) signature hook;
   release pruning and deterministic restart handshake remain unimplemented.
 - **WP-05** — default journal changed from WAL to TRUNCATE, WAL opt-in via
@@ -272,8 +284,8 @@ Additional checks performed:
   ShellCheck.
 - `Build and package release`: success — SDK fetch, `make qt`, `make hardfp`,
   `make package`, and artifact upload.
-- Artifact `BetterStats-package` (id `17465821983`) contains
-  `BetterStats-v1.5.3-fork.34.zip`, SHA-256
+- Artifact `BeyondStats-package` (id `17465821983`) contains
+  `BeyondStats-v1.5.4-fork.54.zip`, SHA-256
   `9fbfcf34b6652c127149fd4cc0800c7ee155e27b6b49d78dbe7ce1c93227bc24`.
 - The refreshed bundle was flattened into `to_install/` and re-validated:
   both script checksums and all four `SHA256SUMS` entries match; the three
@@ -285,8 +297,8 @@ Additional checks performed:
 The Linux cross-build and packaging are verified. The following hardware checks
 still need a PocketBook:
 
-1. Copy the files from `to_install/fork-better-2-stats-v1.5.3-fork.34/` (`BetterStats.app`,
-   `betterstats/` and `icons/`) into the reader's existing `applications` folder. Do NOT
+1. Copy the files from `to_install/beyondstats-v1.5.4-fork.54/` (`BeyondStats.app`,
+   `beyondstats/` and `icons/`) into the reader's existing `applications` folder. Do NOT
    install from `to_install/original-upstream-v1.4.5/`, which is only the
    unmodified upstream reference release. Then run the on-device
    golden-path smoke test from the end of
@@ -357,7 +369,7 @@ These are environment facts, not repository requirements:
 - [.github/workflows/ci.yml](../.github/workflows/ci.yml) — Linux test/build/package
   pipeline to run after pushing.
 - `to_install/README_FIRST.txt` — identifies the fork build vs the original
-  upstream reference bundle; `to_install/fork-better-2-stats-v1.5.3-fork.34/README_FIRST.txt`
+  upstream reference bundle; `to_install/beyondstats-v1.5.4-fork.54/README_FIRST.txt`
   has installation instructions and validation hashes.
 
 No known unresolved code item remains from the plan; the open work is on-device

@@ -5,15 +5,15 @@ BUILD    ?= build
 # Cross-compiler image with the on-device Qt 6.8.2 headers and InkView stubs.
 QT_IMG   := ghcr.io/fstanis/pocketbook-sdk-qt6-builder@sha256:1878e90fd4c9b8e736cd49b61f79cbd6fba354f6c12686a3a7c35696f2e2eb06
 SDK_COMMIT := 754e436c7c24b4e2695154e2efffbf7447b4130e
-HARD_FP_IMG := betterstats-hardfp-builder
+HARD_FP_IMG := beyondstats-hardfp-builder
 INKVIEW_INCLUDE := third_party/pocketbook-sdk-qt6/sdk/SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local/include
 INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c \
 	  src/daemon.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
 	  src/sha256.c src/bs_log.c src/bs_validate.c src/bs_time.c \
 	  vendor/sqlite3.c vendor/miniz.c
 PACKAGE_VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
-PACKAGE_ROOT := build-package/BetterStats
-PACKAGE_RELEASE := $(PACKAGE_ROOT)/applications/betterstats/releases/$(PACKAGE_VERSION)
+PACKAGE_ROOT := build-package/BeyondStats
+PACKAGE_RELEASE := $(PACKAGE_ROOT)/applications/beyondstats/releases/$(PACKAGE_VERSION)
 # Device mount point for the dev deploy target (override via `make deploy DEVICE=...`).
 DEVICE   ?= /Volumes/PB710
 
@@ -98,7 +98,7 @@ test:
 	  test/test_sha256.c src/sha256.c
 	./$(BUILD)/test_sha256
 	$(CC) $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
-	  -DBETTERSTATS_RELEASE_NOTES_VERSION='"v1.3.2"' \
+	  -DBEYONDSTATS_RELEASE_NOTES_VERSION='"v1.3.2"' \
 	  -Isrc -Ivendor -o $(BUILD)/test_updater \
 	  test/test_updater.c src/updater.c src/sha256.c $(BUILD)/miniz.o $(BUILD)/sqlite3.o \
 	  $(TEST_SQLITE_LIBS) $(TEST_DL_LIBS)
@@ -123,7 +123,7 @@ qt:
 	docker run --rm -v "$(CURDIR):/src" -w /src $(QT_IMG) bash -c '\
 	  cmake -B build-qt -DCMAKE_TOOLCHAIN_FILE=/src/third_party/pocketbook-sdk-qt6/cmake/pocketbook.toolchain.cmake \
 	  && cmake --build build-qt -j8'
-	@echo "Built build-qt/betterstats-qt-softfp and build-qt/betterstats-inkview-softfp"
+	@echo "Built build-qt/beyondstats-qt-softfp and build-qt/beyondstats-inkview-softfp"
 
 # ---- Qt-free InkView build for hard-float PocketBooks (PB1030/RK3566) ----
 hardfp:
@@ -135,17 +135,17 @@ hardfp:
 	    inkview/hardfp_stubs.c -o build-hardfp/libinkview.so \
 	  && arm-linux-gnueabihf-gcc $(CFLAGS) -DPLATFORM_FC \
 	    -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
-	    -DBETTERSTATS_RELEASE_NOTES_VERSION=\"v1.3.2\" \
+	    -DBEYONDSTATS_RELEASE_NOTES_VERSION=\"v1.3.2\" \
 	    -march=armv7-a -mfpu=neon -mfloat-abi=hard \
 	    -I$(INKVIEW_INCLUDE) -Isrc -Ivendor $(INKVIEW_SOURCES) \
 	    -Lbuild-hardfp -Wl,--no-as-needed -linkview -Wl,--as-needed \
-	    -lm -lpthread -ldl -o build-hardfp/betterstats-inkview-hardfp'
-	@echo "Built build-hardfp/betterstats-inkview-hardfp"
+	    -lm -lpthread -ldl -o build-hardfp/beyondstats-inkview-hardfp'
+	@echo "Built build-hardfp/beyondstats-inkview-hardfp"
 
 # ---- Installable bundle: launcher + one atomic release directory ----
 package: qt hardfp
-	@test -x packaging/BetterStats.app || { \
-	  echo "packaging/BetterStats.app is missing or not executable" >&2; exit 1; }
+	@test -x packaging/BeyondStats.app || { \
+	  echo "packaging/BeyondStats.app is missing or not executable" >&2; exit 1; }
 	@test -x packaging/activate-release || { \
 	  echo "packaging/activate-release is missing or not executable" >&2; exit 1; }
 	@case "$(PACKAGE_VERSION)" in \
@@ -155,44 +155,44 @@ package: qt hardfp
 	  *) echo "Invalid PACKAGE_VERSION: $(PACKAGE_VERSION)" >&2; exit 1;; \
 	esac
 	rm -rf "$(PACKAGE_ROOT)"
-	rm -f "build-package/BetterStats-$(PACKAGE_VERSION).zip"
+	rm -f "build-package/BeyondStats-$(PACKAGE_VERSION).zip"
 	mkdir -p "$(PACKAGE_RELEASE)"
-	cp packaging/BetterStats.app "$(PACKAGE_ROOT)/applications/BetterStats.app"
+	cp packaging/BeyondStats.app "$(PACKAGE_ROOT)/applications/BeyondStats.app"
 	mkdir -p "$(PACKAGE_ROOT)/applications/icons"
-	cp qt/qml/betterstats.bmp qt/qml/betterstats_f.bmp \
+	cp qt/qml/beyondstats.bmp qt/qml/beyondstats_f.bmp \
 	  "$(PACKAGE_ROOT)/applications/icons/"
-	cp build-qt/betterstats-qt-softfp build-qt/betterstats-inkview-softfp \
-	  build-hardfp/betterstats-inkview-hardfp "$(PACKAGE_RELEASE)/"
-	chmod +x "$(PACKAGE_ROOT)/applications/BetterStats.app" "$(PACKAGE_RELEASE)"/*
-	cp packaging/activate-release "$(PACKAGE_ROOT)/applications/betterstats/activate-release"
-	chmod +x "$(PACKAGE_ROOT)/applications/betterstats/activate-release"
-	printf '%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_ROOT)/applications/betterstats/current"
+	cp build-qt/beyondstats-qt-softfp build-qt/beyondstats-inkview-softfp \
+	  build-hardfp/beyondstats-inkview-hardfp "$(PACKAGE_RELEASE)/"
+	chmod +x "$(PACKAGE_ROOT)/applications/BeyondStats.app" "$(PACKAGE_RELEASE)"/*
+	cp packaging/activate-release "$(PACKAGE_ROOT)/applications/beyondstats/activate-release"
+	chmod +x "$(PACKAGE_ROOT)/applications/beyondstats/activate-release"
+	printf '%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_ROOT)/applications/beyondstats/current"
 	printf 'version=%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_RELEASE)/manifest"
 	cd "$(PACKAGE_RELEASE)" && { \
 	  set -e; \
 	  if command -v sha256sum >/dev/null 2>&1; then H="sha256sum"; else H="shasum -a 256"; fi; \
-	  $$H betterstats-qt-softfp betterstats-inkview-softfp betterstats-inkview-hardfp manifest > SHA256SUMS; \
-	  printf '%s  BetterStats.app\n' "$$($$H ../../../BetterStats.app | awk '{print $$1}')" > SCRIPTS.SHA256; \
+	  $$H beyondstats-qt-softfp beyondstats-inkview-softfp beyondstats-inkview-hardfp manifest > SHA256SUMS; \
+	  printf '%s  BeyondStats.app\n' "$$($$H ../../../BeyondStats.app | awk '{print $$1}')" > SCRIPTS.SHA256; \
 	  printf '%s  activate-release\n' "$$($$H ../../activate-release | awk '{print $$1}')" >> SCRIPTS.SHA256; \
 	}
 	cp packaging/INSTALL.txt "$(PACKAGE_ROOT)/INSTALL.txt"
-	cd "$(PACKAGE_ROOT)" && zip -qr "../BetterStats-$(PACKAGE_VERSION).zip" INSTALL.txt applications
-	@echo "Built build-package/BetterStats-$(PACKAGE_VERSION).zip"
+	cd "$(PACKAGE_ROOT)" && zip -qr "../BeyondStats-$(PACKAGE_VERSION).zip" INSTALL.txt applications
+	@echo "Built build-package/BeyondStats-$(PACKAGE_VERSION).zip"
 
 # ---- Dev deploy to a USB-mounted reader ----
 deploy: package
-	cp "$(PACKAGE_ROOT)/applications/BetterStats.app" "$(DEVICE)/applications/BetterStats.app"
-	mkdir -p "$(DEVICE)/applications/betterstats/releases"
+	cp "$(PACKAGE_ROOT)/applications/BeyondStats.app" "$(DEVICE)/applications/BeyondStats.app"
+	mkdir -p "$(DEVICE)/applications/beyondstats/releases"
 	mkdir -p "$(DEVICE)/applications/icons"
-	cp qt/qml/betterstats.bmp qt/qml/betterstats_f.bmp \
+	cp qt/qml/beyondstats.bmp qt/qml/beyondstats_f.bmp \
 	  "$(DEVICE)/applications/icons/"
-	cp -R "$(PACKAGE_ROOT)/applications/betterstats/releases/$(PACKAGE_VERSION)" \
-	  "$(DEVICE)/applications/betterstats/releases/"
-	cp "$(PACKAGE_ROOT)/applications/betterstats/current" \
-	  "$(DEVICE)/applications/betterstats/current"
-	cp "$(PACKAGE_ROOT)/applications/betterstats/activate-release" \
-	  "$(DEVICE)/applications/betterstats/activate-release"
-	rm -f "$(DEVICE)/applications/._BetterStats.app"
+	cp -R "$(PACKAGE_ROOT)/applications/beyondstats/releases/$(PACKAGE_VERSION)" \
+	  "$(DEVICE)/applications/beyondstats/releases/"
+	cp "$(PACKAGE_ROOT)/applications/beyondstats/current" \
+	  "$(DEVICE)/applications/beyondstats/current"
+	cp "$(PACKAGE_ROOT)/applications/beyondstats/activate-release" \
+	  "$(DEVICE)/applications/beyondstats/activate-release"
+	rm -f "$(DEVICE)/applications/._BeyondStats.app"
 	sync
 
 # ---- Regenerate the launcher icons (needs Pillow) ----

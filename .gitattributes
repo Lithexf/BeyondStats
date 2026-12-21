@@ -1,10 +1,10 @@
 * text=auto
 .gitattributes text eol=lf
 *.sh text eol=lf
-packaging/BetterStats.app text eol=lf
+packaging/BeyondStats.app text eol=lf
 packaging/activate-release text eol=lf
 packaging/INSTALL.txt text eol=lf
-to_install/**/BetterStats.app text eol=lf
+to_install/**/BeyondStats.app text eol=lf
 to_install/**/activate-release text eol=lf
 to_install/**/current text eol=lf
 to_install/**/manifest text eol=lf

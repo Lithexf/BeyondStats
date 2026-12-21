@@ -9,7 +9,7 @@ static handler_config_result patch(const char *format, const char *config,
 {
     handler_config_result out;
     patch_handler_config(config, strlen(config), format,
-                         "betterstats-handler.app", enable, &out);
+                         "beyondstats-handler.app", enable, &out);
     return out;
 }
 
@@ -22,7 +22,7 @@ int main(void)
     const char *wanted =
         "# user config\r\n"
         "pdf:@PDF_file:1:eink-reader_with_pdfium.app:ICON_PDF\r\n"
-        "epub:@EPUB_file:1:betterstats-handler.app,eink-reader_with_blink.app,eink-reader_with_epub2.app:ICON_EPUB\r\n";
+        "epub:@EPUB_file:1:beyondstats-handler.app,eink-reader_with_blink.app,eink-reader_with_epub2.app:ICON_EPUB\r\n";
 
     handler_config_result enabled = patch("epub", stock, 1);
     assert(enabled.ok && enabled.changed && !enabled.handler_present);
@@ -47,36 +47,36 @@ int main(void)
     assert(koreader.ok && koreader.koreader_present
            && !koreader.other_reader_present && koreader.changed);
     assert(strstr(koreader.output,
-        "KOReader.App,betterstats-handler.app,eink-reader.app"));
+        "KOReader.App,beyondstats-handler.app,eink-reader.app"));
     free_handler_config(&koreader);
 
     handler_config_result foreign = patch("epub",
         "epub:@EPUB_file:1:plato.app,eink-reader.app:ICON_EPUB\n", 1);
     assert(foreign.ok && foreign.changed && !foreign.koreader_present
            && foreign.other_reader_present);
-    assert(strstr(foreign.output, "plato.app,betterstats-handler.app,eink-reader.app"));
+    assert(strstr(foreign.output, "plato.app,beyondstats-handler.app,eink-reader.app"));
     free_handler_config(&foreign);
 
     handler_config_result second = patch("epub",
-        "epub:@EPUB_file:1:plato.app,betterstats-handler.app,eink-reader.app:ICON_EPUB\n",
+        "epub:@EPUB_file:1:plato.app,beyondstats-handler.app,eink-reader.app:ICON_EPUB\n",
         0);
     assert(second.ok && second.handler_present && second.handler_ready);
     free_handler_config(&second);
 
     handler_config_result misplaced = patch("epub",
-        "epub:@EPUB_file:1:betterstats-handler.app,plato.app,eink-reader.app:ICON_EPUB\n",
+        "epub:@EPUB_file:1:beyondstats-handler.app,plato.app,eink-reader.app:ICON_EPUB\n",
         1);
     assert(misplaced.ok && misplaced.changed && !misplaced.handler_ready);
     assert(strstr(misplaced.output,
-        "plato.app,betterstats-handler.app,eink-reader.app"));
+        "plato.app,beyondstats-handler.app,eink-reader.app"));
     free_handler_config(&misplaced);
 
     handler_config_result duplicate = patch("epub",
-        "epub:@EPUB_file:1:betterstats-handler.app,koreader.app,betterstats-handler.app,eink-reader.app:ICON_EPUB\n",
+        "epub:@EPUB_file:1:beyondstats-handler.app,koreader.app,beyondstats-handler.app,eink-reader.app:ICON_EPUB\n",
         1);
     assert(duplicate.ok && duplicate.changed);
     assert(strstr(duplicate.output,
-        "koreader.app,betterstats-handler.app,eink-reader.app"));
+        "koreader.app,beyondstats-handler.app,eink-reader.app"));
     free_handler_config(&duplicate);
 
     handler_config_result later_koreader = patch("epub",
@@ -105,7 +105,7 @@ int main(void)
         "fb2:@FB2_file:1:eink-reader.app:ICON_FB2\n";
     handler_config_result fb2_enabled = patch("fb2", fb2_stock, 1);
     assert(fb2_enabled.ok && fb2_enabled.changed);
-    assert(strstr(fb2_enabled.output, "fb2:@FB2_file:1:betterstats-handler.app,eink-reader.app:ICON_FB2"));
+    assert(strstr(fb2_enabled.output, "fb2:@FB2_file:1:beyondstats-handler.app,eink-reader.app:ICON_FB2"));
     /* epub line should be untouched */
     assert(strstr(fb2_enabled.output, "epub:@EPUB_file:1:eink-reader.app:ICON_EPUB"));
     free_handler_config(&fb2_enabled);
@@ -120,7 +120,7 @@ int main(void)
     handler_config_result cbz_enabled = patch("cbz", cbz_stock, 1);
     assert(cbz_enabled.ok && cbz_enabled.changed);
     assert(strstr(cbz_enabled.output,
-        "cbz:@CBZ_file:1:betterstats-handler.app,eink-reader.app:ICON_CBZ"));
+        "cbz:@CBZ_file:1:beyondstats-handler.app,eink-reader.app:ICON_CBZ"));
     free_handler_config(&cbz_enabled);
 
     /* Chain: patch epub then fb2 */
@@ -128,15 +128,15 @@ int main(void)
     assert(chain1.ok && chain1.changed);
     handler_config_result chain2 = patch("fb2", chain1.output, 1);
     assert(chain2.ok && chain2.changed);
-    assert(strstr(chain2.output, "epub:@EPUB_file:1:betterstats-handler.app,eink-reader.app:ICON_EPUB"));
-    assert(strstr(chain2.output, "fb2:@FB2_file:1:betterstats-handler.app,eink-reader.app:ICON_FB2"));
+    assert(strstr(chain2.output, "epub:@EPUB_file:1:beyondstats-handler.app,eink-reader.app:ICON_EPUB"));
+    assert(strstr(chain2.output, "fb2:@FB2_file:1:beyondstats-handler.app,eink-reader.app:ICON_FB2"));
     free_handler_config(&chain1);
     free_handler_config(&chain2);
 
     /* NULL input guard & output freed on error */
     {
         handler_config_result null_in;
-        assert(patch_handler_config(NULL, 0, "epub", "betterstats-handler.app",
+        assert(patch_handler_config(NULL, 0, "epub", "beyondstats-handler.app",
                                     1, &null_in) == -1);
         assert(!null_in.ok && null_in.output == NULL);
     }
@@ -152,7 +152,7 @@ int main(void)
 
         handler_config_result r64 = patch("epub", line64, 1);
         assert(r64.ok && r64.changed);
-        assert(strstr(r64.output, "betterstats-handler.app,eink-reader.app"));
+        assert(strstr(r64.output, "beyondstats-handler.app,eink-reader.app"));
         free_handler_config(&r64);
 
         pos = (size_t)snprintf(line65, sizeof(line65), "epub:@EPUB:1:");
@@ -171,14 +171,14 @@ int main(void)
             "epub:@EPUB_file:1: koreader.app , eink-reader.app :ICON_EPUB\n";
         handler_config_result r = patch("epub", spaced, 1);
         assert(r.ok && r.koreader_present && r.changed);
-        assert(strstr(r.output, "koreader.app,betterstats-handler.app,eink-reader.app"));
+        assert(strstr(r.output, "koreader.app,beyondstats-handler.app,eink-reader.app"));
         free_handler_config(&r);
     }
 
     /* handler_ready requires a stock handler, and sole handler cannot be removed */
     {
         const char *sole =
-            "epub:@EPUB_file:1:betterstats-handler.app:ICON_EPUB\n";
+            "epub:@EPUB_file:1:beyondstats-handler.app:ICON_EPUB\n";
         handler_config_result r = patch("epub", sole, 0);
         assert(!r.ok && !r.handler_ready && r.output == NULL);
         free_handler_config(&r);
@@ -192,15 +192,15 @@ int main(void)
             "epub:@EPUB_file:1:koreader.app,eink-reader.app:ICON_EPUB\n";
         handler_config_result en = patch("epub", dup_lines, 1);
         assert(en.ok && en.changed && en.koreader_present);
-        assert(strstr(en.output, "epub:@EPUB_file:1:betterstats-handler.app,eink-reader.app:ICON_EPUB\n"));
-        assert(strstr(en.output, "epub:@EPUB_file:1:koreader.app,betterstats-handler.app,eink-reader.app:ICON_EPUB\n"));
+        assert(strstr(en.output, "epub:@EPUB_file:1:beyondstats-handler.app,eink-reader.app:ICON_EPUB\n"));
+        assert(strstr(en.output, "epub:@EPUB_file:1:koreader.app,beyondstats-handler.app,eink-reader.app:ICON_EPUB\n"));
 
         handler_config_result chk = patch("epub", en.output, 1);
         assert(chk.ok && !chk.changed && chk.handler_ready);
 
         handler_config_result dis = patch("epub", en.output, 0);
         assert(dis.ok && dis.changed);
-        assert(strstr(dis.output, "betterstats-handler.app") == NULL);
+        assert(strstr(dis.output, "beyondstats-handler.app") == NULL);
         assert(strcmp(dis.output, dup_lines) == 0);
         free_handler_config(&en);
         free_handler_config(&chk);
