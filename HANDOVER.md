@@ -127,7 +127,8 @@ Additional checks performed:
 The Linux cross-build and packaging are verified. The following hardware checks
 still need a PocketBook:
 
-1. Install the `to_install/applications` contents and run the on-device
+1. Copy `to_install/BetterStats.app` and `to_install/betterstats/` into the
+   reader's existing `applications` folder and run the on-device
    golden-path smoke test from the end of
    [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md):
    install ZIP, verify Overview/Streak metrics, read EPUB/FB2/CBZ, check
