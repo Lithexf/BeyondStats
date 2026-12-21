@@ -2,15 +2,17 @@
 
 **Date:** 2026-12-21  
 **Repository:** `C:\Users\marti\Desktop\programming\ebook`  
-**Plan:** [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md) (matches the attached `RESOLUTION_PLAN.pdf`)
+**Plans:** [audit/RESOLUTION_PLAN.md](audit/RESOLUTION_PLAN.md) (v1) and
+[audit/RESOLUTION_PLAN_v2.md](audit/RESOLUTION_PLAN_v2.md) (v2)
 
 ## Current State
 
-The work described in the resolution plan is implemented and committed on `main`.
-GitHub Actions run
-[50820458971](https://github.com/Lithexf/ereader--better-2-stats/actions/runs/50820458971)
-passed both the host-test job and the Linux build/package job on commit
-`3cace1e`. The resulting first-test install bundle is in `to_install/`.
+The v1 plan is fully implemented. The v2 re-audit is on branch
+`resolution/main`; its implemented work is verified by GitHub Actions run
+`50827959587` and the refreshed `v1.3.2` install bundle is in `to_install/`.
+The supplied v2 file ends after WP-09, so WP-10 through WP-17 are not defined
+and cannot be executed from it; exact status and remaining partial gates are
+tracked in [docs/resolution/LEDGER.md](docs/resolution/LEDGER.md).
 
 | Work package | Status | Commit / notes |
 |---|---|---|
@@ -23,6 +25,30 @@ passed both the host-test job and the Linux build/package job on commit
 | WP-07 Qt/QML bridge, dialogs, atomic `view.json`, live refresh | Complete | `68859d2` |
 | WP-08 Autostart handler, config parser, reader-type enum | Complete | `c839d2b`; final enum wiring fixed in `8e7a482` |
 | WP-09 Cleanup, vendor upgrades, documentation sync | Complete | `6f7ca80` |
+
+### Resolution Plan v2 re-audit
+
+- **WP-00 / WP-03** — baseline/ledger added; shared validation, logging,
+  time/DST, checked-I/O header, and `VERSION` added with unit tests.
+- **WP-01** — added the Qt two-failure/five-minute crash-loop guard and tests;
+  CMake is C11; packaging checks its scripts; hardfp image needs `zlib1g-dev`
+  because `inkview.h` includes `zlib.h` (plan assumption corrected).
+- **WP-02** — added `make test-asan`, `tools/check.sh`,
+  `tools/check_hardfp_symbols.sh`, and CI steps for ASan/UBSan, tripwires, and
+  ShellCheck. The deliberate tripwire probe failed as expected.
+- **WP-04** — added working `BETTERSTATS_OTA=off` kill-switch and test.
+  Previous-release retention/signature hook/deterministic restart handshake
+  remain unimplemented secondary items.
+- **WP-05** — default journal changed from WAL to TRUNCATE, WAL opt-in via
+  `-DBS_USE_WAL`; busy timeout is 5000 ms; pre-migration backup + test added.
+- **WP-06** — daemon uses `CLOCK_MONOTONIC` only and closes inherited fds.
+- **WP-07** — cover limit reduced to 8 MiB and ZIP entry names validated.
+  Fuzz harnesses/compression-ratio ceiling remain unimplemented.
+- **WP-08** — existing model correctness tests still pass; standalone
+  consistency test/benchmark were not added.
+- **WP-09** — existing handler/parser behavior remains green; ShellCheck clean.
+- **WP-10 through WP-17** are referenced by the v2 prompt but have no
+  work-package text in the supplied 461-line file, so they are `NOT DEFINED`.
 
 ### Work completed in the final pass
 
@@ -109,15 +135,16 @@ Additional checks performed:
 
 ### Linux CI build and package evidence
 
-- Workflow run: `50820458971`, commit
-  `3cace1e2bda0f041a918ce86fe9ff05e1f3aa4fe`.
-- `Host tests`: success (Linux, all eight suites).
+- Latest verified workflow run: `50827959587`, commit
+  `459f6d0a3db8ac0ce977bacef5eb37bf1078e9a1`.
+- `Host tests`: success — Linux host suite, ASan/UBSan target, tripwires, and
+  ShellCheck.
 - `Build and package release`: success — SDK fetch, `make qt`, `make hardfp`,
   `make package`, and artifact upload.
-- Artifact `BetterStats-package` (id `17446806552`) contains
-  `BetterStats-3cace1e.zip`, SHA-256
-  `d4f438dc6274e92e74275e3f91ae81e15863f6fa07213600f041e07a9d65719d`.
-- The generated bundle was extracted into `to_install/` and validated:
+- Artifact `BetterStats-package` (id `17448828337`) contains
+  `BetterStats-v1.3.2.zip`, SHA-256
+  `98cea50a75a61773f9ce98e7d50b60903d3d8183282a61a9ac4187594f02e013`.
+- The refreshed bundle was flattened into `to_install/` and re-validated:
   both script checksums and all four `SHA256SUMS` entries match; the three
   executables are ARM EABI5 ELF files (two soft-float, one hard-float with VFP
   argument registers); scripts use LF endings and have mode `0755` in the ZIP.
