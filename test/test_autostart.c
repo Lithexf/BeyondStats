@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "autostart.h"
 
 #include <assert.h>
@@ -5,17 +6,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define ROOT "/tmp/bs_autostart_test"
 #define CONFIG_DIR ROOT "/config"
 #define BIN_DIR ROOT "/bin"
+#define MOCK_BIN_DIR ROOT "/mock-bin"
 #define STATS_PATH ROOT "/stats"
 #define CONFIG_PATH CONFIG_DIR "/extensions.cfg"
 #define SYSTEM_CONFIG_PATH CONFIG_DIR "/system-extensions.cfg"
 #define BACKUP_PATH CONFIG_DIR "/extensions.cfg.backup"
 #define HANDLER_PATH_TEST BIN_DIR "/betterstats-handler.app"
 #define DISABLED_PATH STATS_PATH "/autostart-disabled"
+#define INVOKED_LOG ROOT "/invoked.log"
 
 static const char stock_config[] =
     "fb2:@FB2_file:1:eink-reader.app:ICON_FB2\n"
@@ -45,17 +49,47 @@ static char *read_text(const char *path)
     return text;
 }
 
+static void write_exec_script(const char *path, const char *body)
+{
+    write_text(path, body);
+    assert(chmod(path, 0755) == 0);
+}
+
+static void run_handler(const char *book_arg, char *out, size_t out_size)
+{
+    unlink(INVOKED_LOG);
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        setenv("BETTERSTATS_APP", MOCK_BIN_DIR "/BetterStats.app", 1);
+        setenv("BETTERSTATS_USER_EXTENSIONS", CONFIG_PATH, 1);
+        setenv("BETTERSTATS_SYSTEM_EXTENSIONS", SYSTEM_CONFIG_PATH, 1);
+        setenv("BETTERSTATS_APP_DIRS", MOCK_BIN_DIR, 1);
+        setenv("BETTERSTATS_FALLBACK_READER", MOCK_BIN_DIR "/eink-reader.app", 1);
+        execl("/bin/sh", "sh", HANDLER_PATH_TEST, book_arg, (char *)NULL);
+        _exit(127);
+    }
+    int status = 0;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    char *logged = read_text(INVOKED_LOG);
+    snprintf(out, out_size, "%s", logged);
+    free(logged);
+}
+
 static void reset_files(void)
 {
     mkdir(ROOT, 0755);
     mkdir(CONFIG_DIR, 0755);
     mkdir(BIN_DIR, 0755);
+    mkdir(MOCK_BIN_DIR, 0755);
     mkdir(STATS_PATH, 0755);
     unlink(CONFIG_PATH);
     unlink(SYSTEM_CONFIG_PATH);
     unlink(BACKUP_PATH);
     unlink(HANDLER_PATH_TEST);
     unlink(DISABLED_PATH);
+    unlink(INVOKED_LOG);
     write_text(SYSTEM_CONFIG_PATH, stock_config);
     write_text(CONFIG_PATH, stock_config);
 }
@@ -67,7 +101,8 @@ int main(void)
 
     assert(bs_autostart_prepare(&status));
     assert(status.enabled);
-    assert(access(HANDLER_PATH_TEST, F_OK) == 0);
+    assert(status.third_party_reader == BS_READER_NONE);
+    assert(access(HANDLER_PATH_TEST, X_OK) == 0);
     char *config = read_text(CONFIG_PATH);
     assert(strstr(config, "fb2:@FB2_file:1:betterstats-handler.app,eink-reader.app"));
     assert(strstr(config, "epub:@EPUB_file:1:betterstats-handler.app,eink-reader_with_blink.app"));
@@ -130,7 +165,7 @@ int main(void)
     assert(strcmp(backup, markers) == 0);
     free(backup);
     char *handler = read_text(HANDLER_PATH_TEST);
-    assert(strstr(handler, "# Better Stats autostart v2"));
+    assert(strstr(handler, "# Better Stats autostart v3"));
     assert(strstr(handler, "after_self=0"));
     free(handler);
 
@@ -151,6 +186,7 @@ int main(void)
     write_text(CONFIG_PATH, mixed);
     assert(bs_autostart_prepare(&status));
     assert(status.enabled && status.available);
+    assert(status.third_party_reader == BS_READER_KOREADER);
     assert(strcmp(status.message, "KOReader association detected") == 0);
     config = read_text(CONFIG_PATH);
     assert(strstr(config,
@@ -175,6 +211,7 @@ int main(void)
         "epub:@EPUB_file:1:plato.app,eink-reader.app:ICON_EPUB\n");
     assert(bs_autostart_prepare(&status));
     assert(status.enabled && status.available);
+    assert(status.third_party_reader == BS_READER_OTHER);
     assert(strcmp(status.message, "Another reader is registered") == 0);
     config = read_text(CONFIG_PATH);
     assert(strstr(config,
@@ -197,6 +234,81 @@ int main(void)
     assert(strcmp(config, malformed) == 0);
     free(config);
     assert(access(HANDLER_PATH_TEST, F_OK) != 0);
+
+    /* Non-executable handler must be detected as not enabled and repaired by prepare(). */
+    reset_files();
+    assert(bs_autostart_prepare(&status));
+    assert(status.enabled);
+    assert(chmod(HANDLER_PATH_TEST, 0644) == 0);
+    bs_autostart_get(&status);
+    assert(!status.enabled && status.available);
+    assert(bs_autostart_prepare(&status));
+    assert(status.enabled && access(HANDLER_PATH_TEST, X_OK) == 0);
+
+    /* Failing apply_autostart() in bs_autostart_set() must NOT persist autostart-disabled. */
+    reset_files();
+    unlink(CONFIG_PATH);
+    unlink(SYSTEM_CONFIG_PATH);
+    bs_autostart_set(0, &status);
+    assert(access(DISABLED_PATH, F_OK) != 0);
+
+    /* Live execution of generated betterstats-handler.app on Book.FB2,
+     * KOReader partial overrides, and eink-reader_with_blink.app. */
+    reset_files();
+    write_exec_script(MOCK_BIN_DIR "/BetterStats.app", "#!/bin/sh\nexit 0\n");
+    write_exec_script(MOCK_BIN_DIR "/eink-reader.app",
+                      "#!/bin/sh\nprintf 'eink-reader:%s' \"$1\" > " INVOKED_LOG "\n");
+    write_exec_script(MOCK_BIN_DIR "/eink-reader_with_blink.app",
+                      "#!/bin/sh\nprintf 'blink:%s' \"$1\" > " INVOKED_LOG "\n");
+    write_exec_script(MOCK_BIN_DIR "/fb2-reader.app",
+                      "#!/bin/sh\nprintf 'fb2-reader:%s' \"$1\" > " INVOKED_LOG "\n");
+    write_exec_script(MOCK_BIN_DIR "/cbz-reader.app",
+                      "#!/bin/sh\nprintf 'cbz-reader:%s' \"$1\" > " INVOKED_LOG "\n");
+
+    write_text(SYSTEM_CONFIG_PATH,
+               "fb2:@FB2_file:1:fb2-reader.app,eink-reader.app:ICON_FB2\n"
+               "epub:@EPUB_file:1:eink-reader_with_blink.app,eink-reader.app:ICON_EPUB\n"
+               "cbz:@CBZ_file:1:cbz-reader.app,eink-reader.app:ICON_CBZ\n");
+    write_text(CONFIG_PATH,
+               "fb2:@FB2_file:1:eink-reader.app:ICON_FB2\n"
+               "epub:@EPUB_file:1:eink-reader_with_blink.app,eink-reader.app:ICON_EPUB\n"
+               "cbz:@CBZ_file:1:eink-reader.app:ICON_CBZ\n");
+    assert(bs_autostart_prepare(&status));
+    assert(status.enabled);
+
+    /* Case 1: eink-reader_with_blink.app selected for .epub */
+    char invoked[256];
+    run_handler("/books/Novel.EPUB", invoked, sizeof(invoked));
+    assert(strcmp(invoked, "blink:/books/Novel.EPUB") == 0);
+
+    /* Case 2: Uppercase Book.FB2, Book.FB2.ZIP, Book.FB2.GZ match fb2: */
+    write_text(CONFIG_PATH,
+               "fb2:@FB2_file:1: betterstats-handler.app , ../evil.app , fb2-reader.app :ICON_FB2\r\n"
+               "epub:@EPUB_file:1:betterstats-handler.app,eink-reader_with_blink.app:ICON_EPUB\r\n");
+    run_handler("/books/Book.FB2", invoked, sizeof(invoked));
+    assert(strcmp(invoked, "fb2-reader:/books/Book.FB2") == 0);
+    run_handler("/books/Book.FB2.ZIP", invoked, sizeof(invoked));
+    assert(strcmp(invoked, "fb2-reader:/books/Book.FB2.ZIP") == 0);
+    run_handler("/books/Book.FB2.GZ", invoked, sizeof(invoked));
+    assert(strcmp(invoked, "fb2-reader:/books/Book.FB2.GZ") == 0);
+
+    /* Case 3: KOReader partial override (user config lacks fb2:) falls back to system config */
+    write_text(CONFIG_PATH,
+               "#koreader\n"
+               "epub:@EPUB_file:1:koreader.app,betterstats-handler.app,eink-reader.app:ICON_EPUB\n");
+    run_handler("/books/Partial.FB2", invoked, sizeof(invoked));
+    assert(strcmp(invoked, "fb2-reader:/books/Partial.FB2") == 0);
+
+    /* Case 4: User config lacks betterstats-handler.app on epub: falls back to system config */
+    write_text(CONFIG_PATH,
+               "#koreader\n"
+               "epub:@EPUB_file:1:koreader.app:ICON_EPUB\n");
+    run_handler("/books/Fallback.epub", invoked, sizeof(invoked));
+    assert(strcmp(invoked, "blink:/books/Fallback.epub") == 0);
+
+    /* Case 5: CBZ matches cbz: */
+    run_handler("/books/Comic.CBZ", invoked, sizeof(invoked));
+    assert(strcmp(invoked, "cbz-reader:/books/Comic.CBZ") == 0);
 
     puts("all autostart tests ok");
     return 0;

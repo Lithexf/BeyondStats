@@ -133,6 +133,80 @@ int main(void)
     free_handler_config(&chain1);
     free_handler_config(&chain2);
 
+    /* NULL input guard & output freed on error */
+    {
+        handler_config_result null_in;
+        assert(patch_handler_config(NULL, 0, "epub", "betterstats-handler.app",
+                                    1, &null_in) == -1);
+        assert(!null_in.ok && null_in.output == NULL);
+    }
+
+    /* 64-handler boundary: 64 handlers must succeed, 65 must fail */
+    {
+        char line64[2048];
+        char line65[2048];
+        size_t pos = (size_t)snprintf(line64, sizeof(line64), "epub:@EPUB:1:");
+        for (int i = 0; i < 63; ++i)
+            pos += (size_t)snprintf(line64 + pos, sizeof(line64) - pos, "h%d.app,", i);
+        snprintf(line64 + pos, sizeof(line64) - pos, "eink-reader.app:ICON_EPUB\n");
+
+        handler_config_result r64 = patch("epub", line64, 1);
+        assert(r64.ok && r64.changed);
+        assert(strstr(r64.output, "betterstats-handler.app,eink-reader.app"));
+        free_handler_config(&r64);
+
+        pos = (size_t)snprintf(line65, sizeof(line65), "epub:@EPUB:1:");
+        for (int i = 0; i < 64; ++i)
+            pos += (size_t)snprintf(line65 + pos, sizeof(line65) - pos, "h%d.app,", i);
+        snprintf(line65 + pos, sizeof(line65) - pos, "eink-reader.app:ICON_EPUB\n");
+
+        handler_config_result r65 = patch("epub", line65, 1);
+        assert(!r65.ok && r65.output == NULL);
+        free_handler_config(&r65);
+    }
+
+    /* Spaces/tabs around commas are trimmed cleanly */
+    {
+        const char *spaced =
+            "epub:@EPUB_file:1: koreader.app , eink-reader.app :ICON_EPUB\n";
+        handler_config_result r = patch("epub", spaced, 1);
+        assert(r.ok && r.koreader_present && r.changed);
+        assert(strstr(r.output, "koreader.app,betterstats-handler.app,eink-reader.app"));
+        free_handler_config(&r);
+    }
+
+    /* handler_ready requires a stock handler, and sole handler cannot be removed */
+    {
+        const char *sole =
+            "epub:@EPUB_file:1:betterstats-handler.app:ICON_EPUB\n";
+        handler_config_result r = patch("epub", sole, 0);
+        assert(!r.ok && !r.handler_ready && r.output == NULL);
+        free_handler_config(&r);
+    }
+
+    /* Duplicate format lines are all patched on enable and all cleaned on disable */
+    {
+        const char *dup_lines =
+            "epub:@EPUB_file:1:eink-reader.app:ICON_EPUB\n"
+            "fb2:@FB2_file:1:eink-reader.app:ICON_FB2\n"
+            "epub:@EPUB_file:1:koreader.app,eink-reader.app:ICON_EPUB\n";
+        handler_config_result en = patch("epub", dup_lines, 1);
+        assert(en.ok && en.changed && en.koreader_present);
+        assert(strstr(en.output, "epub:@EPUB_file:1:betterstats-handler.app,eink-reader.app:ICON_EPUB\n"));
+        assert(strstr(en.output, "epub:@EPUB_file:1:koreader.app,betterstats-handler.app,eink-reader.app:ICON_EPUB\n"));
+
+        handler_config_result chk = patch("epub", en.output, 1);
+        assert(chk.ok && !chk.changed && chk.handler_ready);
+
+        handler_config_result dis = patch("epub", en.output, 0);
+        assert(dis.ok && dis.changed);
+        assert(strstr(dis.output, "betterstats-handler.app") == NULL);
+        assert(strcmp(dis.output, dup_lines) == 0);
+        free_handler_config(&en);
+        free_handler_config(&chk);
+        free_handler_config(&dis);
+    }
+
     puts("all file-handler config tests ok");
     return 0;
 }

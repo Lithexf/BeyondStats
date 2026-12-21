@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "autostart.h"
 
 #include "daemon.h"
@@ -27,49 +28,98 @@
 #ifndef HANDLER_PATH
 #define HANDLER_PATH HANDLER_DIR "/" HANDLER_NAME
 #endif
-#define HANDLER_MARKER "# Better Stats autostart v2"
+#define HANDLER_MARKER "# Better Stats autostart v3"
 #define AUTOSTART_DISABLED STATS_DIR "/autostart-disabled"
 #define MAX_CONFIG_SIZE (1024U * 1024U)
 
 static const char handler_script[] =
     "#!/bin/sh\n"
-    "# Better Stats autostart v2\n"
+    "# Better Stats autostart v3\n"
     "self=\"betterstats-handler.app\"\n"
-    "app=\"/mnt/ext1/applications/BetterStats.app\"\n"
-    "cfg=\"/mnt/ext1/system/config/extensions.cfg\"\n"
-    "[ -f \"$cfg\" ] || cfg=\"/ebrmain/config/extensions.cfg\"\n"
+    "app=\"${BETTERSTATS_APP:-/mnt/ext1/applications/BetterStats.app}\"\n"
+    "user_cfg=\"${BETTERSTATS_USER_EXTENSIONS:-/mnt/ext1/system/config/extensions.cfg}\"\n"
+    "sys_cfg=\"${BETTERSTATS_SYSTEM_EXTENSIONS:-/ebrmain/config/extensions.cfg}\"\n"
+    "app_dirs=\"${BETTERSTATS_APP_DIRS:-/ebrmain/bin:/mnt/ext1/system/bin:/mnt/ext1/applications}\"\n"
+    "fallback_reader=\"${BETTERSTATS_FALLBACK_READER:-/ebrmain/bin/eink-reader.app}\"\n"
     "\n"
-    "[ -x \"$app\" ] && \"$app\" --daemon </dev/null >/dev/null 2>&1 &\n"
+    "[ -f \"$app\" ] && [ -x \"$app\" ] && \"$app\" --daemon </dev/null >/dev/null 2>&1 &\n"
     "\n"
     "find_app() {\n"
-    "    for dir in /ebrmain/bin /mnt/ext1/system/bin /mnt/ext1/applications; do\n"
-    "        [ -x \"$dir/$1\" ] && { echo \"$dir/$1\"; return 0; }\n"
+    "    case \"$1\" in\n"
+    "        ''|.*|*/*|*..*) return 1 ;;\n"
+    "    esac\n"
+    "    f_ifs=$IFS\n"
+    "    IFS=:\n"
+    "    set -f\n"
+    "    for dir in $app_dirs; do\n"
+    "        if [ -n \"$dir\" ] && [ -f \"$dir/$1\" ] && [ -x \"$dir/$1\" ]; then\n"
+    "            set +f\n"
+    "            IFS=$f_ifs\n"
+    "            printf '%s\\n' \"$dir/$1\"\n"
+    "            return 0\n"
+    "        fi\n"
     "    done\n"
+    "    set +f\n"
+    "    IFS=$f_ifs\n"
+    "    return 1\n"
+    "}\n"
+    "\n"
+    "trim() {\n"
+    "    val=$(printf '%s' \"$1\" | tr -d '\\r')\n"
+    "    val=${val#\"${val%%[! \t]*}\"}\n"
+    "    val=${val%\"${val##*[! \t]}\"}\n"
+    "    printf '%s' \"$val\"\n"
+    "}\n"
+    "\n"
+    "resolve_from_cfg() {\n"
+    "    cfg_file=$1\n"
+    "    require_self=$2\n"
+    "    [ -f \"$cfg_file\" ] || return 1\n"
+    "    apps=$(grep -i \"^$fmt:\" \"$cfg_file\" 2>/dev/null | head -n 1 | cut -d: -f4)\n"
+    "    [ -n \"$apps\" ] || return 1\n"
+    "    after_self=0\n"
+    "    [ \"$require_self\" = 0 ] && after_self=1\n"
+    "    r_ifs=$IFS\n"
+    "    IFS=,\n"
+    "    set -f\n"
+    "    for raw in $apps; do\n"
+    "        name=$(trim \"$raw\")\n"
+    "        [ -n \"$name\" ] || continue\n"
+    "        if [ \"$after_self\" = 0 ]; then\n"
+    "            [ \"$name\" = \"$self\" ] && after_self=1\n"
+    "            continue\n"
+    "        fi\n"
+    "        [ \"$name\" = \"$self\" ] && continue\n"
+    "        if candidate=$(find_app \"$name\"); then\n"
+    "            set +f\n"
+    "            IFS=$r_ifs\n"
+    "            printf '%s\\n' \"$candidate\"\n"
+    "            return 0\n"
+    "        fi\n"
+    "        case \"$name\" in\n"
+    "            *_with_*)\n"
+    "                if candidate=$(find_app \"${name%%_with_*}.app\"); then\n"
+    "                    set +f\n"
+    "                    IFS=$r_ifs\n"
+    "                    printf '%s\\n' \"$candidate\"\n"
+    "                    return 0\n"
+    "                fi\n"
+    "                ;;\n"
+    "        esac\n"
+    "    done\n"
+    "    set +f\n"
+    "    IFS=$r_ifs\n"
     "    return 1\n"
     "}\n"
     "\n"
     "fmt=epub\n"
     "case \"$1\" in\n"
-    "    *.fb2|*.fb2.zip|*.fb2.gz) fmt=fb2 ;;\n"
+    "    *.[fF][bB]2|*.[fF][bB]2.[zZ][iI][pP]|*.[fF][bB]2.[gG][zZ]) fmt=fb2 ;;\n"
     "    *.[cC][bB][zZ]) fmt=cbz ;;\n"
     "esac\n"
     "\n"
-    "reader=\"\"\n"
-    "apps=$(grep -i \"^$fmt:\" \"$cfg\" 2>/dev/null | head -n 1 | cut -d: -f4)\n"
-    "after_self=0\n"
-    "IFS=,\n"
-    "for name in $apps; do\n"
-    "    if [ \"$after_self\" = 0 ]; then\n"
-    "        [ \"$name\" = \"$self\" ] && after_self=1\n"
-    "        continue\n"
-    "    fi\n"
-    "    reader=$(find_app \"$name\") && break\n"
-    "    case \"$name\" in\n"
-    "        *_with_*) reader=$(find_app \"${name%%_with_*}.app\") && break ;;\n"
-    "    esac\n"
-    "done\n"
-    "unset IFS\n"
-    "[ -n \"$reader\" ] || reader=\"/ebrmain/bin/eink-reader.app\"\n"
+    "reader=$(resolve_from_cfg \"$user_cfg\" 1) || reader=$(resolve_from_cfg \"$sys_cfg\" 0) || reader=\"\"\n"
+    "[ -n \"$reader\" ] || reader=\"$fallback_reader\"\n"
     "exec \"$reader\" \"$@\"\n";
 
 static void message(bs_autostart_status *out, const char *text)
@@ -82,12 +132,34 @@ static int exists(const char *path)
     return access(path, F_OK) == 0;
 }
 
+static int ensure_parent_dir(const char *path)
+{
+    char dir[512];
+    int n = snprintf(dir, sizeof(dir), "%s", path);
+    if (n <= 0 || (size_t)n >= sizeof(dir))
+        return 0;
+    char *slash = strrchr(dir, '/');
+    if (!slash || slash == dir)
+        return 1;
+    *slash = '\0';
+    for (char *p = dir + 1; *p; ++p) {
+        if (*p == '/') {
+            *p = '\0';
+            if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+                return 0;
+            *p = '/';
+        }
+    }
+    return mkdir(dir, 0755) == 0 || errno == EEXIST;
+}
+
 static int read_file(const char *path, char **data, size_t *size)
 {
     struct stat stat_value;
     *data = NULL;
     *size = 0;
-    if (stat(path, &stat_value) != 0 || stat_value.st_size < 0
+    if (stat(path, &stat_value) != 0 || !S_ISREG(stat_value.st_mode)
+        || stat_value.st_size < 0
         || (size_t)stat_value.st_size > MAX_CONFIG_SIZE)
         return 0;
     FILE *file = fopen(path, "rb");
@@ -110,22 +182,44 @@ static int read_file(const char *path, char **data, size_t *size)
     return ok;
 }
 
-static int write_file(const char *path, const char *data, size_t size)
+static int write_file_mode(const char *path, const char *data, size_t size,
+                           mode_t mode)
 {
+    if (!ensure_parent_dir(path))
+        return 0;
+
     char temp[512];
-    snprintf(temp, sizeof(temp), "%s.tmp.%ld", path, (long)getpid());
-    int fd = open(temp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int fd = -1;
+    for (int attempt = 0; attempt < 32; ++attempt) {
+        int n = snprintf(temp, sizeof(temp), "%s.tmp.%ld.%d",
+                         path, (long)getpid(), attempt);
+        if (n <= 0 || (size_t)n >= sizeof(temp))
+            return 0;
+        fd = open(temp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode);
+        if (fd >= 0)
+            break;
+        if (errno != EEXIST)
+            return 0;
+    }
     if (fd < 0)
         return 0;
+
     size_t written = 0;
     while (written < size) {
         ssize_t n = write(fd, data + written, size - written);
-        if (n <= 0)
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        if (n == 0)
             break;
         written += (size_t)n;
     }
     int ok = written == size;
-    if (fsync(fd) != 0)
+    if (ok && fchmod(fd, mode) != 0)
+        ok = 0;
+    if (ok && fsync(fd) != 0)
         ok = 0;
     if (close(fd) != 0)
         ok = 0;
@@ -134,6 +228,11 @@ static int write_file(const char *path, const char *data, size_t size)
     if (!ok)
         unlink(temp);
     return ok;
+}
+
+static int write_file(const char *path, const char *data, size_t size)
+{
+    return write_file_mode(path, data, size, 0644);
 }
 
 static const char *formats[] = {"epub", "fb2", "cbz"};
@@ -243,16 +342,14 @@ static int write_handler(void)
     size_t installed_size = 0;
     if (installed_handler(&installed, &installed_size)
         && installed_size == sizeof(handler_script) - 1
-        && memcmp(installed, handler_script, installed_size) == 0) {
+        && memcmp(installed, handler_script, installed_size) == 0
+        && access(HANDLER_PATH, X_OK) == 0) {
         free(installed);
         return 1;
     }
     free(installed);
-    mkdir(HANDLER_DIR, 0755);
-    if (!write_file(HANDLER_PATH, handler_script, sizeof(handler_script) - 1))
-        return 0;
-    chmod(HANDLER_PATH, 0755);
-    return 1;
+    return write_file_mode(HANDLER_PATH, handler_script,
+                           sizeof(handler_script) - 1, 0755);
 }
 
 static int preference_enabled(void)
@@ -260,18 +357,28 @@ static int preference_enabled(void)
     return access(AUTOSTART_DISABLED, F_OK) != 0;
 }
 
+static int can_write_preference(int enabled)
+{
+    if (enabled) {
+        if (access(AUTOSTART_DISABLED, F_OK) != 0 && errno == ENOENT)
+            return 1;
+        return access(STATS_DIR, W_OK) == 0;
+    }
+    struct stat st;
+    if (stat(STATS_DIR, &st) != 0) {
+        if (mkdir(STATS_DIR, 0755) != 0 && errno != EEXIST)
+            return 0;
+        if (stat(STATS_DIR, &st) != 0)
+            return 0;
+    }
+    return S_ISDIR(st.st_mode) && access(STATS_DIR, W_OK) == 0;
+}
+
 static int write_preference(int enabled)
 {
     if (enabled)
         return unlink(AUTOSTART_DISABLED) == 0 || errno == ENOENT;
-    mkdir(STATS_DIR, 0755);
-    FILE *file = fopen(AUTOSTART_DISABLED, "wb");
-    if (!file)
-        return 0;
-    if (fclose(file) == 0)
-        return 1;
-    unlink(AUTOSTART_DISABLED);
-    return 0;
+    return write_file_mode(AUTOSTART_DISABLED, "", 0, 0644);
 }
 
 void bs_autostart_get(bs_autostart_status *out)
@@ -311,10 +418,18 @@ void bs_autostart_get(bs_autostart_status *out)
     }
     int handler_exists = installed_handler(&handler, &handler_size);
     int owned = handler_exists && contains(handler, handler_size, "# Better Stats");
-    int current = handler_exists && contains(handler, handler_size, HANDLER_MARKER);
+    int current = handler_exists && access(HANDLER_PATH, X_OK) == 0
+        && contains(handler, handler_size, HANDLER_MARKER);
     free(handler);
     out->enabled = ready == supported && current;
     out->available = !handler_exists || owned;
+    if (any_koreader)
+        out->third_party_reader = BS_READER_KOREADER;
+    else if (any_other_reader)
+        out->third_party_reader = BS_READER_OTHER;
+    else
+        out->third_party_reader = BS_READER_NONE;
+
     if (handler_exists && !owned)
         message(out, "Handler path is already in use");
     else if (any_koreader)
@@ -410,12 +525,18 @@ cleanup:
 
 void bs_autostart_set(int enabled, bs_autostart_status *out)
 {
-    if (!write_preference(enabled)) {
+    if (!can_write_preference(enabled)) {
         bs_autostart_get(out);
         message(out, "Could not save autostart setting");
         return;
     }
-    apply_autostart(enabled, out);
+    if (!apply_autostart(enabled, out))
+        return;
+    if (!write_preference(enabled)) {
+        apply_autostart(!enabled, out);
+        bs_autostart_get(out);
+        message(out, "Could not save autostart setting");
+    }
 }
 
 int bs_autostart_prepare(bs_autostart_status *out)

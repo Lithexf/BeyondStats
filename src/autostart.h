@@ -5,9 +5,16 @@
 extern "C" {
 #endif
 
+enum {
+    BS_READER_NONE = 0,
+    BS_READER_KOREADER = 1,
+    BS_READER_OTHER = 2
+};
+
 typedef struct {
     int enabled;
     int available;
+    int third_party_reader;
     char message[192];
 } bs_autostart_status;
 
