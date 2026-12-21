@@ -491,6 +491,18 @@ int main(void)
     assert(bs_update_set_auto_enabled(1) == 0);
     assert(bs_update_auto_enabled());
 
+    /* Runtime OTA kill-switch: no network, no automatic checks, no install. */
+    setenv("BETTERSTATS_OTA", "off", 1);
+    assert(!bs_update_auto_enabled());
+    int download_before_kill = download_count;
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE)
+           == BS_UPDATE_ERR_UNSUPPORTED);
+    assert(download_count == download_before_kill);
+    assert(strstr(info.detail, "BETTERSTATS_OTA") != NULL);
+    unsetenv("BETTERSTATS_OTA");
+    assert(bs_update_auto_enabled());
+
     setenv("BETTERSTATS_INSTALL_ROOT", "/tmp/bs_update_install", 1);
     mkdir("/tmp/bs_update_install", 0755);
     mkdir("/tmp/bs_update_install/applications", 0755);

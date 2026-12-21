@@ -27,6 +27,21 @@ jobs:
       - name: Run host test suite
         run: make test
 
+      - name: Run sanitizer host test suite
+        run: make test-asan
+
+      - name: Run regression tripwires
+        run: sh tools/check.sh
+
+      - name: ShellCheck scripts
+        run: |
+          command -v shellcheck >/dev/null 2>&1 || {
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends shellcheck
+          }
+          shellcheck packaging/BetterStats.app packaging/activate-release \
+            test/*.sh tools/*.sh
+
   build:
     name: Build and package release
     runs-on: ubuntu-latest

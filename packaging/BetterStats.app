@@ -84,6 +84,33 @@ if [ "$abi" = "hardfp" ]; then
 fi
 
 if [ -f "$qt_bin" ] && [ -x "$qt_bin" ]; then
+    # Crash-loop guard: two Qt starts that never reach the ready marker within
+    # five minutes send the next launch straight to InkView. A successful Qt
+    # start clears the counter, and the five-minute window lets it retry later.
+    guard_file="$stats_dir/qt-not-ready"
+    now=${BETTERSTATS_NOW:-$(date +%s 2>/dev/null || printf '0')}
+    failures=0
+    last_failure=0
+    if [ -f "$guard_file" ]; then
+        read -r failures last_failure < "$guard_file" 2>/dev/null || {
+            failures=0
+            last_failure=0
+        }
+    fi
+    case "$now" in ''|*[!0-9]*) now=0 ;; esac
+    case "$failures" in ''|*[!0-9]*) failures=0 ;; esac
+    case "$last_failure" in ''|*[!0-9]*) last_failure=0 ;; esac
+    skip_qt=0
+    if [ "$failures" -ge 2 ] && [ "$now" -gt 0 ] && [ "$last_failure" -gt 0 ] \
+        && [ "$now" -ge "$last_failure" ] \
+        && [ $((now - last_failure)) -le 300 ]; then
+        skip_qt=1
+    fi
+
+    if [ "$skip_qt" -eq 1 ]; then
+        exec "$inkview_bin" "$@"
+    fi
+
     ready_dir=$(mktemp -d "${TMPDIR:-/tmp}/betterstats-ready.XXXXXX" 2>/dev/null) || {
         ready_dir="${TMPDIR:-/tmp}/betterstats-ready.$$"
         mkdir -p "$ready_dir"
@@ -95,10 +122,19 @@ if [ -f "$qt_bin" ] && [ -x "$qt_bin" ]; then
     qt_status=0
     BETTERSTATS_READY_FILE="$ready_file" "$qt_bin" "$@" || qt_status=$?
     if [ -e "$ready_file" ]; then
+        rm -f "$guard_file"
         rm -rf "$ready_dir"
         trap - EXIT HUP INT TERM
         exit "$qt_status"
     fi
+    if [ "$now" -gt 0 ] && [ "$last_failure" -gt 0 ] \
+        && [ "$now" -ge "$last_failure" ] \
+        && [ $((now - last_failure)) -le 300 ]; then
+        failures=$((failures + 1))
+    else
+        failures=1
+    fi
+    (printf '%s %s\n' "$failures" "$now" > "$guard_file") 2>/dev/null || :
     rm -rf "$ready_dir"
     trap - EXIT HUP INT TERM
 fi

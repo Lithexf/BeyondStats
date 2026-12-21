@@ -39,10 +39,6 @@ static void on_term(int sig)
 static int64_t monotonic_seconds(void)
 {
     struct timespec ts;
-#ifdef CLOCK_BOOTTIME
-    if (clock_gettime(CLOCK_BOOTTIME, &ts) == 0)
-        return (int64_t)ts.tv_sec;
-#endif
     if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
         return (int64_t)ts.tv_sec;
     return (int64_t)time(NULL);
@@ -257,6 +253,15 @@ static void redirect_stdio(void)
         close(devnull);
 }
 
+static void close_inherited_fds(void)
+{
+    long limit = sysconf(_SC_OPEN_MAX);
+    if (limit < 3 || limit > 4096)
+        limit = 1024;
+    for (int fd = 3; fd < (int)limit; ++fd)
+        close(fd);
+}
+
 static int setup_signal_pipe(void)
 {
     if (pipe(sig_pipe) != 0) {
@@ -401,6 +406,7 @@ int run_daemon(void)
     running = 1;
     setsid();
     redirect_stdio();
+    close_inherited_fds();
 
     mkdir(STATS_DIR, 0755);
     unlink(LEGACY_PIDFILE);

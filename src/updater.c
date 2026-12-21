@@ -244,8 +244,16 @@ static int disabled_path(char out[1024])
     return snprintf(out, 1024, "%s/updates-disabled", STATS_DIR) < 1024;
 }
 
+static int ota_disabled_by_env(void)
+{
+    const char *value = getenv("BETTERSTATS_OTA");
+    return value && strcmp(value, "off") == 0;
+}
+
 int bs_update_auto_enabled(void)
 {
+    if (ota_disabled_by_env())
+        return 0;
     char path[1024];
     return disabled_path(path) && access(path, F_OK) != 0;
 }
@@ -663,6 +671,9 @@ int bs_update_mark_release_notes_seen(void)
 int bs_update_check(bs_update_info *info, int connect_mode)
 {
     memset(info, 0, sizeof(*info));
+    if (ota_disabled_by_env())
+        return fail(info, BS_UPDATE_ERR_UNSUPPORTED,
+                    "OTA updates disabled by BETTERSTATS_OTA=off");
     if (bs_update_read_current(info) != 0)
         return info->error;
     if (connect_mode != BS_UPDATE_CONNECT_NONE
@@ -970,6 +981,9 @@ int bs_update_install(bs_update_info *info)
 {
     if (!info)
         return BS_UPDATE_ERR_ASSET;
+    if (ota_disabled_by_env())
+        return fail(info, BS_UPDATE_ERR_UNSUPPORTED,
+                    "OTA updates disabled by BETTERSTATS_OTA=off");
     int parsed[3];
     if (!safe_name(info->latest_version)
         || !parse_version(info->latest_version, parsed)

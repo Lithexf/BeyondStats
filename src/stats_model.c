@@ -2,6 +2,7 @@
 
 #include "daemon.h"
 #include "db_util.h"
+#include "bs_validate.h"
 #include "stats_db.h"
 #include "tracker.h"
 #include "miniz.h"
@@ -16,7 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define BS_COVER_LIMIT (20U * 1024U * 1024U)
+#define BS_COVER_LIMIT (8U * 1024U * 1024U)
 
 struct bs_context {
     sqlite3 *stats;
@@ -571,6 +572,8 @@ static int find_first_attr(const char *xml, size_t length, const char *tag_name,
 
 static void *zip_entry(mz_zip_archive *zip, const char *name, size_t *size)
 {
+    if (!name || !bs_valid_zip_entry_name(name, strlen(name)))
+        return NULL;
     int index = mz_zip_reader_locate_file(zip, name, NULL, 0);
     mz_zip_archive_file_stat stat;
     if (index < 0 || !mz_zip_reader_file_stat(zip, (mz_uint)index, &stat)
@@ -800,6 +803,8 @@ static int extract_cbz_cover(const char *cbz, const char *key,
         if (!mz_zip_reader_file_stat(&zip, i, &stat) || stat.m_is_directory
             || !stat.m_is_supported || stat.m_uncomp_size == 0
             || stat.m_uncomp_size > BS_COVER_LIMIT
+            || !bs_valid_zip_entry_name(stat.m_filename,
+                                        strlen(stat.m_filename))
             || is_cbz_junk_entry(stat.m_filename))
             continue;
         const char *extension = cover_extension(stat.m_filename);
@@ -1042,9 +1047,11 @@ static int extract_fb2_cover(const char *path, const char *key,
         mz_uint i;
         for (i = 0; i < count; ++i) {
             mz_zip_archive_file_stat st;
-            if (!mz_zip_reader_file_stat(&zip, i, &st) || st.m_is_directory
-                || !st.m_is_supported || st.m_uncomp_size == 0
-                || st.m_uncomp_size > BS_COVER_LIMIT)
+        if (!mz_zip_reader_file_stat(&zip, i, &st) || st.m_is_directory
+            || !st.m_is_supported || st.m_uncomp_size == 0
+            || st.m_uncomp_size > BS_COVER_LIMIT
+            || !bs_valid_zip_entry_name(st.m_filename,
+                                        strlen(st.m_filename)))
                 continue;
             if (ends_with_ci(st.m_filename, ".fb2")) {
                 xml = mz_zip_reader_extract_to_heap(&zip, i, &xml_size, 0);

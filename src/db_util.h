@@ -55,7 +55,7 @@ static inline sqlite3 *bs_open_explorer(const char *path)
             sqlite3_close(db);
         return NULL;
     }
-    sqlite3_busy_timeout(db, 1000);
+    sqlite3_busy_timeout(db, 5000);
     return db;
 }
 

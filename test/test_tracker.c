@@ -73,6 +73,7 @@ int main(void)
 
     sqlite3 *exp = make_explorer();
     unlink(ST_DB);
+    unlink(ST_DB ".premigrate");
 
     /* Upgrade the pre-completed_ts schema in place, preserving its rows. */
     sqlite3 *legacy = NULL;
@@ -85,6 +86,7 @@ int main(void)
 
     tracker t;
     assert(tracker_init(&t, ST_DB, EXP_DB) == 0);
+    assert(access(ST_DB ".premigrate", F_OK) == 0);
     assert(q1(t.stats, "SELECT completed_ts FROM books WHERE book_id=99") == 0);
     ex(t.stats, "DELETE FROM books WHERE book_id=99");
 
@@ -536,7 +538,21 @@ int main(void)
     assert(o.session_count == 1);
     assert(o.avg_session_min > 1.332 && o.avg_session_min < 1.334);
 
-    /* WAL mode, schema version, indexes, and read-only open */
+    /* Device-safe journal mode (WAL only under -DBS_USE_WAL), schema version,
+     * indexes, and read-only open. */
+    {
+        sqlite3_stmt *jm = NULL;
+        assert(sqlite3_prepare_v2(t.stats, "PRAGMA journal_mode", -1, &jm, NULL)
+               == SQLITE_OK);
+        assert(sqlite3_step(jm) == SQLITE_ROW);
+        const char *mode = (const char *)sqlite3_column_text(jm, 0);
+#ifdef BS_USE_WAL
+        assert(mode && strcmp(mode, "wal") == 0);
+#else
+        assert(mode && strcmp(mode, "truncate") == 0);
+#endif
+        sqlite3_finalize(jm);
+    }
     assert(q1(t.stats, "PRAGMA user_version") >= 1);
     assert(q1(t.stats, "SELECT COUNT(*) FROM sqlite_master WHERE type='index'"
                        " AND name='idx_sessions_end_time'") == 1);
@@ -701,6 +717,7 @@ int main(void)
     }
 
     tracker_close(&t);
+    unlink(ST_DB ".premigrate");
     printf("all tracker tests ok\n");
     return 0;
 }

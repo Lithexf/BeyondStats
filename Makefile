@@ -1,4 +1,6 @@
-CFLAGS   := -O2 -Wall -Wextra -std=gnu99
+CC       ?= cc
+CFLAGS   ?= -O2 -Wall -Wextra -std=gnu11
+BUILD    ?= build
 
 # Cross-compiler image with the on-device Qt 6.8.2 headers and InkView stubs.
 QT_IMG   := ghcr.io/fstanis/pocketbook-sdk-qt6-builder@sha256:1878e90fd4c9b8e736cd49b61f79cbd6fba354f6c12686a3a7c35696f2e2eb06
@@ -7,8 +9,9 @@ HARD_FP_IMG := betterstats-hardfp-builder
 INKVIEW_INCLUDE := third_party/pocketbook-sdk-qt6/sdk/SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local/include
 INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c \
 	  src/daemon.c src/paths.c src/file_handler_config.c src/autostart.c src/updater.c \
-	  src/sha256.c vendor/sqlite3.c vendor/miniz.c
-PACKAGE_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+	  src/sha256.c src/bs_log.c src/bs_validate.c src/bs_time.c \
+	  vendor/sqlite3.c vendor/miniz.c
+PACKAGE_VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
 PACKAGE_ROOT := build-package/BetterStats
 PACKAGE_RELEASE := $(PACKAGE_ROOT)/applications/betterstats/releases/$(PACKAGE_VERSION)
 # Device mount point for the dev deploy target (override via `make deploy DEVICE=...`).
@@ -42,49 +45,62 @@ sdk:
 
 # ---- Host tests: tracker session logic (no device needed) ----
 test:
-	mkdir -p build
-	cc -O2 -std=gnu99 -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
-	  -c vendor/sqlite3.c -o build/sqlite3.o
-	cc -O2 -std=gnu99 -c vendor/miniz.c -o build/miniz.o
-	cc $(CFLAGS) -Ivendor -o build/test_tracker test/test_tracker.c \
-	  src/tracker.c src/stats_db.c build/sqlite3.o $(TEST_SQLITE_LIBS)
-	./build/test_tracker
-	cc $(CFLAGS) -Itest/include -Isrc -Ivendor \
+	mkdir -p $(BUILD)
+	$(CC) -O2 -std=gnu11 -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	  -c vendor/sqlite3.c -o $(BUILD)/sqlite3.o
+	$(CC) -O2 -std=gnu11 -c vendor/miniz.c -o $(BUILD)/miniz.o
+	$(CC) $(CFLAGS) -Ivendor -o $(BUILD)/test_tracker test/test_tracker.c \
+	  src/tracker.c src/stats_db.c $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	./$(BUILD)/test_tracker
+	$(CC) $(CFLAGS) -Itest/include -Isrc -Ivendor \
 	  -DSTATS_DIR='"/tmp/bs_daemon_test"' \
 	  -DPIDFILE='"/tmp/bs_daemon_test/daemon.pid"' \
 	  -DLEGACY_PIDFILE='"/tmp/bs_daemon_test/legacy.pid"' \
 	  -DPROC_ROOT='"/tmp/bs_daemon_test/proc"' \
-	  -o build/test_daemon test/test_daemon.c src/daemon.c src/tracker.c src/paths.c \
-	  build/sqlite3.o $(TEST_SQLITE_LIBS)
-	./build/test_daemon
-	cc $(CFLAGS) -Isrc -o build/test_file_handler_config \
+	  -o $(BUILD)/test_daemon test/test_daemon.c src/daemon.c src/tracker.c src/paths.c \
+	  $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	./$(BUILD)/test_daemon
+	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_file_handler_config \
 	  test/test_file_handler_config.c src/file_handler_config.c
-	./build/test_file_handler_config
-	cc $(CFLAGS) -Isrc \
+	./$(BUILD)/test_file_handler_config
+	$(CC) $(CFLAGS) -Isrc \
 	  -DSTATS_DIR='"/tmp/bs_autostart_test/stats"' \
 	  -DSYSTEM_EXTENSIONS='"/tmp/bs_autostart_test/config/system-extensions.cfg"' \
 	  -DUSER_EXTENSIONS='"/tmp/bs_autostart_test/config/extensions.cfg"' \
 	  -DEXTENSIONS_BACKUP='"/tmp/bs_autostart_test/config/extensions.cfg.backup"' \
 	  -DHANDLER_DIR='"/tmp/bs_autostart_test/bin"' \
-	  -o build/test_autostart test/test_autostart.c \
+	  -o $(BUILD)/test_autostart test/test_autostart.c \
 	  src/autostart.c src/file_handler_config.c
-	./build/test_autostart
-	cc $(CFLAGS) -DSTATS_DIR='"/tmp/bs_model_cache"' \
+	./$(BUILD)/test_autostart
+	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_validate \
+	  test/test_validate.c src/bs_validate.c
+	./$(BUILD)/test_validate
+	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_time \
+	  test/test_time.c src/bs_time.c
+	./$(BUILD)/test_time
+	$(CC) $(CFLAGS) -DSTATS_DIR='"/tmp/bs_model_cache"' \
 	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
-	  -Isrc -Ivendor -o build/test_stats_model \
+	  -Isrc -Ivendor -o $(BUILD)/test_stats_model \
 	  test/test_stats_model.c src/stats_model.c src/tracker.c src/stats_db.c \
-	  build/miniz.o build/sqlite3.o $(TEST_SQLITE_LIBS)
-	./build/test_stats_model
-	cc $(CFLAGS) -Isrc -o build/test_sha256 \
+	  src/bs_validate.c \
+	  $(BUILD)/miniz.o $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	./$(BUILD)/test_stats_model
+	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_sha256 \
 	  test/test_sha256.c src/sha256.c
-	./build/test_sha256
-	cc $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
-	  -DBETTERSTATS_RELEASE_NOTES_VERSION='"v1.3.2"' \
-	  -Isrc -Ivendor -o build/test_updater \
-	  test/test_updater.c src/updater.c src/sha256.c build/miniz.o build/sqlite3.o \
+	./$(BUILD)/test_sha256
+	$(CC) $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
+	  -DBETTERSTATS_RELEASE_NOTES_VERSION='"$(PACKAGE_VERSION)"' \
+	  -Isrc -Ivendor -o $(BUILD)/test_updater \
+	  test/test_updater.c src/updater.c src/sha256.c $(BUILD)/miniz.o $(BUILD)/sqlite3.o \
 	  $(TEST_SQLITE_LIBS) $(TEST_DL_LIBS)
-	./build/test_updater
+	./$(BUILD)/test_updater
 	sh test/test_launcher.sh
+
+# Host tests with ASan/UBSan. Project sources are warnings-as-errors; the
+# vendored SQLite/miniz objects stay uninstrumented for speed.
+test-asan:
+	$(MAKE) test BUILD=build-asan \
+	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
 
 # ---- Build the app (single ELF, links the device's Qt at runtime) ----
 qt:
@@ -95,6 +111,7 @@ qt:
 
 # ---- Qt-free InkView build for hard-float PocketBooks (PB1030/RK3566) ----
 hardfp:
+	sh tools/check_hardfp_symbols.sh
 	docker build -q -t $(HARD_FP_IMG) -f tools/Dockerfile.hardfp .
 	mkdir -p build-hardfp
 	docker run --rm -v "$(CURDIR):/src" -w /src $(HARD_FP_IMG) sh -c '\
@@ -102,6 +119,7 @@ hardfp:
 	    inkview/hardfp_stubs.c -o build-hardfp/libinkview.so \
 	  && arm-linux-gnueabihf-gcc $(CFLAGS) -DPLATFORM_FC \
 	    -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	    -DBETTERSTATS_RELEASE_NOTES_VERSION='"$(PACKAGE_VERSION)"' \
 	    -march=armv7-a -mfpu=neon -mfloat-abi=hard \
 	    -I$(INKVIEW_INCLUDE) -Isrc -Ivendor $(INKVIEW_SOURCES) \
 	    -Lbuild-hardfp -Wl,--no-as-needed -linkview -Wl,--as-needed \
@@ -110,6 +128,10 @@ hardfp:
 
 # ---- Installable bundle: launcher + one atomic release directory ----
 package: qt hardfp
+	@test -x packaging/BetterStats.app || { \
+	  echo "packaging/BetterStats.app is missing or not executable" >&2; exit 1; }
+	@test -x packaging/activate-release || { \
+	  echo "packaging/activate-release is missing or not executable" >&2; exit 1; }
 	@case "$(PACKAGE_VERSION)" in \
 	  [A-Za-z0-9]*) case "$(PACKAGE_VERSION)" in \
 	    *[!A-Za-z0-9._-]*|*..*) echo "Invalid PACKAGE_VERSION: $(PACKAGE_VERSION)" >&2; exit 1;; \
@@ -156,6 +178,6 @@ icons:
 	python3 tools/make_icon.py qt/qml
 
 clean:
-	rm -rf build build-qt build-hardfp build-package
+	rm -rf build build-asan build-qt build-hardfp build-package
 
-.PHONY: sdk test qt hardfp package deploy icons clean
+.PHONY: sdk test test-asan qt hardfp package deploy icons clean

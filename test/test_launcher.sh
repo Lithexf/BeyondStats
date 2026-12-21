@@ -80,7 +80,7 @@ run_launcher() {
 : > "$calls"
 BETTERSTATS_QT_TEST=ready run_launcher
 grep -q '^qt$' "$calls"
-! grep -q '^softfp:$' "$calls"
+grep -q '^softfp:$' "$calls" && { echo "unexpected softfp fallback" >&2; exit 1; }
 
 : > "$calls"
 BETTERSTATS_QT_TEST=fail run_launcher
@@ -92,7 +92,7 @@ mkdir -p "$tmp/loaders/lib"
 : > "$tmp/loaders/lib/ld-linux-armhf.so.3"
 BETTERSTATS_ABI=auto BETTERSTATS_LOADER_ROOT="$tmp/loaders" run_launcher
 grep -q '^hardfp:$' "$calls"
-! grep -q '^qt$' "$calls"
+grep -q '^qt$' "$calls" && { echo "Qt ran on hardfp" >&2; exit 1; }
 
 : > "$calls"
 BETTERSTATS_ABI=hardfp run_launcher --daemon
@@ -115,5 +115,36 @@ if run_launcher; then
     echo "dot release pointer was accepted" >&2
     exit 1
 fi
+
+# Crash-loop guard: two failed Qt starts within five minutes skip Qt on the
+# next launch; a successful Qt start after the window clears the counter.
+printf 'v1\n' > "$tmp/applications/betterstats/current"
+rm -f "$tmp/system/pbreadstats/qt-not-ready"
+: > "$calls"
+BETTERSTATS_QT_TEST=fail BETTERSTATS_NOW=1000 run_launcher
+grep -q '^qt$' "$calls"
+grep -q '^softfp:$' "$calls"
+[ -f "$tmp/system/pbreadstats/qt-not-ready" ]
+
+: > "$calls"
+BETTERSTATS_QT_TEST=fail BETTERSTATS_NOW=1100 run_launcher
+grep -q '^qt$' "$calls"
+grep -q '^softfp:$' "$calls"
+[ "$(cat "$tmp/system/pbreadstats/qt-not-ready")" = "2 1100" ]
+
+: > "$calls"
+BETTERSTATS_QT_TEST=fail BETTERSTATS_NOW=1200 run_launcher
+grep -q '^qt$' "$calls" && { echo "Qt did not skip during crash-loop guard" >&2; exit 1; }
+grep -q '^softfp:$' "$calls"
+
+: > "$calls"
+BETTERSTATS_QT_TEST=ready BETTERSTATS_NOW=2001 run_launcher
+grep -q '^qt$' "$calls"
+grep -q '^softfp:$' "$calls" && { echo "unexpected softfp fallback after recovery" >&2; exit 1; }
+[ ! -f "$tmp/system/pbreadstats/qt-not-ready" ]
+
+: > "$calls"
+BETTERSTATS_QT_TEST=fail BETTERSTATS_NOW=2100 run_launcher
+grep -q '^qt$' "$calls"
 
 echo "all launcher tests ok"

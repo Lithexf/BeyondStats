@@ -1,9 +1,11 @@
 cmake_minimum_required(VERSION 3.21)
 project(betterstats CXX C)
 
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" BETTERSTATS_VERSION LIMIT_COUNT 1)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -27,6 +29,9 @@ pocketbook_add_app(BetterStats
     src/autostart.c
     src/updater.c
     src/sha256.c
+    src/bs_log.c
+    src/bs_validate.c
+    src/bs_time.c
     vendor/sqlite3.c
     vendor/miniz.c
   QRC qt/qml/betterstats.qrc
@@ -39,7 +44,8 @@ set_target_properties(BetterStats PROPERTIES
 
 target_include_directories(BetterStats PRIVATE vendor src qt/src)
 target_compile_definitions(BetterStats PRIVATE
-  SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1)
+  SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
+  BETTERSTATS_RELEASE_NOTES_VERSION="${BETTERSTATS_VERSION}")
 target_link_libraries(BetterStats PRIVATE m pthread dl)
 
 # Qt-free fallback and daemon. The default builder produces the classic
@@ -55,6 +61,9 @@ add_executable(BetterStatsInkView
   src/autostart.c
   src/updater.c
   src/sha256.c
+  src/bs_log.c
+  src/bs_validate.c
+  src/bs_time.c
   vendor/sqlite3.c
   vendor/miniz.c
 )
@@ -64,7 +73,8 @@ set_target_properties(BetterStatsInkView PROPERTIES
 )
 target_include_directories(BetterStatsInkView PRIVATE vendor src)
 target_compile_definitions(BetterStatsInkView PRIVATE
-  SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1)
+  SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
+  BETTERSTATS_RELEASE_NOTES_VERSION="${BETTERSTATS_VERSION}")
 target_link_libraries(BetterStatsInkView PRIVATE PocketBook::InkView m pthread dl)
 
 # Keep warnings actionable: third-party amalgamations are not project code.

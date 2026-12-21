@@ -1,0 +1,52 @@
+#!/bin/sh
+# Regression tripwires for defects that previously escaped review.
+set -eu
+
+cd "$(dirname "$0")/.."
+fail=0
+cr=$(printf '\r')
+
+fail_if_found() {
+    label=$1
+    shift
+    if "$@"; then
+        printf 'TRIPWIRE FAILED: %s\n' "$label" >&2
+        fail=1
+    else
+        printf 'tripwire ok: %s\n' "$label"
+    fi
+}
+
+fail_if_found "upstream OTA URL returned" \
+    grep -R -I -q -n 'nikljuel/better-stats' src test qt inkview packaging Makefile CMakeLists.txt README.md BUILDING.md KOREADER.md
+fail_if_found "processEvents in Qt stats bridge" \
+    grep -q -n 'processEvents(' qt/src/stats_bridge.cpp
+fail_if_found "truncating QIODevice in Qt installer" \
+    grep -q -n 'QIODevice::Truncate' qt/src/installer.cpp
+fail_if_found "content-height SetClip regression" \
+    grep -q -n 'SetClip(0, 0, app.width, app.content_height)' inkview/main.c
+fail_if_found "test -x without regular-file guard" \
+    sh -c 'grep -n "\\[[[:space:]]*-x[[:space:]]" packaging/BetterStats.app packaging/activate-release test/*.sh tools/*.sh | grep -v "\\[ -f " | grep -q .'
+
+if LC_ALL=C grep -l "$cr" packaging/BetterStats.app packaging/activate-release test/*.sh tools/*.sh >/dev/null 2>&1; then
+    printf 'TRIPWIRE FAILED: CRLF in shipped scripts\n' >&2
+    fail=1
+else
+    printf 'tripwire ok: shipped scripts use LF\n'
+fi
+
+# Heuristic only: sqlite3_column_text() may legally be passed after a NULL guard,
+# so report direct uses for manual review without failing the build.
+uses=$(grep -R -I -n -E 'strcmp\([^;]*sqlite3_column_text|strlen\([^;]*sqlite3_column_text|strrchr\([^;]*sqlite3_column_text' --include='*.c' src inkview qt 2>/dev/null || true)
+if [ -n "$uses" ]; then
+    printf 'tripwire warning: review direct sqlite3_column_text() uses:\n%s\n' "$uses" >&2
+fi
+
+if ! sh tools/check_hardfp_symbols.sh; then
+    fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+    exit 1
+fi
+printf 'all regression tripwires passed\n'

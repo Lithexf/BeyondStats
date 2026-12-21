@@ -62,8 +62,8 @@ current session is flushed and active tracking stops, so browsing the library
 or leaving Better Stats open does not add reading time.
 
 The clock that drives the measurement and poll timeouts is monotonic
-(`CLOCK_BOOTTIME` where available, otherwise `CLOCK_MONOTONIC`), so wall-clock
-changes do not extend a session. Gaps longer than 120 seconds between daemon
+(`CLOCK_MONOTONIC`, so suspend time is not credited), so wall-clock changes do
+not extend a session. Gaps longer than 120 seconds between daemon
 loops are treated as standby and ignored. To separate reading from a book left
 open on an awake device, measured time is also bounded by page progress: at
 most 300 seconds per tracked page, with abrupt page-number jumps (for example a
@@ -76,7 +76,8 @@ reading time. Sessions crossing local midnight are split at the day boundary
 inside one transaction, preserving both days' pages and measured time across a
 daemon restart. The next session update or reader close persists the final
 endpoint and net pages. Better Stats stores its own sessions and book metadata
-in a separate SQLite database in WAL mode and never writes to `explorer-3.db`.
+in a separate SQLite database using the self-contained TRUNCATE journal mode
+(WAL is opt-in with `-DBS_USE_WAL`) and never writes to `explorer-3.db`.
 
 Autostart installs a small EPUB/FB2/CBZ file handler: a shell script that
 backgrounds the daemon and then `exec`s the stock reader, so it *becomes* the

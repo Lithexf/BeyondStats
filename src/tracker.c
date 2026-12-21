@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #define TRACKER_SCHEMA_VERSION 1
@@ -89,7 +90,7 @@ static int query_int(sqlite3 *db, const char *sql, int *out)
     return ok;
 }
 
-static int is_wal_or_memory(sqlite3 *db)
+static int journal_mode_ok(sqlite3 *db)
 {
     sqlite3_stmt *st = NULL;
     if (sqlite3_prepare_v2(db, "PRAGMA journal_mode", -1, &st, NULL) != SQLITE_OK)
@@ -97,10 +98,42 @@ static int is_wal_or_memory(sqlite3 *db)
     int ok = 0;
     if (sqlite3_step(st) == SQLITE_ROW) {
         const char *mode = (const char *)sqlite3_column_text(st, 0);
-        ok = eq_ci(mode, "wal") || eq_ci(mode, "memory");
+        ok = eq_ci(mode, "memory");
+#ifdef BS_USE_WAL
+        ok = ok || eq_ci(mode, "wal");
+#else
+        ok = ok || eq_ci(mode, "truncate");
+#endif
     }
     sqlite3_finalize(st);
     return ok;
+}
+
+static int backup_before_migration(sqlite3 *source, const char *stats_path)
+{
+    char backup_path[1024];
+    int n = snprintf(backup_path, sizeof(backup_path), "%s.premigrate",
+                     stats_path ? stats_path : "");
+    if (!stats_path || !*stats_path || n <= 0 || (size_t)n >= sizeof(backup_path))
+        return -1;
+    backup_path[n] = '\0';
+    sqlite3 *destination = NULL;
+    if (sqlite3_open(backup_path, &destination) != SQLITE_OK) {
+        if (destination)
+            sqlite3_close(destination);
+        return -1;
+    }
+    sqlite3_backup *backup = sqlite3_backup_init(destination, "main",
+                                                 source, "main");
+    int ok = 0;
+    if (backup) {
+        int step = sqlite3_backup_step(backup, -1);
+        int finish = sqlite3_backup_finish(backup);
+        ok = step == SQLITE_DONE && finish == SQLITE_OK;
+    }
+    if (sqlite3_close(destination) != SQLITE_OK)
+        ok = 0;
+    return ok ? 0 : -1;
 }
 
 static int migrate_completed_ts(sqlite3 *db)
@@ -127,30 +160,54 @@ int tracker_init(tracker *t, const char *stats_path, const char *explorer_path)
 {
     memset(t, 0, sizeof(*t));
     t->explorer_path = explorer_path;
+    struct stat before_open;
+    int existed = stat(stats_path, &before_open) == 0 && before_open.st_size > 0;
     if (sqlite3_open(stats_path, &t->stats) != SQLITE_OK) {
         tracker_close(t);
         return -1;
     }
-    sqlite3_busy_timeout(t->stats, 2000);
+    sqlite3_busy_timeout(t->stats, 5000);
 
-    /* Fast path: when schema version is already current, WAL mode is active,
-     * and no unarchived recovered rows remain, skip the BEGIN IMMEDIATE write
-     * transaction so UI launches never contend with the daemon's writer. */
+    /* The device exposes its internal storage over USB mass-storage mode.
+     * TRUNCATE keeps the database self-contained; WAL sidecars could be lost
+     * from a copied database. WAL remains opt-in with -DBS_USE_WAL. */
+#ifdef BS_USE_WAL
+    const char *journal = "PRAGMA journal_mode=WAL";
+#else
+    const char *journal = "PRAGMA journal_mode=TRUNCATE";
+#endif
+
+    /* Fast path: when schema version is already current and no unarchived
+     * recovered rows remain, skip the BEGIN IMMEDIATE write transaction so UI
+     * launches never contend with the daemon's writer. Non-WAL journal modes
+     * revert to SQLite's DELETE default per connection, so restore the
+     * connection mode before returning without touching the schema. */
     int user_version = 0;
     if (query_int(t->stats, "PRAGMA user_version", &user_version) == 1
-        && user_version >= TRACKER_SCHEMA_VERSION
-        && is_wal_or_memory(t->stats)) {
+        && user_version >= TRACKER_SCHEMA_VERSION) {
         int has_recovered = 0;
         int rec_rc = query_int(t->stats,
                                "SELECT 1 FROM sessions WHERE recovered = 1 LIMIT 1",
                                &has_recovered);
         if (rec_rc == 0) {
-            exec1(t->stats, "PRAGMA synchronous=NORMAL");
+            if (!journal_mode_ok(t->stats) && exec1(t->stats, journal) != 0) {
+                tracker_close(t);
+                return -1;
+            }
+            if (exec1(t->stats, "PRAGMA synchronous=NORMAL") != 0) {
+                tracker_close(t);
+                return -1;
+            }
             return 0;
         }
     }
 
-    if (exec1(t->stats, "PRAGMA journal_mode=WAL") != 0
+    if (existed && user_version < TRACKER_SCHEMA_VERSION
+        && backup_before_migration(t->stats, stats_path) != 0) {
+        tracker_close(t);
+        return -1;
+    }
+    if (exec1(t->stats, journal) != 0
         || exec1(t->stats, "PRAGMA synchronous=NORMAL") != 0) {
         tracker_close(t);
         return -1;
@@ -211,8 +268,13 @@ void tracker_clear_active(tracker *t)
 
 void tracker_close(tracker *t)
 {
-    if (t->stats)
+    if (t->stats) {
+#ifdef BS_USE_WAL
+        sqlite3_wal_checkpoint_v2(t->stats, NULL, SQLITE_CHECKPOINT_TRUNCATE,
+                                  NULL, NULL);
+#endif
         sqlite3_close(t->stats);
+    }
     t->stats = NULL;
 }
 
