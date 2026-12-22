@@ -1,11 +1,37 @@
 # BeyondStats — Engineering Handover
 
-**Date:** 2026-12-21  
+**Date:** 2026-12-22  
 **Repository:** `C:\Users\marti\Desktop\programming\ebook`  
 **Plans:** [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1) and
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (v2)
 
-## Overview "This book today" undercount fix (2026-12-22)
+## Overview bottom padding / nav-bar overlap fix (2026-12-22, `4045219`)
+
+- Symptom: on-device photo of the Qt Overview tab showed the bottom "ALL BOOKS"
+  row overflowing into the firmware bottom navigation bar (`of your books
+  finished` had its second line clipped, and `Books finished` / `Total reading
+  time` sat directly on top of the bottom bar line).
+- Root cause: extra book metadata lines (`priorSecs` + `leftSecs`), page dots,
+  and longer wrapped per-book metric labels pushed the unclipped `Column`
+  beyond the available tab viewport height.
+- Fix (`qt/qml/OverviewTab.qml`):
+  - Tightened vertical rhythm (`spacing` 20 -> 14 dp, book metadata `spacing`
+    8 -> 5 dp, inner spacer 6 -> 2 dp, donut 110 -> 96 dp with 11 dp stroke,
+    caption `spacing` 8 -> 6 dp), saving ~98 dp so the entire tab fits above
+    the bottom bar.
+  - Replaced the plain container with a clipped `Flickable`
+    (`anchors.bottomMargin: Global.dp(24)`, `interactive: contentHeight > height`)
+    so content cannot draw into the bottom navigation bar and falls back to
+    vertical scroll only on unusually small screens or large font scales.
+- Fix (`inkview/main.c`): applied matching tighter vertical spacing and 96 dp
+  donut sizing in `draw_overview()`.
+- Verification: `sh tools/check.sh` passed.
+- **Release status:** both `50e179e` (daemon `CLOCK_BOOTTIME` / 300 s gap) and
+  `4045219` (Overview bottom padding) are committed on `main`, but a new device
+  release (`make qt && make hardfp && make package`) has **not** been built or
+  published yet; `to_install/beyondstats-v1.5.6-fork.59/` predates both fixes.
+
+## Overview "This book today" undercount fix (2026-12-22, `50e179e`)
 
 - Symptom: about 2 h of reading showed as ~4 min in Overview's "This book
   today" (and in every raw session total, since all of them come from the
