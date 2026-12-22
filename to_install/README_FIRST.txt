@@ -3,19 +3,14 @@ BeyondStats test bundles - WHICH ONE TO INSTALL
 
 For testing BeyondStats, install ONLY from:
 
-    beyondstats-v1.5.6-fork.59/
+    live/
 
-That folder contains the BeyondStats build from commit 6019d4a and the
-v1.5.6-fork.59 installation instructions.
+That folder contains the latest BeyondStats build (BeyondStats_f65, commit 70886eb).
 
-DO NOT install from:
+Older releases and the unmodified original upstream BetterStats v1.4.5 reference
+are kept under:
 
-    original-upstream-v1.4.5/
-
-That folder is the unmodified original upstream BetterStats release by
-nikljuel, kept only for reference/comparison. It does not include the fork
-fixes or the new Completed subpage. Its official ZIP and metadata are tracked;
-extracted ELF copies remain local because of GitHub push protection.
+    archive/
 
 Quick install:
   1. Open the reader's existing "applications" folder.

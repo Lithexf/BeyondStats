@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+
+base=${BEYONDSTATS_BASE:-/mnt/ext1/applications/beyondstats}
+version=${1:-}
+case "$version" in
+    [A-Za-z0-9]*)
+        case "$version" in
+            *[!A-Za-z0-9._-]*|*..*) echo "invalid release name" >&2; exit 1 ;;
+        esac
+        ;;
+    *)
+        echo "invalid release name" >&2
+        exit 1
+        ;;
+esac
+release="$base/releases/$version"
+[ -f "$release/manifest" ] && [ "$(cat "$release/manifest" 2>/dev/null)" = "version=$version" ] || {
+    echo "release manifest mismatch" >&2
+    exit 1
+}
+for file in beyondstats-qt-softfp beyondstats-inkview-softfp beyondstats-inkview-hardfp; do
+    [ -f "$release/$file" ] && [ -x "$release/$file" ] || {
+        echo "incomplete release: $file" >&2
+        exit 1
+    }
+done
+
+temporary="$base/current.tmp.$$"
+trap 'rm -f "$temporary"' EXIT HUP INT TERM
+printf '%s\n' "$version" > "$temporary"
+sync 2>/dev/null || :
+mv -f "$temporary" "$base/current"
+sync 2>/dev/null || :
