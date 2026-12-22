@@ -36,9 +36,20 @@ static void on_term(int sig)
     errno = saved_errno;
 }
 
-static int64_t monotonic_seconds(void)
+/* Clock for the reading-presence gaps. It MUST keep counting while the device
+ * is suspended: PocketBook suspends the CPU between page turns while a page is
+ * being read, so CLOCK_MONOTONIC (which stops during suspend) credited only the
+ * few awake seconds around each page turn -- about 4 minutes for 2 hours of
+ * reading. CLOCK_BOOTTIME includes suspend and, like MONOTONIC, never steps
+ * with the RTC. Locked standby is still excluded by PRESENCE_GAP_SECONDS (a
+ * locked device wakes only every few minutes) and by SECONDS_PER_PAGE_CAP. */
+static int64_t presence_clock_seconds(void)
 {
     struct timespec ts;
+#ifdef CLOCK_BOOTTIME
+    if (clock_gettime(CLOCK_BOOTTIME, &ts) == 0)
+        return (int64_t)ts.tv_sec;
+#endif
     if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
         return (int64_t)ts.tv_sec;
     return (int64_t)time(NULL);
@@ -453,13 +464,14 @@ int run_daemon(void)
         if (wfd < 0)
             wfd = watch_library(t.explorer_path);
 
-        const int64_t mono_now = monotonic_seconds();
+        const int64_t mono_now = presence_clock_seconds();
         const int active = reader_process_active();
 
         if (active) {
             /* Our own presence while the reader is active is the measurement.
-             * A device being read runs this loop regularly; a locked one wakes
-             * only every few minutes and the gap blows past PRESENCE_GAP_SECONDS. */
+             * While reading, the loop comes round at least at every page turn
+             * (time spent on a page, suspend included); a gap longer than
+             * PRESENCE_GAP_SECONDS means the reader walked away or locked it. */
             if (was_active && last_mono > 0) {
                 const int64_t gap = mono_now - last_mono;
                 if (gap > 0 && gap <= PRESENCE_GAP_SECONDS)
@@ -491,7 +503,7 @@ int run_daemon(void)
     }
 
     if (was_active) {
-        const int64_t mono_now = monotonic_seconds();
+        const int64_t mono_now = presence_clock_seconds();
         if (last_mono > 0) {
             const int64_t gap = mono_now - last_mono;
             if (gap > 0 && gap <= PRESENCE_GAP_SECONDS)

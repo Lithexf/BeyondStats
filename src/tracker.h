@@ -5,20 +5,21 @@
 #include <sqlite3.h>
 
 #define POLL_SECONDS 30
-/* How long a gap between two daemon loops may be and still count as the daemon
- * having been continuously present. Reading time is the sum of such gaps: the
- * firmware never reports page turns, but a locked device wakes only every few
- * minutes while a device being read runs the loop every few seconds, so
- * presence is the signal. Measured on a PB710: 4-6 runs/min while reading
- * against 0.6 while locked. Derived from the poll interval, not fitted to one
- * device -- an awake daemon comes round at least every POLL_SECONDS. */
-#define PRESENCE_GAP_SECONDS (4 * POLL_SECONDS)
 /* Ceiling on what one page of reading may be worth, borrowed from the
  * winst0niuss fork. Presence alone cannot tell reading from a book lying open
  * on an awake device; the pages actually turned can. Loose on purpose: the
  * measured pace is 90-103 s a page, so this never bites during real reading and
  * only caps the pathological case. */
 #define SECONDS_PER_PAGE_CAP 300
+/* How long a gap between two daemon loops may be and still count as the daemon
+ * having been continuously present. Reading time is the sum of such gaps. The
+ * device suspends between page turns, so while a page is being read the loop
+ * only comes round at the next page turn: the gap IS the time spent on that
+ * page. It therefore matches the per-page ceiling -- any page read within
+ * 5 minutes counts in full (the measured pace is 90-103 s a page; the former
+ * 120 s limit dropped every slower page entirely). Longer gaps are treated as
+ * the reader having walked away / locked the device and are not credited. */
+#define PRESENCE_GAP_SECONDS SECONDS_PER_PAGE_CAP
 /* Ceiling on single-tick page delta contribution to cur_row_moved so TOC jumps
  * do not inflate the page-time budget. */
 #define MAX_PAGES_PER_TICK 20

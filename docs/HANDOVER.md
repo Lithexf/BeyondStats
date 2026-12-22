@@ -5,6 +5,37 @@
 **Plans:** [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1) and
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (v2)
 
+## Overview "This book today" undercount fix (2026-12-22)
+
+- Symptom: about 2 h of reading showed as ~4 min in Overview's "This book
+  today" (and in every raw session total, since all of them come from the
+  same `sessions.active_seconds`).
+- Root cause: commit `3747359` (v2 WP-06) removed `CLOCK_BOOTTIME` from the
+  daemon's presence clock and kept only `CLOCK_MONOTONIC`, which stops while
+  the device is suspended. PocketBook suspends the CPU between page turns
+  while a page is being read, so only the awake seconds around each page turn
+  were credited.
+- Fix: `src/daemon.c` `presence_clock_seconds()` uses `CLOCK_BOOTTIME`
+  (falling back to `CLOCK_MONOTONIC`). That clock includes suspend and still
+  never steps with the RTC. Locked standby stays excluded by
+  `PRESENCE_GAP_SECONDS` and `SECONDS_PER_PAGE_CAP`. `tools/check.sh`
+  now has a tripwire that fails if the daemon stops using `CLOCK_BOOTTIME`.
+- `PRESENCE_GAP_SECONDS` raised from 120 s to `SECONDS_PER_PAGE_CAP` (300 s).
+  With suspend counted, each gap is the time spent on one page, so the old
+  limit dropped every page read slower than 2 minutes entirely. Gaps above
+  5 minutes are still treated as walked away / locked.
+- "Today" has never had a minimum: every recorded second counts. The 60 s
+  `MIN_SESSION_SECONDS` filter applies only to the session count and average
+  session length (`logical_session_stats()`).
+- Overview itself was confirmed to use raw measured data only:
+  `stats_book_activity()` sums `active_seconds` for this book today, and
+  per-book pages/hour is measured pace only. The extrapolation
+  (`estimate_prior_seconds()`) appears in Overview only in the book header's
+  "Read: ~X" line, broken down as "tracked · ~prior". Otherwise it is used by
+  Completed and Streak.
+- Already-recorded undercounted sessions cannot be recovered; new sessions
+  are measured correctly once the fixed daemon runs on the device.
+
 ## Audit 2 decisions applied (2026-12-21)
 
 - Midnight-split reads now count as one logical session for per-book

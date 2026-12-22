@@ -25,6 +25,8 @@ fail_if_found "processEvents in Qt stats bridge" \
     grep -q -n 'processEvents(' qt/src/stats_bridge.cpp
 fail_if_found "truncating QIODevice in Qt installer" \
     grep -q -n 'QIODevice::Truncate' qt/src/installer.cpp
+fail_if_found "reading presence clock excludes suspend (needs CLOCK_BOOTTIME)" \
+    sh -c '! grep -q "clock_gettime(CLOCK_BOOTTIME" src/daemon.c'
 fail_if_found "content-height SetClip regression" \
     grep -q -n 'SetClip(0, 0, app.width, app.content_height)' inkview/main.c
 fail_if_found "test -x without regular-file guard" \
