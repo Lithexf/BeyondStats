@@ -63,20 +63,25 @@ Item {
         }
     }
 
-    // No scrolling: content fits on one screen (tabs instead of a scroll view)
-    Item {
+    // Fits on one screen with bottom clearance above the firmware nav bar;
+    // falls back to vertical scrolling only on unusually small screens/large fonts.
+    Flickable {
         anchors.fill: parent
+        anchors.bottomMargin: Global.dp(24)
         visible: !tab.hasError
+        clip: true
+        contentWidth: width
+        contentHeight: overviewColumn.height + Global.dp(28)
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
 
         Column {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: GlobalValues.defaultViewSideMargin
-            anchors.rightMargin: GlobalValues.defaultViewSideMargin
-            spacing: Global.dp(20)
-
-            Item { width: 1; height: Global.dp(12) }
+            id: overviewColumn
+            x: GlobalValues.defaultViewSideMargin
+            y: Global.dp(12)
+            width: parent.width - 2 * GlobalValues.defaultViewSideMargin
+            spacing: Global.dp(14)
 
             // Current book with side arrows
             Item {
@@ -151,7 +156,7 @@ Item {
                     Column {
                         width: parent.width
                                - (cover.visible ? cover.width + Global.dp(20) : 0)
-                        spacing: Global.dp(8)
+                        spacing: Global.dp(5)
 
                         StyledText {
                             width: parent.width
@@ -171,7 +176,7 @@ Item {
                             elide: Text.ElideRight
                         }
 
-                        Item { width: 1; height: Global.dp(6) }
+                        Item { width: 1; height: Global.dp(2) }
 
                         StyledText {
                             styledFont: FontStyles.Body
@@ -330,11 +335,11 @@ Item {
                 // Column 1: donut with caption below
                 Column {
                     width: (parent.width - 2 * Global.dp(16)) / 3
-                    spacing: Global.dp(8)
+                    spacing: Global.dp(6)
 
                     Item {
                         id: donut
-                        width: Global.dp(110)
+                        width: Global.dp(96)
                         height: width
 
                         property real frac: Math.max(0, Math.min(1, Number(tab.ov.finishedFrac) || 0))
@@ -348,8 +353,8 @@ Item {
                                 var ctx = getContext("2d");
                                 ctx.reset();
                                 var cx = width / 2, cy = height / 2;
-                                var r = width / 2 - Global.dp(7);
-                                ctx.lineWidth = Global.dp(13);
+                                var r = width / 2 - Global.dp(6);
+                                ctx.lineWidth = Global.dp(11);
                                 /* light ring: defaultBorderColor is nearly
                                  * black on the grayscale panel */
                                 ctx.strokeStyle = "#d8d8d8";
@@ -393,7 +398,7 @@ Item {
                     Column {
                         required property var modelData
                         width: (parent.width - 2 * Global.dp(16)) / 3
-                        spacing: Global.dp(8)
+                        spacing: Global.dp(6)
 
                         Item {
                             width: parent.width
@@ -417,8 +422,6 @@ Item {
                     }
                 }
             }
-
-            Item { width: 1; height: Global.dp(24) }
         }
     }
 }

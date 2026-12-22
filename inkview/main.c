@@ -622,7 +622,7 @@ static void draw_metric_column(int x, int y, int width,
 static void draw_overview(void)
 {
     int margin = dp(28);
-    int top = content_top() + dp(32);
+    int top = content_top() + dp(20);
     int multi = app.reading.count > 1;
     int arrow_w = multi ? dp(30) : 0;
     int book_x = margin + arrow_w;
@@ -744,9 +744,9 @@ static void draw_overview(void)
         section_bottom = dots_y + dot_r * 2;
     }
 
-    int first_separator = section_bottom + dp(20);
+    int first_separator = section_bottom + dp(14);
     separator(first_separator);
-    int metrics_top = first_separator + dp(20);
+    int metrics_top = first_separator + dp(14);
     int column_w = (app.width - margin * 2) / 3;
     char value[64];
     format_time(cur && cur->ok ? cur->today_seconds : 0, value);
@@ -763,14 +763,14 @@ static void draw_overview(void)
     draw_metric_column(margin + column_w * 2, metrics_top, column_w, value,
                        tr("Buch Seiten/Stunde", "Book pages/hour"));
 
-    int second_separator = metrics_top + dp(96);
+    int second_separator = metrics_top + dp(90);
     separator(second_separator);
     set_font(app.small, 0x888888);
-    text(margin, second_separator + dp(16), app.width - margin * 2, dp(30),
+    text(margin, second_separator + dp(12), app.width - margin * 2, dp(28),
          tr("ALLE BÜCHER", "ALL BOOKS"), ALIGN_LEFT | VALIGN_MIDDLE);
 
-    int all_top = second_separator + dp(52);
-    int donut_size = dp(110);
+    int all_top = second_separator + dp(44);
+    int donut_size = dp(96);
     int donut_center_x = margin + donut_size / 2;
     int donut_center_y = all_top + donut_size / 2;
     double finished_fraction = app.overall.finished_fraction;
@@ -779,14 +779,14 @@ static void draw_overview(void)
     if (finished_fraction > 1.0)
         finished_fraction = 1.0;
     draw_donut(donut_center_x, donut_center_y, donut_size / 2 - dp(2),
-               dp(13), finished_fraction);
+               dp(11), finished_fraction);
     snprintf(value, sizeof(value), "%d %%",
              (int)(finished_fraction * 100.0 + 0.5));
     set_font(app.heading, BLACK);
     text(margin, all_top, donut_size, donut_size, value,
          ALIGN_CENTER | VALIGN_MIDDLE);
     set_font(app.small, 0x888888);
-    text(margin, all_top + donut_size + dp(8), column_w - dp(8), dp(48),
+    text(margin, all_top + donut_size + dp(6), column_w - dp(8), dp(48),
          tr("deiner Bücher beendet", "of your books finished"),
          ALIGN_LEFT | VALIGN_TOP);
 
