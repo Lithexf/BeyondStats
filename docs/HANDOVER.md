@@ -5,6 +5,16 @@
 **Plans:** [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1) and
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (v2)
 
+## Release 4 (`BeyondStats_f65` / draft `beyondstats-f66`) build & `to_install/` cleanup (2026-12-22, `1cd4f3d`)
+
+- Built all three ARM EABI5 binaries (`beyondstats-qt-softfp`, `beyondstats-inkview-softfp`, `beyondstats-inkview-hardfp`) from commit 65 (`70886eb`) on Linux Mint without Docker by unpacking the pinned OCI toolchain images into `~/.cache/beyondstats-toolchains/` and running the exact Makefile build commands rootlessly via `bwrap`.
+- Passed `sh tools/check.sh` and `make test` on host; verified all 3 ARM ELF outputs and `SHA256SUMS` / `SCRIPTS.SHA256`.
+- Adopted the `fX` release naming (`VERSION` set to `f65`, package ZIP `BeyondStats_f65.zip`, SHA-256 `163caae7516e11f5230393074a1c695471c0aa66a0c8ed2c5a2b8f3b6d515fbd`); app display name remains `BeyondStats`.
+- Reorganized `to_install/`:
+  - `to_install/live/` holds the latest ready-to-drag bundle (`BeyondStats.app`, `icons/`, `beyondstats/`, `BeyondStats_f65.zip`, `INSTALL.txt`, `BUILD_INFO.txt`).
+  - `to_install/archive/` holds older builds (`beyondstats-v1.5.6-fork.59/`, `original-upstream-v1.4.5/`, and legacy `.rar` archives).
+- Saved GitHub Draft Release **Release 4 - BeyondStats f66** (`beyondstats-f66`, targeting `main`) with `BeyondStats_f65.zip` attached; ready for the owner to publish.
+
 ## Overview bottom padding / nav-bar overlap fix (2026-12-22, `4045219`)
 
 - Symptom: on-device photo of the Qt Overview tab showed the bottom "ALL BOOKS"
@@ -27,9 +37,9 @@
   donut sizing in `draw_overview()`.
 - Verification: `sh tools/check.sh` passed.
 - **Release status:** both `50e179e` (daemon `CLOCK_BOOTTIME` / 300 s gap) and
-  `4045219` (Overview bottom padding) are committed on `main`, but a new device
-  release (`make qt && make hardfp && make package`) has **not** been built or
-  published yet; `to_install/beyondstats-v1.5.6-fork.59/` predates both fixes.
+  `4045219` (Overview bottom padding) are included in the `BeyondStats_f65`
+  bundle shipped in `to_install/live/` (`1cd4f3d`) and drafted as
+  `beyondstats-f66` on GitHub.
 
 ## Overview "This book today" undercount fix (2026-12-22, `50e179e`)
 
