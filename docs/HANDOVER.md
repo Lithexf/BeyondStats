@@ -2,12 +2,12 @@
 
 **Date:** 2026-12-23  
 **Repository:** `https://github.com/Lithexf/BeyondStats`  
-**Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (current),
+**Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (completed; see [audit/AUDIT_5_CLOSURE.md](../audit/AUDIT_5_CLOSURE.md)),
 [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (completed),
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
-## `BeyondStats-f97` live build & second-opinion hardening (`17394b4`, `c9e88c8`)
+## `BeyondStats-f97` live build & second-opinion hardening (2026-12-23, `17394b4`, `c9e88c8`, `9875ef5`)
 
 - **8 verified fixes from external second-opinion review (`17394b4`):**
   - `src/daemon.c`: verified `(st_dev, st_ino)` after `flock()` in both
@@ -50,7 +50,10 @@
     via `bwrap`.
   - Populated `to_install/live/` with `BeyondStats-f97.zip` (SHA-256
     `160fc091984d8a1488c90c387968d3f17a419fefa15ccf4d7f8b3ae3e9f4a894`),
-    regenerated `docs/repomix-output.xml`, and passed full `make check`.
+    configured Repomix (`repomix.config.json` → `docs/repomix-output.xml`,
+    70 tracked files, Secretlint clean), and passed full `make check`
+    (`9875ef5`). No GitHub release drafted (per owner request); ready for USB
+    testing from `to_install/live/`.
 
 ## `BeyondStats-f90` shippable live build & full Audit 5 closure (2026-12-23, `408c478`..`cdb8751`)
 

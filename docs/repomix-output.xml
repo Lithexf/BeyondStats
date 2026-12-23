@@ -6373,182 +6373,6 @@ int main(void)
 }
 </file>
 
-<file path="docs/BUILDING.md">
-# Building BeyondStats
-
-BeyondStats ships three ARM ELFs behind one small dispatcher:
-
-- `beyondstats-qt-softfp` — Qt 6.8.2/QML UI for compatible firmware.
-- `beyondstats-inkview-softfp` — Qt-free fallback for normal ARM EABI devices.
-- `beyondstats-inkview-hardfp` — Qt-free hard-float build for PB1030/RK3566.
-
-Qt is never bundled; each executable dynamically links the firmware libraries.
-The builds run in Docker, so no host Qt or ARM toolchain is required.
-
-## Prerequisites
-
-- **Linux**, **macOS**, or **Windows with WSL2** (native Windows shells are not
-  supported for `make test` or `make package`; `.gitattributes` enforces POSIX
-  LF line endings on all scripts and sources across platforms).
-- **Docker** (Docker Engine on Linux, Docker Desktop with WSL2 backend on
-  Windows, or OrbStack/Docker Desktop on macOS). The pinned Qt6 builder image
-  is pulled automatically on first `make qt`.
-- **git**, **make**, **zip**, and **sha256sum** (Linux/coreutils) or **shasum**
-  (macOS).
-- A C compiler (`cc`) on the host for the unit tests (`make test`). Host tests
-  compile the vendored `vendor/sqlite3.c` (SQLite 3.55.0) directly with
-  `-DSQLITE_DQS=0`, so no host `libsqlite3-dev` package is required.
-- Optional: **Python 3 + Pillow** only if you want to regenerate the icons.
-
-Automatic GitHub Actions CI is not enabled. Run `make test`, `make sdk`,
-`make qt`, `make hardfp`, and `make package` directly on a Linux host (the
-same commands the former workflow used).
-
-## One-time setup
-
-```bash
-make sdk
-```
-
-This fetches [fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6)
-at the pinned commit in `Makefile` into `third_party/` and sparse-checks-out
-only the four SDK files the build links against (`inkview.h`, `hwconfig.h` and
-two stub libraries) — about 2 MB, not the full 2.6 GB SDK submodule.
-
-## Build
-
-```bash
-make qt       # Qt + InkView, soft-float
-make hardfp   # InkView, hard-float
-make package  # both builds + installable ZIP
-```
-
-The outputs are:
-
-```
-build-qt/beyondstats-qt-softfp
-build-qt/beyondstats-inkview-softfp
-build-hardfp/beyondstats-inkview-hardfp
-build-package/BeyondStats-<version>.zip
-```
-
-`make qt` uses the pinned `QT_IMG` image from `Makefile`:
-
-```
-docker run --rm -v "$PWD:/src" -w /src \
-  ghcr.io/fstanis/pocketbook-sdk-qt6-builder@sha256:... \
-  bash -c 'cmake -B build-qt -DCMAKE_TOOLCHAIN_FILE=.../pocketbook.toolchain.cmake \
-           && cmake --build build-qt -j8'
-```
-
-`make hardfp` builds `tools/Dockerfile.hardfp` locally (pinned `debian:bookworm-slim`
-digest) and uses Debian's `arm-linux-gnueabihf` cross compiler. Both InkView
-variants use the same C sources. Current outputs require glibc 2.34 or newer; an
-older firmware toolchain should be added only if testing finds a supported device
-below that baseline.
-
-## Package layout and updates
-
-The ZIP extracts directly onto the reader:
-
-```
-applications/BeyondStats.app
-applications/icons/beyondstats.bmp
-applications/icons/beyondstats_f.bmp
-applications/beyondstats/current
-applications/beyondstats/releases/<version>/
-  beyondstats-qt-softfp
-  beyondstats-inkview-softfp
-  beyondstats-inkview-hardfp
-  manifest
-  SHA256SUMS
-  SCRIPTS.SHA256
-```
-
-The on-device update checker queries the latest stable GitHub release
-(configurable at build time via `BEYONDSTATS_GITHUB_REPO`, defaulting to
-`Lithexf/BeyondStats`) when Wi-Fi is available. If a newer version is found,
-BeyondStats shows a closeable notification popup directing the user to download
-the release ZIP from GitHub and install it manually via USB. BeyondStats does
-not download, extract, or install packages over Wi-Fi.
-
-When packaging via `make package`, the build generates `manifest`, `SHA256SUMS`
-(all three binaries and `manifest`), and `SCRIPTS.SHA256` (`BeyondStats.app`)
-for release integrity verification. Release packages follow the naming scheme
-`BeyondStats-f<commit_count>.zip` (for example `BeyondStats-f97.zip`).
-
-## Deploy (development)
-
-With the reader mounted over USB:
-
-```bash
-make deploy                     # uses default DEVICE=/Volumes/PB710
-make deploy DEVICE=/mnt/pb710   # override mount point on Linux/WSL
-```
-
-## Tests
-
-```bash
-make check   # full local gate: tripwires, shell syntax, host tests, ASan/UBSan, fuzz smoke
-make test    # host tests only
-```
-
-Builds and runs the tracker, daemon singleton, daemon integration, file-handler
-parser, Autostart preference, shared statistics model, update-check release
-parser/settings and launcher dispatcher checks on the host. No device is
-needed.
-
-## Icons
-
-The launcher icons are checked in under `qt/qml/` and embedded into both
-frontends (8-bit 106x128 BMP; the focused variant uses a filled disc matching
-the firmware's round highlight). `src/app_icons.c` installs them and repairs
-the `U_beyondstats` entry in `view.json` from both Qt and the Qt-free InkView
-`--prepare`/launch paths, so hard-float and fallback readers also get the
-icon. To regenerate both BMPs and `src/app_icons_data.h`:
-
-```bash
-pip install Pillow   # or: uv run --with pillow make icons
-make icons
-```
-
-## Project layout
-
-See the project tree in [README.md](../README.md#project-layout). Fetched SDK
-files live in the git-ignored `third_party/` directory.
-
-## Runtime data flow
-
-```text
-stock reader <--> explorer-3.db (read-only)
-                       |
-                       v
-                 tracker / daemon ---> beyondstats.db
-                                            |
-                                            v
-                             stats_model --> Qt QML UI
-                                         \--> InkView UI
-```
-
-## How the pieces fit
-
-- `src/*.c` is plain C shared by both UIs. It derives sessions, aggregates every
-  tab, extracts book covers, configures autostart, checks for newer releases
-  and runs the daemon.
-- `qt/src/main.cpp` boots Qt and creates a ready marker after the QML root loads.
-  `stats_bridge.cpp` exposes the shared statistics and updater to QML.
-- `inkview/main.c` renders the same four tabs and settings directly through
-  InkView and also supplies the daemon entry point for both ABIs.
-- `packaging/BeyondStats.app` selects the ABI, starts tracking, attempts Qt and
-  falls back to InkView when no ready marker appears.
-- `qt/qml/` is the UI. Text goes through the `Tr` singleton for DE/EN; all
-  spacing/colors come from the firmware's `GlobalValues`.
-
-See the toolchain notes in
-[fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6) for
-the Qt-side constraints (`rcc --no-zstd`, soft-float ABI and exact Qt version).
-</file>
-
 <file path="qt/qml/OverviewTab.qml">
 import QtQuick
 import com.pocketbook.controls
@@ -9923,6 +9747,182 @@ int main(void)
 }
 </file>
 
+<file path="docs/BUILDING.md">
+# Building BeyondStats
+
+BeyondStats ships three ARM ELFs behind one small dispatcher:
+
+- `beyondstats-qt-softfp` — Qt 6.8.2/QML UI for compatible firmware.
+- `beyondstats-inkview-softfp` — Qt-free fallback for normal ARM EABI devices.
+- `beyondstats-inkview-hardfp` — Qt-free hard-float build for PB1030/RK3566.
+
+Qt is never bundled; each executable dynamically links the firmware libraries.
+The builds run in Docker, so no host Qt or ARM toolchain is required.
+
+## Prerequisites
+
+- **Linux**, **macOS**, or **Windows with WSL2** (native Windows shells are not
+  supported for `make test` or `make package`; `.gitattributes` enforces POSIX
+  LF line endings on all scripts and sources across platforms).
+- **Docker** (Docker Engine on Linux, Docker Desktop with WSL2 backend on
+  Windows, or OrbStack/Docker Desktop on macOS). The pinned Qt6 builder image
+  is pulled automatically on first `make qt`.
+- **git**, **make**, **zip**, and **sha256sum** (Linux/coreutils) or **shasum**
+  (macOS).
+- A C compiler (`cc`) on the host for the unit tests (`make test`). Host tests
+  compile the vendored `vendor/sqlite3.c` (SQLite 3.55.0) directly with
+  `-DSQLITE_DQS=0`, so no host `libsqlite3-dev` package is required.
+- Optional: **Python 3 + Pillow** only if you want to regenerate the icons.
+
+Automatic GitHub Actions CI is not enabled. Run `make test`, `make sdk`,
+`make qt`, `make hardfp`, and `make package` directly on a Linux host (the
+same commands the former workflow used).
+
+## One-time setup
+
+```bash
+make sdk
+```
+
+This fetches [fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6)
+at the pinned commit in `Makefile` into `third_party/` and sparse-checks-out
+only the four SDK files the build links against (`inkview.h`, `hwconfig.h` and
+two stub libraries) — about 2 MB, not the full 2.6 GB SDK submodule.
+
+## Build
+
+```bash
+make qt       # Qt + InkView, soft-float
+make hardfp   # InkView, hard-float
+make package  # both builds + installable ZIP
+```
+
+The outputs are:
+
+```
+build-qt/beyondstats-qt-softfp
+build-qt/beyondstats-inkview-softfp
+build-hardfp/beyondstats-inkview-hardfp
+build-package/BeyondStats-<version>.zip
+```
+
+`make qt` uses the pinned `QT_IMG` image from `Makefile`:
+
+```
+docker run --rm -v "$PWD:/src" -w /src \
+  ghcr.io/fstanis/pocketbook-sdk-qt6-builder@sha256:... \
+  bash -c 'cmake -B build-qt -DCMAKE_TOOLCHAIN_FILE=.../pocketbook.toolchain.cmake \
+           && cmake --build build-qt -j8'
+```
+
+`make hardfp` builds `tools/Dockerfile.hardfp` locally (pinned `debian:bookworm-slim`
+digest) and uses Debian's `arm-linux-gnueabihf` cross compiler. Both InkView
+variants use the same C sources. Current outputs require glibc 2.34 or newer; an
+older firmware toolchain should be added only if testing finds a supported device
+below that baseline.
+
+## Package layout and updates
+
+The ZIP extracts directly onto the reader:
+
+```
+applications/BeyondStats.app
+applications/icons/beyondstats.bmp
+applications/icons/beyondstats_f.bmp
+applications/beyondstats/current
+applications/beyondstats/releases/<version>/
+  beyondstats-qt-softfp
+  beyondstats-inkview-softfp
+  beyondstats-inkview-hardfp
+  manifest
+  SHA256SUMS
+  SCRIPTS.SHA256
+```
+
+The on-device update checker queries the latest stable GitHub release
+(configurable at build time via `BEYONDSTATS_GITHUB_REPO`, defaulting to
+`Lithexf/BeyondStats`) when Wi-Fi is available. If a newer version is found,
+BeyondStats shows a closeable notification popup directing the user to download
+the release ZIP from GitHub and install it manually via USB. BeyondStats does
+not download, extract, or install packages over Wi-Fi.
+
+When packaging via `make package`, the build generates `manifest`, `SHA256SUMS`
+(all three binaries and `manifest`), and `SCRIPTS.SHA256` (`BeyondStats.app`)
+for release integrity verification. Release packages follow the naming scheme
+`BeyondStats-f<commit_count>.zip` (for example `BeyondStats-f97.zip`).
+
+## Deploy (development)
+
+With the reader mounted over USB:
+
+```bash
+make deploy                     # uses default DEVICE=/Volumes/PB710
+make deploy DEVICE=/mnt/pb710   # override mount point on Linux/WSL
+```
+
+## Tests
+
+```bash
+make check   # full local gate: tripwires, shell syntax, host tests, ASan/UBSan, fuzz smoke
+make test    # host tests only
+```
+
+Builds and runs the tracker, daemon singleton, daemon integration, file-handler
+parser, Autostart preference, shared statistics model, update-check release
+parser/settings and launcher dispatcher checks on the host. No device is
+needed.
+
+## Icons
+
+The launcher icons are checked in under `qt/qml/` and embedded into both
+frontends (8-bit 106x128 BMP; the focused variant uses a filled disc matching
+the firmware's round highlight). `src/app_icons.c` installs them and repairs
+the `U_beyondstats` entry in `view.json` from both Qt and the Qt-free InkView
+`--prepare`/launch paths, so hard-float and fallback readers also get the
+icon. To regenerate both BMPs and `src/app_icons_data.h`:
+
+```bash
+pip install Pillow   # or: uv run --with pillow make icons
+make icons
+```
+
+## Project layout
+
+See the project tree in [README.md](../README.md#project-layout). Fetched SDK
+files live in the git-ignored `third_party/` directory.
+
+## Runtime data flow
+
+```text
+stock reader <--> explorer-3.db (read-only)
+                       |
+                       v
+                 tracker / daemon ---> beyondstats.db
+                                            |
+                                            v
+                             stats_model --> Qt QML UI
+                                         \--> InkView UI
+```
+
+## How the pieces fit
+
+- `src/*.c` is plain C shared by both UIs. It derives sessions, aggregates every
+  tab, extracts book covers, configures autostart, checks for newer releases
+  and runs the daemon.
+- `qt/src/main.cpp` boots Qt and creates a ready marker after the QML root loads.
+  `stats_bridge.cpp` exposes the shared statistics and updater to QML.
+- `inkview/main.c` renders the same four tabs and settings directly through
+  InkView and also supplies the daemon entry point for both ABIs.
+- `packaging/BeyondStats.app` selects the ABI, starts tracking, attempts Qt and
+  falls back to InkView when no ready marker appears.
+- `qt/qml/` is the UI. Text goes through the `Tr` singleton for DE/EN; all
+  spacing/colors come from the firmware's `GlobalValues`.
+
+See the toolchain notes in
+[fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6) for
+the Qt-side constraints (`rcc --no-zstd`, soft-float ABI and exact Qt version).
+</file>
+
 <file path="CMakeLists.txt">
 cmake_minimum_required(VERSION 3.21)
 project(beyondstats CXX C)
@@ -11975,28 +11975,6 @@ community/
 f97
 </file>
 
-<file path="FORK_CHANGES.md">
-# BeyondStats — Changes from Upstream
-
-*Compared with upstream BetterStats v1.4.5; current build: `BeyondStats-f97` (`f97`, commit `c9e88c8`).*
-
-- **New name: BeyondStats** — fully renamed app, launcher IDs/icons, release packages, executables, environment variables, and user-facing documents; reading history is migrated automatically from the old data directory.
-
-- **New Completed shelf** — replaced the Year tab with a responsive cover grid with short 2–3 word titles beneath each cover and a full per-book detail popup on tap: full title, full author name, calendar days spent from start to finish, estimated total reading time (i have installed the app while i was 40% into a book, so i made function that is able to estimate the reading speed from before i had the app - meaning it can calculate the reading time, even if it wasnt recorded), and session count.
-- **Truly per-book Overview** — today’s time, average session, and pages/hour follow the selected book; missing pace shows `—`, not another book’s speed.
-- **Unified reading hours** — Streak’s month/year totals use the same completed-book estimate as the Completed tab, allocated across the dates actually read.
-- **Smarter sessions** — midnight-split reads and brief interruptions (≤ 5 minutes, e.g. checking stats or Home) merge into one logical session, while sleep/lock breaks (> 5 minutes) cleanly start a new session even if the book stays open; reading days use deduplicated local dates. Sessions of 1 minute or more count as reading sessions, while shorter accidental openings (< 1 minute) are excluded from session counts and averages.
-- **Launcher, actually working** — restored the app dispatcher, soft-/hard-float launch paths, Qt crash-loop fallback, a new launcher logo installed/repaired for both Qt and InkView, and automatic cleanup of stale `U_betterstats` launcher entries and `betterstats-handler.app` once `BetterStats.app` is deleted.
-- **Check-only update notifications** — checks GitHub Releases when Wi-Fi is available and shows a closeable popup with the GitHub link when a newer version is available for manual USB installation (no in-app Wi-Fi downloads, installs, or release-notes dialogs).
-- **More reliable tracking** — singleton daemon with automatic upgrade handoff (no reboot needed after USB updates), `CLOCK_BOOTTIME` presence timing across CPU suspend with a 5-minute page-turn gap cap, overnight-safe session breaks, migration backups, and fixes for phantom reading time.
-- **Faster startup & library queries** — lazy-loaded Qt tabs, read-only UI database opens, and single-query Streak/Completed allocation instead of per-book N+1 queries.
-- **Less fragile readers** — safer cover extraction for EPUB/FB2/CBZ, proper `.fb2.gz`, cache limits, and hardened ZIP handling.
-- **UI fixes** — live data refresh (including open Calendar/Completed dialogs), reliable hit-testing, UTF-8 cover fallback initials, correct dark/inverted presentation, Overview bottom clearance / clipped scrolling above the bottom nav bar, and better Qt/InkView consistency.
-- **Autostart without collateral damage** — preserves existing reader associations and recognizes KOReader/other handler setups.
-- **Modern dependencies** — SQLite 3.55.0 and miniz 3.1.2.
-- **Real quality gates** — local `make check` target running host tests, ASan/UBSan, regression tripwires, ASan cover-parser/validator/config fuzz smoke, and optional ShellCheck.
-</file>
-
 <file path="qt/src/stats_bridge.cpp">
 #include "stats_bridge.h"
 
@@ -12610,6 +12588,28 @@ QVariantMap StatsBridge::month(int yearValue, int monthValue)
     bs_month_free(&month);
     return out;
 }
+</file>
+
+<file path="FORK_CHANGES.md">
+# BeyondStats — Changes from Upstream
+
+*Compared with upstream BetterStats v1.4.5; current build: `BeyondStats-f97` (`f97`, commit `c9e88c8`).*
+
+- **New name: BeyondStats** — fully renamed app, launcher IDs/icons, release packages, executables, environment variables, and user-facing documents; reading history is migrated automatically from the old data directory.
+
+- **New Completed shelf** — replaced the Year tab with a responsive cover grid with short 2–3 word titles beneath each cover and a full per-book detail popup on tap: full title, full author name, calendar days spent from start to finish, estimated total reading time (i have installed the app while i was 40% into a book, so i made function that is able to estimate the reading speed from before i had the app - meaning it can calculate the reading time, even if it wasnt recorded), and session count.
+- **Truly per-book Overview** — today’s time, average session, and pages/hour follow the selected book; missing pace shows `—`, not another book’s speed.
+- **Unified reading hours** — Streak’s month/year totals use the same completed-book estimate and live `explorer-3.db` page counts as the Completed tab, allocated across the dates actually read, with consistent `recovered = 0` and `<= today` guards across Overview, Streak, and Calendar.
+- **Smarter sessions** — midnight-split reads and brief interruptions (≤ 5 minutes, e.g. checking stats or Home) merge into one logical session, while sleep/lock breaks (> 5 minutes) cleanly start a new session even if the book stays open; reading days use deduplicated local dates. Sessions of 1 minute or more count as reading sessions, while shorter accidental openings (< 1 minute) are excluded from session counts and averages.
+- **Launcher, actually working** — restored the app dispatcher with atomic migration fallback, soft-/hard-float launch paths, Qt crash-loop fallback, a new launcher logo installed/repaired for both Qt and InkView (respecting icons moved into other desktop folders), and automatic cleanup of stale `U_betterstats` launcher entries and `betterstats-handler.app` once `BetterStats.app` is deleted.
+- **Check-only update notifications** — checks GitHub Releases in memory (no flash temp files) when Wi-Fi is available and shows a closeable popup with the GitHub link both automatically and from **Settings → Check now** when a newer version is available for manual USB installation (no in-app Wi-Fi downloads, installs, or release-notes dialogs).
+- **More reliable tracking** — inode-verified singleton `flock` daemon with automatic upgrade handoff (no reboot needed after USB updates), `CLOCK_BOOTTIME` presence timing across CPU suspend with a 5-minute page-turn gap cap, monotonic `end_time` on session re-adoption, overnight-safe session breaks, migration backups, and fixes for phantom reading time.
+- **Faster startup & library queries** — lazy-loaded Qt tabs, read-only UI database opens, and single-query Streak/Completed allocation instead of per-book N+1 queries.
+- **Less fragile readers** — safer cover extraction for EPUB/FB2/CBZ, proper `.fb2.gz`, cache limits, and hardened ZIP handling.
+- **UI fixes** — live data refresh (including open Calendar/Completed dialogs), reliable hit-testing, UTF-8 cover fallback initials, clipped InkView Completed detail text, visible disabled-Autostart status message, DST-safe Streak heatmap scrolling, correct dark/inverted presentation, Overview bottom clearance / clipped scrolling above the bottom nav bar, and better Qt/InkView consistency.
+- **Autostart without collateral damage** — preserves existing reader associations and recognizes KOReader/other handler setups.
+- **Modern dependencies** — SQLite 3.55.0 and miniz 3.1.2.
+- **Real quality gates** — local `make check` target running host tests, ASan/UBSan, regression tripwires, ASan cover-parser/validator/config fuzz smoke, and optional ShellCheck.
 </file>
 
 <file path="Makefile">
@@ -15425,12 +15425,12 @@ int main(int argc, char **argv)
 
 **Date:** 2026-12-23  
 **Repository:** `https://github.com/Lithexf/BeyondStats`  
-**Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (current),
+**Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (completed; see [audit/AUDIT_5_CLOSURE.md](../audit/AUDIT_5_CLOSURE.md)),
 [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (completed),
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
-## `BeyondStats-f97` live build & second-opinion hardening (`17394b4`, `c9e88c8`)
+## `BeyondStats-f97` live build & second-opinion hardening (2026-12-23, `17394b4`, `c9e88c8`, `9875ef5`)
 
 - **8 verified fixes from external second-opinion review (`17394b4`):**
   - `src/daemon.c`: verified `(st_dev, st_ino)` after `flock()` in both
@@ -15473,7 +15473,10 @@ int main(int argc, char **argv)
     via `bwrap`.
   - Populated `to_install/live/` with `BeyondStats-f97.zip` (SHA-256
     `160fc091984d8a1488c90c387968d3f17a419fefa15ccf4d7f8b3ae3e9f4a894`),
-    regenerated `docs/repomix-output.xml`, and passed full `make check`.
+    configured Repomix (`repomix.config.json` → `docs/repomix-output.xml`,
+    70 tracked files, Secretlint clean), and passed full `make check`
+    (`9875ef5`). No GitHub release drafted (per owner request); ready for USB
+    testing from `to_install/live/`.
 
 ## `BeyondStats-f90` shippable live build & full Audit 5 closure (2026-12-23, `408c478`..`cdb8751`)
 
@@ -16085,132 +16088,6 @@ If running host tests on Windows via MSYS2:
 
 No known unresolved code item remains from the plan; the open work is on-device
 verification listed above.
-</file>
-
-<file path="README.md">
-# BeyondStats
-
-Reading statistics for stock PocketBook e-readers — no KOReader, account, cloud,
-or telemetry required. BeyondStats turns your reading activity into a clean,
-e-ink-friendly stats app right on your device.
-
-Fork of [nikljuel/better-stats](https://github.com/nikljuel/better-stats). See
-[FORK_CHANGES.md](FORK_CHANGES.md) for everything that changed since upstream
-v1.4.5.
-
-> Tested on **PocketBook Era Lite (PB710), firmware 6.x**.
-
-| Overview | Streak | Calendar |
-|:---:|:---:|:---:|
-| ![Overview](docs/images/overview.png) | ![Streak](docs/images/streak.png) | ![Calendar](docs/images/calendar.png) |
-
-## What it does
-
-- **Four views:**
-  - **Overview** — your currently reading books with progress, today's reading
-    time, average session length, and reading speed, plus overall library totals.
-  - **Streak** — current and longest reading streaks, yearly activity heatmap,
-    and monthly/yearly reading totals.
-  - **Calendar** — day-by-day reading history and which books you read each day.
-  - **Completed** — a cover shelf of your finished books with short titles
-    under each cover; tap any cover to see the full title, full author name,
-    calendar days spent from start to finish, estimated reading time, and
-    session count.
-- **Per-book stats & consistent totals:** Today's time, average session length,
-  and pages/hour belong strictly to the book you're viewing. If you installed
-  BeyondStats partway through a book, it estimates your earlier reading time
-  from your reading pace — and Streak's monthly and yearly totals match the
-  Completed shelf.
-- **Accurate reading sessions:**
-  - Only reads of **1 minute or more** count as sessions, so quick accidental
-    opens don't skew your stats.
-  - Reading past midnight or stepping away briefly (up to 5 minutes, e.g., to
-    check stats or the home screen) stays one continuous session.
-  - Putting your reader down or locking it for longer than 5 minutes cleanly
-    ends the session and starts a fresh one when you resume.
-- **Automatic & local:** Works automatically with the stock PocketBook reader
-  for EPUB, FB2, and CBZ books, displays real book covers, and reads completion
-  status directly from your PocketBook library without altering it.
-- **Offline-first & private:** All reading data stays on your reader. When
-  Wi-Fi is on, BeyondStats optionally checks GitHub for a newer release and
-  shows a closeable popup if one is available (can be turned off in Settings).
-- **Bilingual:** Supports German and English automatically based on your
-  reader's language.
-
-## Install & update
-
-1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (or
-   GitHub Releases) and extract it.
-2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
-   and `icons/` into your reader's existing `applications/` folder.
-3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
-   are set up automatically (if the home screen still shows a cached generic
-   icon, restart the reader once).
-
-**Updating BeyondStats:** Updates are installed manually over USB by copying the
-new files over the old ones — no reboot is required. BeyondStats notifies you
-when a newer release is posted on GitHub, or you can check manually in
-**Settings → Check now**.
-
-**Upgrading from BetterStats:** Copy BeyondStats over USB as above. Your
-existing reading history, covers, and settings transfer automatically. Once you
-delete the old `BetterStats.app`, BeyondStats cleans up the leftover old
-launcher entry and file handler automatically.
-
-**Rotation tip:** Automatic tracking is enabled by default. If it interferes
-with G-sensor screen rotation on your reader, turn off Autostart in Settings
-and open BeyondStats once after a reboot to start tracking manually.
-
-## Versioning
-
-Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
-**BeyondStats-f97** was built from commit 97 (`Fork + 97`). On your reader,
-the app always appears simply as **BeyondStats**.
-
-## Project layout
-
-```text
-BeyondStats
-|
-+-- README.md                  overview & install guide
-+-- FORK_CHANGES.md            changelog vs upstream
-+-- VERSION                    current release number
-+-- Makefile / CMakeLists.txt  build, test, package
-|
-+-- src/                       shared core (tracking, stats, covers, icons, update check)
-+-- qt/                        Qt frontend & app icons
-+-- inkview/                   fallback InkView frontend
-+-- packaging/                 launcher & install notes
-+-- test/                      automated tests
-+-- tools/                     icon generator & check scripts
-+-- vendor/                    bundled SQLite & miniz
-+-- docs/                      BUILDING, HANDOVER, KOREADER, screenshots
-+-- audit/                     audit reports & remediation plans
-\-- to_install/                prebuilt bundles
-    +-- live/                  <-- latest ready-to-install bundle
-    \-- archive/               older builds & original upstream v1.4.5
-```
-
-## Documentation & development
-
-All technical details, build instructions, architecture notes, and audit
-records live in `docs/` and `audit/`:
-
-- [FORK_CHANGES.md](FORK_CHANGES.md) — changelog compared to upstream BetterStats v1.4.5
-- [docs/BUILDING.md](docs/BUILDING.md) — project layout, architecture, cross-builds, packaging, and local `make check`
-- [docs/HANDOVER.md](docs/HANDOVER.md) — internal workings, lifecycle, and engineering history
-- [docs/KOREADER.md](docs/KOREADER.md) — coexistence notes if you also use KOReader
-- [audit/](audit/) — code audit reports and remediation plans
-
-## Credits and license
-
-Cross-compilation builds on
-[fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6),
-and the app bundles [SQLite](https://www.sqlite.org/) (public domain) and
-[miniz](https://github.com/richgel999/miniz) (MIT).
-
-MIT — see [LICENSE](LICENSE). Not affiliated with PocketBook; use at your own
-risk.
 </file>
 
 <file path="src/stats_model.c">
@@ -18615,6 +18492,134 @@ void bs_fuzz_cover_parsers(const unsigned char *data, size_t length)
     }
 }
 #endif
+</file>
+
+<file path="README.md">
+# BeyondStats
+
+Reading statistics for stock PocketBook e-readers — no KOReader, account, cloud,
+or telemetry required. BeyondStats turns your reading activity into a clean,
+e-ink-friendly stats app right on your device.
+
+Fork of [nikljuel/better-stats](https://github.com/nikljuel/better-stats). See
+[FORK_CHANGES.md](FORK_CHANGES.md) for everything that changed since upstream
+v1.4.5.
+
+> Tested on **PocketBook Era Lite (PB710), firmware 6.x**.
+
+| Overview | Streak | Calendar |
+|:---:|:---:|:---:|
+| ![Overview](docs/images/overview.png) | ![Streak](docs/images/streak.png) | ![Calendar](docs/images/calendar.png) |
+
+## What it does
+
+- **Four views:**
+  - **Overview** — your currently reading books with progress, today's reading
+    time, average session length, and reading speed, plus overall library totals.
+  - **Streak** — current and longest reading streaks, yearly activity heatmap,
+    and monthly/yearly reading totals.
+  - **Calendar** — day-by-day reading history and which books you read each day.
+  - **Completed** — a cover shelf of your finished books with short titles
+    under each cover; tap any cover to see the full title, full author name,
+    calendar days spent from start to finish, estimated reading time, and
+    session count.
+- **Per-book stats & consistent totals:** Today's time, average session length,
+  and pages/hour belong strictly to the book you're viewing. If you installed
+  BeyondStats partway through a book, it estimates your earlier reading time
+  from your reading pace — and Streak's monthly and yearly totals match the
+  Completed shelf.
+- **Accurate reading sessions:**
+  - Only reads of **1 minute or more** count as sessions, so quick accidental
+    opens don't skew your stats.
+  - Reading past midnight or stepping away briefly (up to 5 minutes, e.g., to
+    check stats or the home screen) stays one continuous session.
+  - Putting your reader down or locking it for longer than 5 minutes cleanly
+    ends the session and starts a fresh one when you resume.
+- **Automatic & local:** Works automatically with the stock PocketBook reader
+  for EPUB, FB2, and CBZ books, displays real book covers, and reads completion
+  status directly from your PocketBook library without altering it.
+- **Offline-first & private:** All reading data stays on your reader. When
+  Wi-Fi is on, BeyondStats optionally checks GitHub for a newer release and
+  shows a closeable popup if one is available (can be turned off in Settings).
+- **Bilingual:** Supports German and English automatically based on your
+  reader's language.
+
+## Install & update
+
+1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f97.zip`**, or GitHub Releases) and extract it.
+2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
+   and `icons/` into your reader's existing `applications/` folder.
+3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
+   are set up automatically (if the home screen still shows a cached generic
+   icon, restart the reader once; you can freely move the BeyondStats icon into
+   any desktop folder afterward).
+
+**Updating BeyondStats:** Updates are installed manually over USB by copying the
+new files over the old ones — no reboot is required. BeyondStats notifies you
+when a newer release is posted on GitHub, or you can check manually in
+**Settings → Check now**.
+
+**Upgrading from BetterStats:** Copy BeyondStats over USB as above. Your
+existing reading history, covers, and settings transfer automatically. Once you
+delete the old `BetterStats.app`, BeyondStats cleans up the leftover old
+launcher entry and file handler automatically.
+
+**Rotation tip:** Automatic tracking is enabled by default. If it interferes
+with G-sensor screen rotation on your reader, turn off Autostart in Settings
+and open BeyondStats once after a reboot to start tracking manually.
+
+## Versioning
+
+Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
+**BeyondStats-f97** was built from commit 97 (`Fork + 97`). On your reader,
+the app always appears simply as **BeyondStats**.
+
+## Project layout
+
+```text
+BeyondStats
+|
++-- README.md                  overview & install guide
++-- FORK_CHANGES.md            changelog vs upstream
++-- VERSION                    current release number
++-- Makefile / CMakeLists.txt  build, test, package
++-- repomix.config.json        Repomix XML code-pack configuration
+|
++-- src/                       shared core (tracking, stats, covers, icons, update check)
++-- qt/                        Qt frontend & app icons
++-- inkview/                   fallback InkView frontend
++-- packaging/                 launcher & install notes
++-- test/                      automated tests & fuzz smoke
++-- tools/                     icon generator & check scripts
++-- vendor/                    bundled SQLite & miniz
++-- docs/                      BUILDING, HANDOVER, KOREADER, repomix-output.xml, screenshots
++-- audit/                     audit reports & remediation plans
+\-- to_install/                prebuilt bundles
+    +-- live/                  <-- latest ready-to-install bundle (BeyondStats-f97)
+    \-- archive/               older builds & original upstream v1.4.5
+```
+
+## Documentation & development
+
+All technical details, build instructions, architecture notes, and audit
+records live in `docs/` and `audit/`:
+
+- [FORK_CHANGES.md](FORK_CHANGES.md) — changelog compared to upstream BetterStats v1.4.5
+- [docs/BUILDING.md](docs/BUILDING.md) — architecture, runtime data flow, cross-builds, packaging, and local `make check`
+- [docs/HANDOVER.md](docs/HANDOVER.md) — internal workings, lifecycle, and engineering history
+- [docs/KOREADER.md](docs/KOREADER.md) — coexistence notes if you also use KOReader
+- [docs/repomix-output.xml](docs/repomix-output.xml) — summed codebase XML snapshot (regenerate with `repomix`)
+- [audit/](audit/) — code audit reports, remediation plans, and closure verification
+
+## Credits and license
+
+Cross-compilation builds on
+[fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6),
+and the app bundles [SQLite](https://www.sqlite.org/) (public domain) and
+[miniz](https://github.com/richgel999/miniz) (MIT).
+
+MIT — see [LICENSE](LICENSE). Not affiliated with PocketBook; use at your own
+risk.
 </file>
 
 </files>

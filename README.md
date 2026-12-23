@@ -49,13 +49,13 @@ v1.4.5.
 
 ## Install & update
 
-1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (or
-   GitHub Releases) and extract it.
+1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f97.zip`**, or GitHub Releases) and extract it.
 2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
    and `icons/` into your reader's existing `applications/` folder.
 3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
    are set up automatically (if the home screen still shows a cached generic
-   icon, restart the reader once).
+   icon, restart the reader once; you can freely move the BeyondStats icon into
+   any desktop folder afterward).
 
 **Updating BeyondStats:** Updates are installed manually over USB by copying the
 new files over the old ones — no reboot is required. BeyondStats notifies you
@@ -86,18 +86,19 @@ BeyondStats
 +-- FORK_CHANGES.md            changelog vs upstream
 +-- VERSION                    current release number
 +-- Makefile / CMakeLists.txt  build, test, package
++-- repomix.config.json        Repomix XML code-pack configuration
 |
 +-- src/                       shared core (tracking, stats, covers, icons, update check)
 +-- qt/                        Qt frontend & app icons
 +-- inkview/                   fallback InkView frontend
 +-- packaging/                 launcher & install notes
-+-- test/                      automated tests
++-- test/                      automated tests & fuzz smoke
 +-- tools/                     icon generator & check scripts
 +-- vendor/                    bundled SQLite & miniz
-+-- docs/                      BUILDING, HANDOVER, KOREADER, screenshots
++-- docs/                      BUILDING, HANDOVER, KOREADER, repomix-output.xml, screenshots
 +-- audit/                     audit reports & remediation plans
 \-- to_install/                prebuilt bundles
-    +-- live/                  <-- latest ready-to-install bundle
+    +-- live/                  <-- latest ready-to-install bundle (BeyondStats-f97)
     \-- archive/               older builds & original upstream v1.4.5
 ```
 
@@ -107,10 +108,11 @@ All technical details, build instructions, architecture notes, and audit
 records live in `docs/` and `audit/`:
 
 - [FORK_CHANGES.md](FORK_CHANGES.md) — changelog compared to upstream BetterStats v1.4.5
-- [docs/BUILDING.md](docs/BUILDING.md) — project layout, architecture, cross-builds, packaging, and local `make check`
+- [docs/BUILDING.md](docs/BUILDING.md) — architecture, runtime data flow, cross-builds, packaging, and local `make check`
 - [docs/HANDOVER.md](docs/HANDOVER.md) — internal workings, lifecycle, and engineering history
 - [docs/KOREADER.md](docs/KOREADER.md) — coexistence notes if you also use KOReader
-- [audit/](audit/) — code audit reports and remediation plans
+- [docs/repomix-output.xml](docs/repomix-output.xml) — summed codebase XML snapshot (regenerate with `repomix`)
+- [audit/](audit/) — code audit reports, remediation plans, and closure verification
 
 ## Credits and license
 
