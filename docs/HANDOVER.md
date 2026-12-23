@@ -6,28 +6,58 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
-## Audit 4 remediation — WP-01 through WP-05 (2026-12-23)
+## `BeyondStats_f75` live build & session-average fixes (2026-12-23, `7fe6641`, `bd5e46e`)
+
+- **Session boundary & `avg min/session` fixes (`7fe6641`):**
+  - `src/stats_db.{h,c}`: merged consecutive positive same-book rows within
+    `SESSION_MERGE_GAP_SECONDS` (300 s) into one logical session (covering both
+    midnight splits and brief exits such as checking BeyondStats or Home),
+    excluded zero-second rows from bridging, and kept the `>= 60 s` qualifying
+    session threshold for both `session_count` and `avg_session_min`.
+  - `src/tracker.{h,c}` + `src/daemon.c`: added `tracker_break_session()` on
+    idle/sleep gaps `> PRESENCE_GAP_SECONDS` (5 min) while `eink-reader` stays
+    open so separate sittings create distinct session rows instead of merging
+    across hours or rewriting Day 1's `active_seconds` on overnight sleep;
+    brief unlocks without page turns create zero rows.
+  - `src/daemon.c`: compared `/proc/<pid>/exe` against `/proc/self/exe` when
+    `daemon.pid` is already locked and gracefully replaced an older-release
+    daemon on startup without requiring a reboot.
+  - Verified with `make test-asan` (all 10 suites under ASan/UBSan `-Werror`),
+    `sh tools/check.sh`, and InkView `-fsyntax-only -Werror`.
+- **`BeyondStats_f75` live bundle (`bd5e46e`):**
+  - Built all three ARM EABI5 binaries (`beyondstats-qt-softfp`,
+    `beyondstats-inkview-softfp`, `beyondstats-inkview-hardfp`) from commit 75
+    (`7fe6641`) rootlessly via `bwrap` and `~/.cache/beyondstats-toolchains/`.
+  - Archived previous `f65` bundle to `to_install/archive/beyondstats-f65/`.
+  - Populated `to_install/live/` with `BeyondStats_f75.zip` (SHA-256
+    `dfd13ba8f45e89e065aef860da4340b02d005fc2f3efc6c918981970b14b05e6`),
+    verified `SHA256SUMS` / `SCRIPTS.SHA256`, bumped `VERSION` to `f75`, and
+    updated `packaging/INSTALL.txt` & `to_install/README_FIRST.txt`.
+  - No GitHub release drafted (per owner request); ready for USB testing from
+    `to_install/live/`.
+
+## Audit 4 remediation — WP-01 through WP-05 (2026-12-23, `2f83425`..`77be5e6`)
 
 Executed [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) under locked
 owner decisions D1–D5:
 
-- **WP-01 (Check-only updater, D1 & D4):** removed all Wi-Fi ZIP download,
+- **WP-01 (`2f83425`, Check-only updater, D1 & D4):** removed all Wi-Fi ZIP download,
   extraction, staging, activation, signature stub, and restart code from
   `src/updater.{h,c}`, Qt, and InkView. Kept only read-only GitHub Releases
   version checks when Wi-Fi is available, displaying a closeable popup directing
   the user to `github.com/Lithexf/BeyondStats` for manual USB updates. Fixed
   `f<N>` / `beyondstats-f<N>` / `vM.m.p-fork.<N>` version parsing and
   `QThread` shutdown/main-thread Wi-Fi prompt safety (`AUD-208`).
-- **WP-02 (Migration & legacy cleanup, D3):** hardened `src/app_icons.c`
+- **WP-02 (`8330f5c`, Migration & legacy cleanup, D3):** hardened `src/app_icons.c`
   `view.json` legacy cleanup (`ENOENT` guard, array guards, integer group
   ordering); coupled legacy `-wal`/`-shm` migration in `packaging/BeyondStats.app`
   to whether `betterstats.db` moved and added legacy `covers/` recovery; added
   automatic `betterstats-handler.app` cleanup in `src/autostart.c` once
   `BetterStats.app` is deleted.
-- **WP-03 (Performance):** lazy-loaded Qt tabs (`if (visible) refresh()`),
+- **WP-03 (`355ab28`, Performance):** lazy-loaded Qt tabs (`if (visible) refresh()`),
   eliminated per-book `explorer-3.db` reopens in Completed, and replaced N+1
   SQLite queries in `bs_load_year()` with a single grouped query + binary search.
-- **WP-04 (Sessions & UI polish, D2):** unified qualifying reading session
+- **WP-04 (`dc4c387`, Sessions & UI polish, D2):** unified qualifying reading session
   threshold to `>= 60` seconds for both `session_count` and `avg_session_min`,
   excluded recovered rows from `today_secs`, guarded `bs_load_year()` against
   future dates, added saturating duration sums, fixed InkView Overview arrow hit
@@ -35,15 +65,12 @@ owner decisions D1–D5:
   (`AUD-206`), UTF-8 cover fallback initials (`AUD-209`), Qt Calendar day-dialog
   refresh, Overview empty-book layout and `h`/`Std` unit, and `BEYONDSTATS_PREPARED=1`
   deduplication.
-- **WP-05 (Cleanup, local `make check`, & docs, D5):** wired `bs_valid_cache_key`,
+- **WP-05 (`77be5e6`, Cleanup, local `make check`, & docs, D5):** wired `bs_valid_cache_key`,
   `bs_parse_date_strict`, and `tracker_open_readonly`; removed dead `bs_log`,
   `bs_time`, `bs_check`, and unused `sha256` files; fixed remaining
   `Better-Stats-Handler` / `Better Stats` brand leaks; expanded `fuzz_smoke.c`
   to `patch_handler_config`; added `make check` local gate (no GitHub Actions
   CI); synced docs.
-- **Next step for shipping:** rebuild the three ARM ELFs and `to_install/live/`
-  bundle via `make package` on a Docker/bwrap cross-build host when ready to
-  publish the next release.
 
 ## Release 4 (`BeyondStats_f65` / draft `beyondstats-f66`) build & `to_install/` cleanup (2026-12-22, `1cd4f3d`)
 
