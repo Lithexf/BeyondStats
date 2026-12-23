@@ -1,0 +1,6 @@
+Release: BeyondStats-f85
+Build commit: 02dc854
+Version in manifest/current: f85
+Version rationale: Built from commit 85 (Fork + 85). App display name remains BeyondStats.
+Package ZIP: BeyondStats-f85.zip
+Package ZIP SHA-256: 3bb827a1d1d9bccfd2f92c0009d62bc80dd0c0c9cd9594337220e9ddae79a16e

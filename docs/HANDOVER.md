@@ -2,11 +2,57 @@
 
 **Date:** 2026-12-23  
 **Repository:** `https://github.com/Lithexf/BeyondStats`  
-**Plans:** [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (current),
+**Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (current),
+[audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (completed),
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
-## `BeyondStats_f75` live build & session-average fixes (2026-12-23, `7fe6641`, `bd5e46e`)
+## `BeyondStats-f85` live build & Audit 5 remediation (2026-12-23, `eccbfe9`..`02dc854`)
+
+- **Completed book details (`eccbfe9`, `1b66016`):**
+  - `src/stats_db.{h,c}` + `src/stats_model.{h,c}` + `qt/src/stats_bridge.cpp`:
+    added `stats_book_span_dates()` and `days_spent` / `daysSpent` computing
+    inclusive calendar days spent from start to finish (`completed_at` / latest
+    session vs. earliest session).
+  - `qt/qml/CompletedTab.qml`, `qt/qml/main.qml`, `inkview/main.c`: show
+    compact 3-word truncated titles under each cover on the Completed shelf
+    (constrained to cover width), and open a `"Book details"` / `"Buchdetails"`
+    popup on tap displaying full wrapping title, full wrapping author name,
+    Days spent, Time spent reading (`h m`), and Sessions spent reading.
+- **Audit 5 WP-01..WP-04 (`9d4d94e`, `63ad250`, `5e759e9`, `1b66016`, `02dc854`):**
+  - **WP-01 (`63ad250`):** replaced `adopt_recent_row()` in `src/tracker.c`
+    with `find_latest_session_row()` so daemon restarts after `> 5 min` sleep
+    breaks start a new row instead of overwriting Row 1's `end_time` across
+    Row 2 (`AUD-301`); added rollback on `write_current()` failure and
+    10×50 ms `acquire_pidfile()` retry after `stop_daemon()` in `src/daemon.c`
+    (`AUD-306`).
+  - **WP-02 (`5e759e9`):** removed `packaging/activate-release` and all dormant
+    release-notes / "What's new" code & UI (`bs_update_release_notes*`,
+    `releaseNotesDialog`, `draw_release_dialog`); removed `NetDisconnect` /
+    `reconnect_network()`; kept only the single-attempt (10 s) check-only
+    Wi-Fi notifier popup with link + Close button, checking
+    `bs_update_network_connected()` on the Qt main thread and joining worker
+    threads with a 12 s wait in `~StatsBridge()` (`AUD-302`).
+  - **WP-03 (`1b66016`):** added `<= date('now','localtime')` guards to
+    Streak year/month sums and finished-book hour allocation (`AUD-304`) plus
+    Completed grid/dialog refinements.
+  - **WP-04 (`02dc854`):** standardized release and archive naming everywhere
+    to `BeyondStats-fXY` (hyphen, never underscore) across `to_install/archive/`
+    (`BeyondStats-f33.rar`, `BeyondStats-f51.rar`, `BeyondStats-f59/`,
+    `BeyondStats-f65/`, `BeyondStats-f75/`) and `docs/BUILDING.md`.
+- **`BeyondStats-f85` live bundle:**
+  - Built all three ARM EABI5 binaries (`beyondstats-qt-softfp`,
+    `beyondstats-inkview-softfp`, `beyondstats-inkview-hardfp`) from commit 85
+    (`02dc854`) rootlessly via `bwrap`.
+  - Populated `to_install/live/` with `BeyondStats-f85.zip` (SHA-256
+    `3bb827a1d1d9bccfd2f92c0009d62bc80dd0c0c9cd9594337220e9ddae79a16e`),
+    verified `SHA256SUMS` / `SCRIPTS.SHA256` (`BeyondStats.app` only), and
+    passed full `make check` (tripwires, shell syntax, 10 host test suites,
+    10 ASan/UBSan `-Werror` suites, and `fuzz-smoke`).
+  - No GitHub release drafted (per owner request); ready for USB testing from
+    `to_install/live/`.
+
+## `BeyondStats-f75` live build & session-average fixes (2026-12-23, `7fe6641`, `bd5e46e`)
 
 - **Session boundary & `avg min/session` fixes (`7fe6641`):**
   - `src/stats_db.{h,c}`: merged consecutive positive same-book rows within
@@ -24,12 +70,13 @@
     daemon on startup without requiring a reboot.
   - Verified with `make test-asan` (all 10 suites under ASan/UBSan `-Werror`),
     `sh tools/check.sh`, and InkView `-fsyntax-only -Werror`.
-- **`BeyondStats_f75` live bundle (`bd5e46e`):**
+- **`BeyondStats-f75` live bundle (`bd5e46e`):**
   - Built all three ARM EABI5 binaries (`beyondstats-qt-softfp`,
     `beyondstats-inkview-softfp`, `beyondstats-inkview-hardfp`) from commit 75
     (`7fe6641`) rootlessly via `bwrap` and `~/.cache/beyondstats-toolchains/`.
-  - Archived previous `f65` bundle to `to_install/archive/beyondstats-f65/`.
-  - Populated `to_install/live/` with `BeyondStats_f75.zip` (SHA-256
+  - Archived previous `f65` bundle to `to_install/archive/BeyondStats-f65/`
+    (and later archived `f75` to `to_install/archive/BeyondStats-f75/`).
+  - Populated `to_install/live/` with `BeyondStats-f75.zip` (SHA-256
     `dfd13ba8f45e89e065aef860da4340b02d005fc2f3efc6c918981970b14b05e6`),
     verified `SHA256SUMS` / `SCRIPTS.SHA256`, bumped `VERSION` to `f75`, and
     updated `packaging/INSTALL.txt` & `to_install/README_FIRST.txt`.
@@ -72,15 +119,15 @@ owner decisions D1–D5:
   to `patch_handler_config`; added `make check` local gate (no GitHub Actions
   CI); synced docs.
 
-## Release 4 (`BeyondStats_f65` / draft `beyondstats-f66`) build & `to_install/` cleanup (2026-12-22, `1cd4f3d`)
+## Release 4 (`BeyondStats-f65` / draft `beyondstats-f66`) build & `to_install/` cleanup (2026-12-22, `1cd4f3d`)
 
 - Built all three ARM EABI5 binaries (`beyondstats-qt-softfp`, `beyondstats-inkview-softfp`, `beyondstats-inkview-hardfp`) from commit 65 (`70886eb`) on Linux Mint without Docker by unpacking the pinned OCI toolchain images into `~/.cache/beyondstats-toolchains/` and running the exact Makefile build commands rootlessly via `bwrap`.
 - Passed `sh tools/check.sh` and `make test` on host; verified all 3 ARM ELF outputs and `SHA256SUMS` / `SCRIPTS.SHA256`.
-- Adopted the `fX` release naming (`VERSION` set to `f65`, package ZIP `BeyondStats_f65.zip`, SHA-256 `163caae7516e11f5230393074a1c695471c0aa66a0c8ed2c5a2b8f3b6d515fbd`); app display name remains `BeyondStats`.
+- Adopted the `fX` release naming (`VERSION` set to `f65`, package ZIP `BeyondStats-f65.zip`, SHA-256 `163caae7516e11f5230393074a1c695471c0aa66a0c8ed2c5a2b8f3b6d515fbd`); app display name remains `BeyondStats`.
 - Reorganized `to_install/`:
-  - `to_install/live/` holds the latest ready-to-drag bundle (`BeyondStats.app`, `icons/`, `beyondstats/`, `BeyondStats_f65.zip`, `INSTALL.txt`, `BUILD_INFO.txt`).
-  - `to_install/archive/` holds older builds (`beyondstats-v1.5.6-fork.59/`, `original-upstream-v1.4.5/`, and legacy `.rar` archives).
-- Saved GitHub Draft Release **Release 4 - BeyondStats f66** (`beyondstats-f66`, targeting `main`) with `BeyondStats_f65.zip` attached; ready for the owner to publish.
+  - `to_install/live/` holds the latest ready-to-drag bundle (`BeyondStats.app`, `icons/`, `beyondstats/`, `BeyondStats-f65.zip`, `INSTALL.txt`, `BUILD_INFO.txt`).
+  - `to_install/archive/` holds older builds (`BeyondStats-f59/`, `original-upstream-v1.4.5/`, and legacy `.rar` archives).
+- Saved GitHub Draft Release **Release 4 - BeyondStats f66** (`beyondstats-f66`, targeting `main`) with `BeyondStats-f65.zip` attached; ready for the owner to publish.
 
 ## Overview bottom padding / nav-bar overlap fix (2026-12-22, `4045219`)
 
@@ -104,7 +151,7 @@ owner decisions D1–D5:
   donut sizing in `draw_overview()`.
 - Verification: `sh tools/check.sh` passed.
 - **Release status:** both `50e179e` (daemon `CLOCK_BOOTTIME` / 300 s gap) and
-  `4045219` (Overview bottom padding) are included in the `BeyondStats_f65`
+  `4045219` (Overview bottom padding) are included in the `BeyondStats-f65`
   bundle shipped in `to_install/live/` (`1cd4f3d`) and drafted as
   `beyondstats-f66` on GitHub.
 

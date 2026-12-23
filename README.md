@@ -22,8 +22,10 @@ v1.4.5.
   - **Streak** — current and longest reading streaks, yearly activity heatmap,
     and monthly/yearly reading totals.
   - **Calendar** — day-by-day reading history and which books you read each day.
-  - **Completed** — a cover shelf of your finished books showing days read,
-    estimated total reading time, and session count.
+  - **Completed** — a cover shelf of your finished books with short titles
+    under each cover; tap any cover to see the full title, full author name,
+    calendar days spent from start to finish, estimated reading time, and
+    session count.
 - **Per-book stats & consistent totals:** Today's time, average session length,
   and pages/hour belong strictly to the book you're viewing. If you installed
   BeyondStats partway through a book, it estimates your earlier reading time
@@ -71,9 +73,9 @@ and open BeyondStats once after a reboot to start tracking manually.
 
 ## Versioning
 
-Releases are named by commit count — for example, **f75** was built from commit
-75 (`Fork + 75`). On your reader, the app always appears simply as
-**BeyondStats**.
+Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
+**BeyondStats-f85** was built from commit 85 (`Fork + 85`). On your reader,
+the app always appears simply as **BeyondStats**.
 
 ## Project layout
 
