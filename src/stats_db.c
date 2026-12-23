@@ -95,9 +95,12 @@ int stats_overall(sqlite3 *db, overall_stats *o)
     memset(o, 0, sizeof(*o));
     if (!db)
         return -1;
-    o->total_hours = q_double(db, "SELECT SUM(active_seconds)/3600.0 FROM sessions");
-    /* recovered = 1 is a wall-clock estimate, not measured reading: it stays in
-     * the totals but must not skew the derived metrics.
+    o->total_hours = q_double(db,
+        "SELECT SUM(active_seconds)/3600.0 FROM sessions"
+        " WHERE recovered = 0"
+        " AND date(end_time,'unixepoch','localtime') <= date('now','localtime')");
+    /* recovered = 1 is a wall-clock estimate, not measured reading: exclude it
+     * and future-dated rows from totals and derived metrics.
      * Re-merge rows within SESSION_MERGE_GAP_SECONDS (midnight splits and brief
      * interruptions), then count only sessions >= MIN_SESSION_SECONDS (>= 1 min)
      * so accidental or brief book opens do not distort session_count / avg. */
@@ -124,7 +127,8 @@ int stats_overall(sqlite3 *db, overall_stats *o)
     sqlite3_stmt *st = NULL;
     const char *sql =
         "SELECT date(end_time,'unixepoch','localtime') d FROM sessions"
-        " WHERE date(end_time,'unixepoch','localtime') <= date('now','localtime')"
+        " WHERE recovered = 0"
+        " AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
         " GROUP BY d HAVING SUM(active_seconds) >= 60 ORDER BY d DESC";
     if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
         /* Compare noon to noon: "now" would let a day-before-yesterday entry
@@ -183,7 +187,9 @@ void stats_book_progress(sqlite3 *db, int64_t bookid, int64_t *secs,
         return;
     sqlite3_stmt *st = NULL;
     const char *sql =
-        "SELECT IFNULL(SUM(s.active_seconds),0),"
+        "SELECT IFNULL(SUM(CASE WHEN s.recovered = 0"
+        "   AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')"
+        "   THEN s.active_seconds ELSE 0 END),0),"
         " IFNULL(SUM(CASE WHEN s.pages_start IS NOT NULL"
         "   AND s.pages_end > s.pages_start AND s.active_seconds > 0"
         "   AND s.recovered = 0 AND b.npage > 0"

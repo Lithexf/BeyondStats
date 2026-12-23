@@ -1947,6 +1947,8 @@ static int add_finished_book_hour_allocation(bs_context *context,
         "   THEN s.active_seconds ELSE 0 END),0),"
         " IFNULL(b.cpage,0), IFNULL(b.npage,0)"
         " FROM sessions s LEFT JOIN books b ON b.book_id=s.book_id"
+        " WHERE s.recovered = 0"
+        "   AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')"
         " GROUP BY s.book_id ORDER BY s.book_id ASC";
 
     sqlite3_stmt *statement = NULL;
@@ -2082,7 +2084,8 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
     sqlite3_stmt *statement = NULL;
     const char *sql =
         "SELECT date(end_time,'unixepoch','localtime') FROM sessions"
-        " WHERE date(end_time,'unixepoch','localtime') <= date('now','localtime')"
+        " WHERE recovered = 0"
+        "   AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
         " GROUP BY 1 HAVING SUM(active_seconds)>=60";
     if (sqlite3_prepare_v2(context->stats, sql, -1, &statement, NULL) != SQLITE_OK)
         return sql_fail(error, context->stats, "Could not load reading year");
@@ -2170,7 +2173,8 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
     /* Total reading seconds for the requested calendar year & current month. */
     const char *year_secs_sql =
         "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-        " WHERE strftime('%Y',end_time,'unixepoch','localtime')=printf('%04d',?1)"
+        " WHERE recovered = 0"
+        "   AND strftime('%Y',end_time,'unixepoch','localtime')=printf('%04d',?1)"
         "   AND date(end_time,'unixepoch','localtime')<=date('now','localtime')";
     if (sqlite3_prepare_v2(context->stats, year_secs_sql, -1, &statement, NULL)
         == SQLITE_OK) {
@@ -2183,7 +2187,8 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
     if (year == now_year) {
         const char *month_secs_sql =
             "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-            " WHERE strftime('%Y-%m',end_time,'unixepoch','localtime')"
+            " WHERE recovered = 0"
+            "   AND strftime('%Y-%m',end_time,'unixepoch','localtime')"
             " =printf('%04d-%02d',?1,?2)"
             "   AND date(end_time,'unixepoch','localtime')<=date('now','localtime')";
         if (sqlite3_prepare_v2(context->stats, month_secs_sql, -1, &statement, NULL)
@@ -2262,8 +2267,10 @@ int bs_load_month(bs_context *context, int year, int month, bs_month *out,
         "         IFNULL(b.cover,'') AS cover,"
         "         s.active_seconds"
         "  FROM sessions s LEFT JOIN books b ON b.book_id=s.book_id"
-        "  WHERE strftime('%Y-%m',s.end_time,'unixepoch','localtime')"
+        "  WHERE s.recovered = 0"
+        "    AND strftime('%Y-%m',s.end_time,'unixepoch','localtime')"
         "        =printf('%04d-%02d',?1,?2)"
+        "    AND date(s.end_time,'unixepoch','localtime')<=date('now','localtime')"
         "),"
         "qualifying_days AS ("
         "  SELECT day_num FROM month_sessions"

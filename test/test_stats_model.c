@@ -671,7 +671,8 @@ int main(void)
         bs_context_close(local_ctx);
     }
 
-    /* AUD-025: future-dated session must not break current streak, and streaks
+    /* AUD-025 / AUD-304: future-dated and recovered=1 sessions must not break
+     * current streak or inflate Streak/Calendar/Overview totals, and streaks
      * longer than 366 days must not be truncated by LIMIT 366. */
     {
         tracker st_tr;
@@ -681,10 +682,38 @@ int main(void)
             " VALUES"
             " (1,strftime('%s','now'),strftime('%s','now'),120,0),"
             " (1,strftime('%s','now','-1 days'),strftime('%s','now','-1 days'),120,0),"
-            " (1,strftime('%s','now','+5 days'),strftime('%s','now','+5 days'),300,0);");
+            " (1,strftime('%s','now','+5 days'),strftime('%s','now','+5 days'),300,0),"
+            " (1,strftime('%s','now','-60 seconds'),strftime('%s','now','-30 seconds'),900,1);");
         overall_stats os;
         assert(stats_overall(st_tr.stats, &os) == 0);
         assert(os.streak_days == 2);
+        assert(os.today_secs == 120);
+        assert(os.total_hours > 0.066 && os.total_hours < 0.067); /* 240 s only */
+
+        bs_context *st_ctx = NULL;
+        assert(bs_context_open(&st_ctx, streak_stats_path,
+                               "/tmp/bs_model_nonexistent_explorer.db",
+                               &error) == 0);
+        time_t now_t = time(NULL);
+        struct tm now_tm;
+        assert(localtime_r(&now_t, &now_tm) != NULL);
+        int cur_y = now_tm.tm_year + 1900;
+        int cur_m = now_tm.tm_mon + 1;
+        bs_year cur_yr;
+        assert(bs_load_year(st_ctx, cur_y, &cur_yr, &error) == 0);
+        /* Neither the +5 days (300 s) nor recovered=1 (900 s) rows may inflate
+         * year_seconds or month_seconds. Yesterday could cross a month/year
+         * boundary, so valid measured seconds in cur_y are 120 or 240. */
+        assert(cur_yr.year_seconds == 120 || cur_yr.year_seconds == 240);
+        assert(cur_yr.month_seconds == 120 || cur_yr.month_seconds == 240);
+        bs_month cur_mon;
+        assert(bs_load_month(st_ctx, cur_y, cur_m, &cur_mon, &error) == 0);
+        int64_t mon_sum = 0;
+        for (int d = 0; d < cur_mon.days; ++d)
+            mon_sum += cur_mon.day[d].seconds;
+        assert(mon_sum == cur_yr.month_seconds);
+        bs_month_free(&cur_mon);
+        bs_context_close(st_ctx);
 
         sql(st_tr.stats, "DELETE FROM sessions");
         sql(st_tr.stats,
