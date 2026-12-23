@@ -403,6 +403,17 @@ void StatsBridge::checkForUpdates(bool automatic)
     res->info.error = 0;
     res->info.detail[0] = '\0';
 
+    if (qEnvironmentVariable("BEYONDSTATS_OTA") == QLatin1String("off")) {
+        if (!automatic) {
+            update_.error = BS_UPDATE_ERR_UNSUPPORTED;
+            qstrncpy(update_.detail,
+                     "Update checks disabled by BEYONDSTATS_OTA=off",
+                     sizeof(update_.detail));
+            setUpdateState("error");
+        }
+        return;
+    }
+
     if (automatic) {
         if (!bs_update_network_connected())
             return;
@@ -431,6 +442,7 @@ void StatsBridge::checkForUpdates(bool automatic)
         if (res->result == BS_UPDATE_AVAILABLE) {
             update_ = res->info;
             setUpdateState("available");
+            emit updateAvailablePrompt();
         } else if (res->result == BS_UPDATE_CURRENT) {
             update_ = res->info;
             setUpdateState("current");

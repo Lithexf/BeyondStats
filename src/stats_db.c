@@ -40,6 +40,7 @@ static int logical_session_stats(sqlite3 *db, int64_t bookid,
         "    ) AS prev_end"
         "  FROM sessions"
         "  WHERE recovered = 0 AND active_seconds > 0"
+        "    AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
         "    AND (?1 = 0 OR book_id = ?1)"
         "),"
         "flagged AS ("
@@ -110,12 +111,14 @@ int stats_overall(sqlite3 *db, overall_stats *o)
         "SELECT SUM(s.active_seconds)/60.0 FROM sessions s"
         " JOIN books b ON b.book_id=s.book_id"
         " WHERE s.pages_start IS NOT NULL AND s.pages_end IS NOT NULL"
-        " AND b.npage > 0 AND s.active_seconds > 0 AND s.recovered = 0");
+        " AND b.npage > 0 AND s.active_seconds > 0 AND s.recovered = 0"
+        " AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')");
     double pages = q_double(db,
         "SELECT SUM(s.pages_end - s.pages_start) FROM sessions s"
         " JOIN books b ON b.book_id=s.book_id"
         " WHERE s.pages_start IS NOT NULL AND s.pages_end > s.pages_start"
-        " AND b.npage > 0 AND s.active_seconds > 0 AND s.recovered = 0");
+        " AND b.npage > 0 AND s.active_seconds > 0 AND s.recovered = 0"
+        " AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')");
     if (mins > 0)
         o->pages_per_min = pages / mins;
     o->today_secs = (int)q_double(db,
@@ -193,9 +196,11 @@ void stats_book_progress(sqlite3 *db, int64_t bookid, int64_t *secs,
         " IFNULL(SUM(CASE WHEN s.pages_start IS NOT NULL"
         "   AND s.pages_end > s.pages_start AND s.active_seconds > 0"
         "   AND s.recovered = 0 AND b.npage > 0"
+        "   AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')"
         "   THEN s.pages_end - s.pages_start END),0),"
         " IFNULL(SUM(CASE WHEN s.pages_start IS NOT NULL"
         "   AND s.pages_end IS NOT NULL AND s.recovered = 0 AND b.npage > 0"
+        "   AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')"
         "   THEN s.active_seconds END),0)"
         " FROM sessions s LEFT JOIN books b ON b.book_id=s.book_id"
         " WHERE s.book_id = ?1";
@@ -236,6 +241,7 @@ int stats_book_activity(sqlite3 *db, int64_t bookid, int *today_seconds,
         "   AND date(end_time,'unixepoch','localtime')"
         "       = date('now','localtime') THEN active_seconds ELSE 0 END),0),"
         " COUNT(DISTINCT CASE WHEN active_seconds>0 AND recovered=0"
+        "   AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
         "   THEN date(end_time,'unixepoch','localtime') END)"
         " FROM sessions WHERE book_id=?1";
     int ok = 0;
@@ -277,7 +283,8 @@ int stats_book_span_dates(sqlite3 *db, int64_t bookid,
         " MIN(date(start_time,'unixepoch','localtime')),"
         " MAX(date(end_time,'unixepoch','localtime'))"
         " FROM sessions"
-        " WHERE book_id=?1 AND active_seconds>0 AND recovered=0";
+        " WHERE book_id=?1 AND active_seconds>0 AND recovered=0"
+        "   AND date(end_time,'unixepoch','localtime') <= date('now','localtime')";
     if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
         sqlite3_finalize(st);
         return -1;

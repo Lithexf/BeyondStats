@@ -867,6 +867,54 @@ int main(void)
         ex(t.stats, sql);
         assert(stats_overall(t.stats, &o) == 0);
         assert(o.streak_days == 2);
+
+        /* Future-dated sessions must not inflate logical_session_stats,
+         * pages_per_min, reading_days, or span dates. */
+        long fut = d0 + 5 * 86400;
+        snprintf(sql, sizeof sql,
+                 "INSERT INTO sessions"
+                 " (book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
+                 " VALUES (7, %ld, %ld, 600, 10, 40, 0)",
+                 fut, fut + 600);
+        ex(t.stats, sql);
+        assert(stats_overall(t.stats, &o) == 0);
+        assert(o.session_count == 2);
+        assert(o.pages_per_min == 0.0);
+        int b_days = 0, b_sess = 0;
+        assert(stats_book_activity(t.stats, 7, NULL, &b_days, &b_sess, NULL) == 0);
+        assert(b_days == 3); /* d0, d1, d2 only (fut excluded) */
+        assert(b_sess == 2);
+        char first_d[11], last_d[11];
+        assert(stats_book_span_dates(t.stats, 7, first_d, last_d) == 1);
+        char expect_last[11];
+        strftime(expect_last, sizeof expect_last, "%Y-%m-%d", &tm0);
+        assert(strcmp(last_d, expect_last) == 0);
+    }
+
+    /* Re-adopting an existing row when s->position_ts < lat_end must not
+     * rewind end_time backwards. */
+    {
+        ex(t.stats, "DELETE FROM sessions WHERE book_id=91;"
+                    "DELETE FROM books WHERE book_id=91");
+        pb_state rew;
+        memset(&rew, 0, sizeof rew);
+        rew.bookid = 91; rew.opentime = 2000000; rew.position_ts = 2000000;
+        rew.cpage = 5; rew.npage = 200;
+        snprintf(rew.title, sizeof rew.title, "NoRewind");
+        assert(tracker_observe(&t, &rew, 0) == 1);
+        rew.position_ts = 2000300; rew.cpage = 8;
+        assert(tracker_observe(&t, &rew, 300) == 2);
+        assert(q1(t.stats, "SELECT end_time FROM sessions"
+                           " WHERE book_id=91 AND start_time=2000000") == 2000300);
+
+        tracker_clear_active(&t);
+        /* Stale explorer snapshot with older position_ts (2000100 < 2000300). */
+        rew.position_ts = 2000100; rew.cpage = 8;
+        assert(tracker_observe(&t, &rew, 310) == 1);
+        assert(q1(t.stats, "SELECT end_time FROM sessions"
+                           " WHERE book_id=91 AND start_time=2000000") == 2000300);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=91 AND start_time=2000000") == 300);
     }
 
     tracker_close(&t);

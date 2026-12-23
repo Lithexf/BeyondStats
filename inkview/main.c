@@ -68,8 +68,6 @@ typedef struct {
     int caption_height;
     int tab_height;
     int tab;
-    int current_year;
-    int current_month;
     int real_year;
     int real_month;
     int real_day;
@@ -1059,7 +1057,10 @@ static void draw_streak(void)
         set_font(app.small, BLACK);
     } else {
         snprintf(value, sizeof(value), "%d %s %d", app.year.days_read,
-                 tr("LESETAGE IN", "READING DAYS IN"), app.real_year);
+                 app.year.days_read == 1
+                     ? tr("LESETAG IN", "READING DAY IN")
+                     : tr("LESETAGE IN", "READING DAYS IN"),
+                 app.real_year);
         set_font(app.small, 0x888888);
     }
     text(l.view_x, l.header_y, header_w, l.header_h, value,
@@ -1419,16 +1420,20 @@ static void draw_completed_detail(void)
     int title_h = imax(dp(28),
         imin(dp(96), TextRectHeight(info_w, book->title,
                                     ALIGN_LEFT | VALIGN_TOP) + dp(4)));
+    SetClip(info_x, line_y, info_w, title_h);
     text(info_x, line_y, info_w, title_h, book->title,
          ALIGN_LEFT | VALIGN_TOP);
+    SetClip(0, 0, app.width, app.height);
     line_y += title_h + dp(6);
     if (book->author[0]) {
         set_font(app.small, 0x888888);
         int author_h = imax(dp(24),
             imin(dp(64), TextRectHeight(info_w, book->author,
                                         ALIGN_LEFT | VALIGN_TOP) + dp(4)));
+        SetClip(info_x, line_y, info_w, author_h);
         text(info_x, line_y, info_w, author_h, book->author,
              ALIGN_LEFT | VALIGN_TOP);
+        SetClip(0, 0, app.width, app.height);
         line_y += author_h + dp(8);
     }
     if (book->days_spent > 0)
@@ -1610,6 +1615,9 @@ static const char *update_error_text(void)
 
 static const char *settings_autostart_desc(void)
 {
+    if (!app.autostart.available && !app.autostart.enabled
+        && app.autostart.message[0])
+        return app.autostart.message;
     int mixed_reader = app.autostart.third_party_reader != BS_READER_NONE;
     if (mixed_reader) {
         return app.autostart.enabled
@@ -2138,10 +2146,6 @@ static void poll_data_changes(void)
             app.heatmap_auto_scrolled = 0;
             app.heatmap_active_day = -1;
         }
-        if (app.current_year == app.real_year) {
-            app.current_year = y;
-            app.current_month = m;
-        }
         if (app.calendar_year == app.real_year
             && app.calendar_month == app.real_month) {
             app.calendar_year = y;
@@ -2432,13 +2436,11 @@ static int handler(int type, int par1, int par2)
         time_t now = time(NULL);
         struct tm local;
         localtime_r(&now, &local);
-        app.current_year = local.tm_year + 1900;
-        app.current_month = local.tm_mon + 1;
-        app.real_year = app.current_year;
-        app.real_month = app.current_month;
+        app.real_year = local.tm_year + 1900;
+        app.real_month = local.tm_mon + 1;
         app.real_day = local.tm_mday;
-        app.calendar_year = app.current_year;
-        app.calendar_month = app.current_month;
+        app.calendar_year = app.real_year;
+        app.calendar_month = app.real_month;
         app.loaded_tab = -1;
         app.dialog = DIALOG_NONE;
         app.update_state = UPDATE_IDLE;

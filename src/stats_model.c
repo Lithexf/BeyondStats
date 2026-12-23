@@ -2011,8 +2011,11 @@ static int add_finished_book_hour_allocation(bs_context *context,
         if (!agg || agg->recorded <= 0)
             continue;
 
-        int cpage = agg->stats_npage > 0 ? agg->stats_cpage : source->cpage;
-        int npage = agg->stats_npage > 0 ? agg->stats_npage : source->npage;
+        /* Prefer live explorer-3.db page counts (source->npage) just like
+         * enrich_finished_book() on Completed, falling back to stats.db when
+         * the book is no longer in explorer-3.db (e.g. returned loan). */
+        int cpage = source->npage > 0 ? source->cpage : agg->stats_cpage;
+        int npage = source->npage > 0 ? source->npage : agg->stats_npage;
         double ppm = (agg->paced_seconds > 0.0)
             ? (double)agg->tracked_pages / (agg->paced_seconds / 60.0) : 0.0;
         if (ppm <= 0.0)

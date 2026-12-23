@@ -250,8 +250,11 @@ static int patch_view_json(const char *root)
         "SELECT CASE"
         " WHEN COALESCE(json_type(?1,'$.view.groups[0].apps'),'')!='array'"
         " THEN ?1"
-        " WHEN EXISTS (SELECT 1 FROM json_each(?1,'$.view.groups[0].apps')"
-        "              WHERE value='U_beyondstats') THEN ?1"
+        " WHEN EXISTS ("
+        "   SELECT 1 FROM json_each(?1,'$.view.groups') AS g,"
+        "                 json_each(g.value,'$.apps') AS a"
+        "   WHERE json_type(g.value,'$.apps')='array' AND a.value='U_beyondstats'"
+        " ) THEN ?1"
         " ELSE json_insert(?1,'$.view.groups[0].apps[#]','U_beyondstats')"
         " END WHERE json_valid(?1)";
     char *grouped = NULL;

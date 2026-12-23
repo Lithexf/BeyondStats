@@ -17,16 +17,21 @@ move_file_safe() {
     if mv "$src" "$dst" 2>/dev/null; then
         return 0
     fi
-    if cp "$src" "$dst" 2>/dev/null; then
+    tmp="$dst.migtmp.$$"
+    rm -f "$tmp" 2>/dev/null || :
+    if cp "$src" "$tmp" 2>/dev/null; then
         if command -v cmp >/dev/null 2>&1; then
-            if ! cmp -s "$src" "$dst"; then
-                rm -f "$dst"
+            if ! cmp -s "$src" "$tmp"; then
+                rm -f "$tmp"
                 echo "BeyondStats: migration copy verification failed: $src" >&2
                 return 1
             fi
         fi
-        rm -f "$src" 2>/dev/null || :
-        return 0
+        if mv "$tmp" "$dst" 2>/dev/null; then
+            rm -f "$src" 2>/dev/null || :
+            return 0
+        fi
+        rm -f "$tmp" 2>/dev/null || :
     fi
     echo "BeyondStats: could not migrate $src to $dst" >&2
     return 1

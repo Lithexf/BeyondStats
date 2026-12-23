@@ -112,6 +112,10 @@ int main(void)
     assert(bs_update_version_compare("f99", "f100") < 0);
     assert(bs_update_version_compare("beyondstats-f100", "f99") > 0);
     assert(bs_update_version_compare("f66", "f65") > 0);
+    assert(bs_update_version_compare("f90", "v2.0.0") < 0);
+    assert(bs_update_version_compare("v2.0.0", "f90") > 0);
+    assert(bs_update_version_compare("beyondstats-f90", "v2.1.0") < 0);
+    assert(bs_update_version_compare("v2.1.0", "beyondstats-f90") > 0);
 
     /* Parse valid fork and classic tags */
     bs_update_info info = {0};
@@ -252,6 +256,13 @@ int main(void)
     assert(download_count == 0);
     assert(silent_connect_count == 1);
     assert(prompt_connect_count == 0);
+
+    /* bs_update_read_current() must clear stale current_version on error */
+    write_current("../bad");
+    memset(&info, 0, sizeof(info));
+    strcpy(info.current_version, "stale-ver");
+    assert(bs_update_read_current(&info) == BS_UPDATE_ERR_INSTALL);
+    assert(info.current_version[0] == '\0');
 
     puts("all updater tests ok");
     return 0;

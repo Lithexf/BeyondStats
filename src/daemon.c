@@ -186,14 +186,20 @@ static int daemon_exe_matches_self(int pid)
     return strcmp(self_exe, other_exe) == 0;
 }
 
-/* Only remove a stale PID file if no live daemon currently holds its flock. */
+/* Only remove a stale PID file if no live daemon currently holds its flock
+ * and the locked fd still refers to the current path on disk. */
 static void cleanup_stale_pidfile(void)
 {
     int fd = open(PIDFILE, O_RDWR | O_CLOEXEC);
     if (fd < 0)
         return;
-    if (flock(fd, LOCK_EX | LOCK_NB) == 0)
-        unlink(PIDFILE);
+    if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+        struct stat fd_st, path_st;
+        if (fstat(fd, &fd_st) == 0 && stat(PIDFILE, &path_st) == 0
+            && fd_st.st_dev == path_st.st_dev
+            && fd_st.st_ino == path_st.st_ino)
+            unlink(PIDFILE);
+    }
     close(fd);
 }
 
@@ -241,36 +247,48 @@ int stop_daemon(void)
 }
 
 /* Atomically acquire the singleton lock on PIDFILE and write our PID.
+ * Verifies (st_dev, st_ino) after locking so we never hold a lock on a
+ * concurrently unlinked inode.
  * Returns >= 0 (lock fd to hold until exit), -1 if already locked by another
  * daemon, or -2 on I/O error. */
 static int acquire_pidfile(void)
 {
-    int fd = open(PIDFILE, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-    if (fd < 0)
-        return -2;
-    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
-        int err = errno;
-        close(fd);
-        return (err == EWOULDBLOCK || err == EAGAIN) ? -1 : -2;
-    }
-    char buf[32];
-    int len = snprintf(buf, sizeof(buf), "%d\n", (int)getpid());
-    if (len <= 0 || ftruncate(fd, 0) != 0 || lseek(fd, 0, SEEK_SET) != 0) {
-        close(fd);
-        return -2;
-    }
-    size_t written = 0;
-    while (written < (size_t)len) {
-        ssize_t n = write(fd, buf + written, (size_t)len - written);
-        if (n < 0) {
-            if (errno == EINTR)
-                continue;
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        int fd = open(PIDFILE, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+        if (fd < 0)
+            return -2;
+        if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+            int err = errno;
+            close(fd);
+            return (err == EWOULDBLOCK || err == EAGAIN) ? -1 : -2;
+        }
+        struct stat fd_st, path_st;
+        if (fstat(fd, &fd_st) != 0 || stat(PIDFILE, &path_st) != 0
+            || fd_st.st_dev != path_st.st_dev
+            || fd_st.st_ino != path_st.st_ino) {
+            close(fd);
+            continue;
+        }
+        char buf[32];
+        int len = snprintf(buf, sizeof(buf), "%d\n", (int)getpid());
+        if (len <= 0 || ftruncate(fd, 0) != 0 || lseek(fd, 0, SEEK_SET) != 0) {
             close(fd);
             return -2;
         }
-        written += (size_t)n;
+        size_t written = 0;
+        while (written < (size_t)len) {
+            ssize_t n = write(fd, buf + written, (size_t)len - written);
+            if (n < 0) {
+                if (errno == EINTR)
+                    continue;
+                close(fd);
+                return -2;
+            }
+            written += (size_t)n;
+        }
+        return fd;
     }
-    return fd;
+    return -1;
 }
 
 static void redirect_stdio(void)

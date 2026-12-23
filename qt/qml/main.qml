@@ -205,9 +205,8 @@ Window {
     Connections {
         target: stats
 
-        function onUpdateChanged() {
-            if (stats.updateState === "available" && !settingsDialog.visible)
-                updateDialog.visible = true
+        function onUpdateAvailablePrompt() {
+            updateDialog.visible = true
         }
 
         function onDataChanged() {
@@ -246,6 +245,7 @@ Window {
 
     PanelDialog {
         id: updateDialog
+        z: 11
 
         title: Tr.t("Neue Version verfügbar", "New version available")
 

@@ -143,6 +143,20 @@ int main(void)
                         " WHERE value='U_beyondstats'", repaired) == 1);
     free(repaired);
 
+    /* If the user moved U_beyondstats to another desktop folder/group, do not
+     * duplicate it back into group 0. */
+    write_all(path,
+        "{\"applications\":{\"U_beyondstats\":{\"path\":\"/old\"}},"
+        "\"view\":{\"groups\":[{\"title\":\"@General\",\"apps\":[\"PB_Reader\"]},"
+        "{\"title\":\"@Reading\",\"apps\":[\"U_beyondstats\"]}]}}");
+    assert(bs_icons_install(root) == 0);
+    char *moved = read_all(path, &length);
+    assert(json_int(db, "SELECT COUNT(*) FROM json_each(?1,'$.view.groups[0].apps')"
+                        " WHERE value='U_beyondstats'", moved) == 0);
+    assert(json_int(db, "SELECT COUNT(*) FROM json_each(?1,'$.view.groups[1].apps')"
+                        " WHERE value='U_beyondstats'", moved) == 1);
+    free(moved);
+
     /* A legacy entry is preserved while its app exists, then both its
      * application entry and group references are removed after the user
      * deletes the old BetterStats app. */

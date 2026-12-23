@@ -217,7 +217,8 @@ int tracker_init(tracker *t, const char *stats_path, const char *explorer_path)
         || exec1(t->stats, SCHEMA) != 0
         || migrate_completed_ts(t->stats) != 0
         || exec1(t->stats, MIGRATE) != 0
-        || exec1(t->stats, "PRAGMA user_version = 1") != 0
+        || (user_version < TRACKER_SCHEMA_VERSION
+            && exec1(t->stats, "PRAGMA user_version = 1") != 0)
         || exec1(t->stats, "COMMIT") != 0) {
         sqlite3_exec(t->stats, "ROLLBACK", NULL, NULL, NULL);
         tracker_close(t);
@@ -871,6 +872,7 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
 
         int64_t start_row = s->opentime;
         int64_t row_base = 0;
+        int64_t adopted_end = 0;
         int adopted_existing = 0;
 
         /* Inspect the latest existing row in [opentime, position_ts]:
@@ -891,6 +893,7 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
             if (s->position_ts <= lat_end + PRESENCE_GAP_SECONDS) {
                 start_row = lat_start;
                 row_base = lat_active;
+                adopted_end = lat_end;
                 adopted_existing = 1;
             } else {
                 start_row = s->position_ts;
@@ -907,6 +910,7 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
             if (day2_rc == 1) {
                 start_row = pos_midnight;
                 row_base = day2_base;
+                adopted_end = s->position_ts;
                 adopted_existing = 1;
             }
         }
@@ -919,6 +923,11 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
                 return -1;
         }
 
+        const int64_t effective_end =
+            (adopted_existing && adopted_end > s->position_ts)
+                ? adopted_end
+                : s->position_ts;
+
         tracker saved = *t;
         t->cur_book = s->bookid;
         t->cur_open = s->opentime;
@@ -929,12 +938,16 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         t->cur_budget_used = 0;
         t->cur_row_moved = 1; /* the page being read counts */
         t->cur_pages_last = s->cpage;
-        t->cur_pos_ts = s->position_ts;
+        t->cur_pos_ts = effective_end;
         t->session_broken = 0;
 
-        if (write_current(t, present, s->position_ts, s->cpage, s->cpage, 1) != 0) {
-            *t = saved;
-            return -1;
+        /* Avoid rewinding end_time or writing unnecessarily when re-adopting an
+         * existing row that already ends at or past s->position_ts. */
+        if (!adopted_existing || s->position_ts > adopted_end) {
+            if (write_current(t, present, effective_end, s->cpage, s->cpage, 1) != 0) {
+                *t = saved;
+                return -1;
+            }
         }
         return 1;
     }

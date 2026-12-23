@@ -10,7 +10,6 @@
 #include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -41,12 +40,6 @@ static const char *install_root(void)
 {
     const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
     return root && *root ? root : BEYONDSTATS_INSTALL_ROOT;
-}
-
-static const char *update_root(void)
-{
-    const char *root = getenv("BEYONDSTATS_UPDATE_DIR");
-    return root && *root ? root : STATS_DIR "/update";
 }
 
 static int path_join(char *out, size_t size, const char *a, const char *b)
@@ -222,12 +215,13 @@ int bs_update_version_compare(const char *a, const char *b)
     const char *sb = NULL;
     const int a_sem = parse_version_parts(a, va, &sa);
     const int b_sem = parse_version_parts(b, vb, &sb);
-    /* Fork builds (f65, beyondstats-f66) supersede upstream v1.x releases. */
+    /* Fork builds (f65, beyondstats-f66) supersede upstream v1.x releases,
+     * while v2.0.0+ semver releases supersede f<N> fork builds. */
     if (a_fork != b_fork) {
-        if (a_fork && b_sem && vb[0] < 2)
-            return 1;
-        if (b_fork && a_sem && va[0] < 2)
-            return -1;
+        if (a_fork && b_sem)
+            return vb[0] < 2 ? 1 : -1;
+        if (b_fork && a_sem)
+            return va[0] < 2 ? -1 : 1;
         return a_fork ? 1 : -1;
     }
     if (!a_sem || !b_sem) {
@@ -339,78 +333,41 @@ static int connect_network(bs_update_info *info, int prompt)
     return bs_update_network_connected() || start_network(info, prompt);
 }
 
-static int write_all_fd(int fd, const void *buf, size_t len)
-{
-    const unsigned char *p = (const unsigned char *)buf;
-    size_t remaining = len;
-    while (remaining > 0) {
-        ssize_t n = write(fd, p, remaining);
-        if (n > 0) {
-            p += n;
-            remaining -= (size_t)n;
-        } else if (n < 0 && errno == EINTR) {
-            continue;
-        } else {
-            return 0;
-        }
-    }
-    return 1;
-}
-
-static int open_new_file(const char *path, mode_t mode)
-{
-    int flags = O_WRONLY | O_CREAT | O_EXCL;
-#ifdef O_NOFOLLOW
-    flags |= O_NOFOLLOW;
-#endif
-    int fd;
-    do {
-        fd = open(path, flags, mode);
-    } while (fd < 0 && errno == EINTR);
-    return fd;
-}
-
-static int write_download(const void *data, int size, size_t max_bytes,
-                          const char *path)
-{
-    if (!data || size <= 0 || (size_t)size > max_bytes || !path || !*path)
-        return -1;
-    unlink(path);
-    int fd = open_new_file(path, 0600);
-    if (fd < 0)
-        return -1;
-    int ok = write_all_fd(fd, data, (size_t)size);
-    if (close(fd) != 0)
-        ok = 0;
-    if (!ok)
-        unlink(path);
-    return ok ? 0 : -1;
-}
-
-static int download_to(bs_update_info *info, const char *url, const char *path,
-                       int timeout, size_t max_bytes)
+static char *download_json_mem(bs_update_info *info, const char *url,
+                               int timeout, size_t max_bytes)
 {
     typedef void *(*quick3_fn)(const char *, int *, int, char *, char *, int *);
     typedef void *(*quick_fn)(const char *, int *, int);
     quick3_fn quick3 = (quick3_fn)symbol("QuickDownloadExt3");
     quick_fn quick = (quick_fn)symbol("QuickDownload");
-    if (!quick3 && !quick)
-        return fail(info, BS_UPDATE_ERR_UNSUPPORTED,
-                    "Firmware has no synchronous download function");
+    if (!quick3 && !quick) {
+        fail(info, BS_UPDATE_ERR_UNSUPPORTED,
+             "Firmware has no synchronous download function");
+        return NULL;
+    }
 
     int size = 0;
     int net_error = 0;
     void *data = quick3
         ? quick3(url, &size, timeout, NULL, NULL, &net_error)
         : quick(url, &size, timeout);
-    const int written = write_download(data, size, max_bytes, path);
-    free(data);
-    if (written == 0) {
-        update_log("fetched %d bytes from %s", size, url);
-        return 0;
+    if (!data || size <= 0 || (size_t)size > max_bytes) {
+        free(data);
+        fail(info, BS_UPDATE_ERR_DOWNLOAD,
+             "Release check failed (%d)", net_error);
+        return NULL;
     }
-    return fail(info, BS_UPDATE_ERR_DOWNLOAD,
-                "Release check failed (%d)", net_error);
+    char *json = malloc((size_t)size + 1);
+    if (!json) {
+        free(data);
+        fail(info, BS_UPDATE_ERR_DOWNLOAD, "Out of memory");
+        return NULL;
+    }
+    memcpy(json, data, (size_t)size);
+    json[size] = '\0';
+    free(data);
+    update_log("fetched %d bytes from %s", size, url);
+    return json;
 }
 
 static int copy_column(char *out, size_t size, sqlite3_stmt *statement, int column)
@@ -471,6 +428,9 @@ int bs_update_parse_release(const char *json, bs_update_info *info)
 
 int bs_update_read_current(bs_update_info *info)
 {
+    if (!info)
+        return BS_UPDATE_ERR_INSTALL;
+    info->current_version[0] = '\0';
     char path[1024];
     if (!path_join(path, sizeof(path), install_root(),
                    "applications/beyondstats/current"))
@@ -482,68 +442,11 @@ int bs_update_read_current(bs_update_info *info)
         != NULL;
     fclose(file);
     info->current_version[strcspn(info->current_version, "\r\n")] = '\0';
-    return ok && safe_name(info->current_version)
-        ? 0 : fail(info, BS_UPDATE_ERR_INSTALL, "Current release name is invalid");
-}
-
-static char *read_file_bounded(const char *path, size_t max_size)
-{
-    if (!path || !*path)
-        return NULL;
-    int flags = O_RDONLY | O_NONBLOCK;
-#ifdef O_NOFOLLOW
-    flags |= O_NOFOLLOW;
-#endif
-    int fd;
-    do {
-        fd = open(path, flags);
-    } while (fd < 0 && errno == EINTR);
-    if (fd < 0)
-        return NULL;
-
-    struct stat st;
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)
-        || st.st_size < 0 || (uint64_t)st.st_size > max_size) {
-        close(fd);
-        return NULL;
+    if (!ok || !safe_name(info->current_version)) {
+        info->current_version[0] = '\0';
+        return fail(info, BS_UPDATE_ERR_INSTALL, "Current release name is invalid");
     }
-
-    size_t cap = (size_t)st.st_size;
-    char *data = malloc(cap + 1);
-    if (!data) {
-        close(fd);
-        return NULL;
-    }
-
-    size_t total = 0;
-    while (total < cap) {
-        ssize_t n = read(fd, data + total, cap - total);
-        if (n > 0) {
-            total += (size_t)n;
-        } else if (n == 0) {
-            break;
-        } else if (errno == EINTR) {
-            continue;
-        } else {
-            free(data);
-            close(fd);
-            return NULL;
-        }
-    }
-
-    char extra;
-    ssize_t tail;
-    do {
-        tail = read(fd, &extra, 1);
-    } while (tail < 0 && errno == EINTR);
-    close(fd);
-    if (tail != 0) {
-        free(data);
-        return NULL;
-    }
-
-    data[total] = '\0';
-    return data;
+    return 0;
 }
 
 int bs_update_check(bs_update_info *info, int connect_mode)
@@ -558,21 +461,10 @@ int bs_update_check(bs_update_info *info, int connect_mode)
         && !connect_network(info, connect_mode == BS_UPDATE_CONNECT_PROMPT))
         return info->error;
 
-    if (!make_dir(STATS_DIR) || !make_dir(update_root()))
-        return fail(info, BS_UPDATE_ERR_INSTALL, "Could not create update directory");
-    char json_name[64];
-    snprintf(json_name, sizeof(json_name), "latest.%ld.json", (long)getpid());
-    char json_path[1024];
-    if (!path_join(json_path, sizeof(json_path), update_root(), json_name))
-        return fail(info, BS_UPDATE_ERR_INSTALL, "Update JSON path too long");
-    unlink(json_path);
-    if (download_to(info, API_URL, json_path, CHECK_TIMEOUT_SECS,
-                    MAX_JSON_BYTES) != 0)
-        return info->error;
-    char *json = read_file_bounded(json_path, MAX_JSON_BYTES);
-    unlink(json_path);
+    char *json = download_json_mem(info, API_URL, CHECK_TIMEOUT_SECS,
+                                   MAX_JSON_BYTES);
     if (!json)
-        return fail(info, BS_UPDATE_ERR_RESPONSE, "Could not read release response");
+        return info->error;
     const int parsed = bs_update_parse_release(json, info);
     free(json);
     if (parsed != 0)

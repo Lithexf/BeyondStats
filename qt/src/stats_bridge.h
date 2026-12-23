@@ -57,6 +57,7 @@ public:
 signals:
     void invertedChanged();
     void updateChanged();
+    void updateAvailablePrompt();
     void dataChanged();
     void lastErrorChanged();
 

@@ -103,9 +103,10 @@ Item {
             return;
         }
         var now = new Date();
-        var start = new Date(tab.yearNum, 0, 1);
+        var utcToday = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+        var utcStart = Date.UTC(tab.yearNum, 0, 1);
         var doy = Math.max(0, Math.min((tab.yr.ndays || 365) - 1,
-                           Math.floor((now - start) / 86400000)));
+                           Math.floor((utcToday - utcStart) / 86400000)));
         var week = Math.floor((doy + (tab.yr.startWeekday || 0)) / 7);
         var weekX = heatmap.cellX(week);
         var maxX = Math.max(0, heatmapFlick.contentWidth - heatmapFlick.width);
