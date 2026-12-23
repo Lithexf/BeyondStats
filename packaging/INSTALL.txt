@@ -13,4 +13,5 @@ If automatic tracking interferes with G-sensor rotation,
 turn Autostart off in Settings and open BeyondStats once
 after each reboot to start tracking manually. Restart the
 reader when prompted after turning Autostart off.
-Future updates install from Settings > Check now.
+When Wi-Fi is available, BeyondStats checks GitHub for newer releases
+and shows a notification popup; install future updates manually via USB.
