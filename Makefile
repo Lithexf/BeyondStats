@@ -113,11 +113,13 @@ test-asan:
 	$(MAKE) test BUILD=$(ASAN_BUILD) \
 	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
 
-# Short deterministic mutation smoke for the fuzz-friendly validators and parsers.
-fuzz-smoke:
+# Short deterministic mutation smoke for validators, config, and cover parsers.
+fuzz-smoke: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o
 	mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/fuzz_smoke \
-	  test/fuzz/fuzz_smoke.c src/bs_validate.c src/file_handler_config.c
+	$(CC) $(CFLAGS) -DBEYONDSTATS_FUZZ_HOOKS -Isrc -Ivendor -o $(BUILD)/fuzz_smoke \
+	  test/fuzz/fuzz_smoke.c src/bs_validate.c src/file_handler_config.c \
+	  src/stats_model.c src/tracker.c src/stats_db.c \
+	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/fuzz_smoke
 
 # Full local quality gate (tripwires, host tests, ASan/UBSan, fuzz smoke, shell syntax).
@@ -130,6 +132,8 @@ check:
 	$(MAKE) test
 	$(MAKE) test-asan
 	$(MAKE) fuzz-smoke
+	$(MAKE) fuzz-smoke BUILD=$(ASAN_BUILD) \
+	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
 
 # ---- Build the app (single ELF, links the device's Qt at runtime) ----
 qt:

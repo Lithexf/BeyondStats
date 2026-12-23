@@ -9,11 +9,6 @@ static int release(const char *s)
     return bs_valid_release_name(s, strlen(s));
 }
 
-static int relative(const char *s)
-{
-    return bs_valid_relative_filename(s, strlen(s));
-}
-
 static int zip_entry(const char *s)
 {
     return bs_valid_zip_entry_name(s, strlen(s));
@@ -43,18 +38,6 @@ int main(void)
     assert(!release(long_name));
     long_name[128] = '\0';
     assert(release(long_name));
-
-    assert(relative("manifest"));
-    assert(relative("cover-01.png"));
-    assert(!relative(""));
-    assert(!relative("."));
-    assert(!relative(".."));
-    assert(!relative("../escape"));
-    assert(!relative("a/b"));
-    assert(!relative("a\\b"));
-    assert(!relative(".hidden"));
-    assert(!relative("bad\nname"));
-    assert(!bs_valid_relative_filename("abc\0def", 7));
 
     assert(zip_entry("OPS/content.opf"));
     assert(zip_entry("images/my cover.png"));

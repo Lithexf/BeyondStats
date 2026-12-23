@@ -86,12 +86,6 @@ typedef struct {
     bs_month_day day[31];
 } bs_month;
 
-typedef struct {
-    bs_book *month[12];
-    size_t month_count[12];
-    int total;
-} bs_year_books;
-
 int bs_context_open(bs_context **out, const char *stats_path,
                     const char *explorer_path, bs_error *error);
 void bs_context_close(bs_context *context);
@@ -100,8 +94,6 @@ int bs_load_overall(bs_context *context, bs_overall *out, bs_error *error);
 int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error);
 int bs_load_month(bs_context *context, int year, int month, bs_month *out,
                   bs_error *error);
-int bs_load_year_books(bs_context *context, int year, bs_year_books *out,
-                       bs_error *error);
 
 typedef struct {
     bs_current_book *books;
@@ -115,7 +107,10 @@ int bs_load_completed_books(bs_context *context, bs_reading_list *out,
 void bs_reading_list_free(bs_reading_list *list);
 
 void bs_month_free(bs_month *month);
-void bs_year_books_free(bs_year_books *year);
+
+#ifdef BEYONDSTATS_FUZZ_HOOKS
+void bs_fuzz_cover_parsers(const unsigned char *data, size_t length);
+#endif
 
 #ifdef __cplusplus
 }

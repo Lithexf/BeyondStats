@@ -1,13 +1,15 @@
 #include "bs_validate.h"
 #include "file_handler_config.h"
+#include "stats_model.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-/* Deterministic smoke corpus for the fuzz-friendly validation and parser entry
- * points. It exercises arbitrary bytes and lengths; libFuzzer/AFL can call the
- * same functions later without changing their signatures. */
+/* Deterministic smoke corpus for the fuzz-friendly validation, config, and
+ * cover-parser entry points (EPUB OPF XML, FB2 XML/base64, RFC 1952 gzip, and
+ * ZIP/CBZ archive validation). Exercises arbitrary and grammar-seeded bytes so
+ * ASan/UBSan catches memory or parsing bugs on malformed inputs. */
 static uint32_t state = 0x9e3779b9u;
 static uint32_t next_random(void)
 {
@@ -28,7 +30,6 @@ int main(void)
         int year = 0, month = 0, day = 0;
         volatile int sink = 0;
         sink += bs_valid_release_name(text, length);
-        sink += bs_valid_relative_filename(text, length);
         sink += bs_valid_zip_entry_name(text, length);
         sink += bs_valid_cache_key(text, length);
         sink += bs_parse_date_strict(text, length, &year, &month, &day);
@@ -60,6 +61,45 @@ int main(void)
                              iteration & 1, &res);
         free_handler_config(&res);
     }
-    puts("validation fuzz smoke ok");
+
+    /* Cover parser mutation smoke (AUD-106): mix raw random bytes with XML,
+     * FB2 coverpage/binary, RFC 1952 gzip, and ZIP magic prefixes. */
+    static const char *const seeds[] = {
+        "<package><metadata><meta name=\"cover\" content=\"c1\"/></metadata>"
+        "<manifest><item id=\"c1\" href=\"cover.jpg\" media-type=\"image/jpeg\"/></manifest>",
+        "<FictionBook><description><title-info><coverpage>"
+        "<image l:href=\"#c.png\"/></coverpage></title-info></description>"
+        "<binary id=\"c.png\" content-type=\"image/png\">iVBORw0KGgo=</binary></FictionBook>",
+        "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03",
+        "PK\x03\x04\x14\x00\x00\x00\x08\x00"
+    };
+    for (int iteration = 0; iteration < 5000; ++iteration) {
+        size_t length = next_random() % sizeof(buffer);
+        if ((iteration & 3) != 0) {
+            const char *seed = seeds[iteration % 4];
+            size_t seed_len = (iteration % 4 == 2 || iteration % 4 == 3)
+                                  ? 10u
+                                  : strlen(seed);
+            if (seed_len > sizeof(buffer))
+                seed_len = sizeof(buffer);
+            memcpy(buffer, seed, seed_len);
+            if (length < seed_len)
+                length = seed_len;
+            for (size_t i = seed_len; i < length; ++i)
+                buffer[i] = (unsigned char)next_random();
+            /* Mutate 1..4 bytes inside the seeded prefix too. */
+            unsigned flips = 1u + (next_random() % 4u);
+            for (unsigned f = 0; f < flips && length > 0; ++f) {
+                size_t pos = next_random() % length;
+                buffer[pos] ^= (unsigned char)(1u + (next_random() % 255u));
+            }
+        } else {
+            for (size_t i = 0; i < length; ++i)
+                buffer[i] = (unsigned char)next_random();
+        }
+        bs_fuzz_cover_parsers(buffer, length);
+    }
+
+    puts("validation & cover-parser fuzz smoke ok");
     return 0;
 }

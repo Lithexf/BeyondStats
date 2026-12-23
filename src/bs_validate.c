@@ -23,20 +23,6 @@ int bs_valid_release_name(const char *value, size_t length)
     return 1;
 }
 
-int bs_valid_relative_filename(const char *value, size_t length)
-{
-    if (!value || length < 1 || length > 255 || value[0] == '.')
-        return 0;
-    for (size_t i = 0; i < length; ++i) {
-        unsigned char c = (unsigned char)value[i];
-        if (c < 0x20 || c == 0x7f || c == '/' || c == '\\')
-            return 0;
-        if (c == '.' && i + 1 < length && value[i + 1] == '.')
-            return 0;
-    }
-    return 1;
-}
-
 int bs_valid_zip_entry_name(const char *value, size_t length)
 {
     if (!value || length < 1 || length > 511 || value[0] == '/')

@@ -90,13 +90,9 @@ int main(void)
     assert(yr.month_seconds == 4040);
     assert(yr.year_seconds == 4040);
 
-    /* Finished-book totals agree between Overview, Streak and Year. */
+    /* Finished-book totals agree between Overview, Streak and Completed. */
     assert(overall.books_finished == 1);
     assert(yr.books_finished == 1);
-    bs_year_books books;
-    assert(bs_load_year_books(context, year, &books, &error) == 0);
-    assert(books.total == 1);
-    bs_year_books_free(&books);
 
     /* Completed shelf: detail fields and the existing extrapolation math are
      * shared with Overview. One tracked page of a 100-page book in 40 s

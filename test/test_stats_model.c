@@ -504,20 +504,19 @@ int main(void)
     assert(month.day[28].seconds == 120 && month.day[28].book_count == 1);
     bs_month_free(&month);
 
-    bs_year_books books;
-    assert(bs_load_year_books(context, 2024, &books, &error) == 0);
-    assert(books.total == 2);
-    assert(books.month_count[0] == 1);
-    assert(strcmp(books.month[0][0].title, "Gamma") == 0);
-    assert(strcmp(books.month[0][0].date, "2024-01-15") == 0);
-    assert(books.month_count[1] == 1);
-    assert(strcmp(books.month[1][0].title, "Beta") == 0);
-    assert(strcmp(books.month[1][0].date, "2024-02-29") == 0);
-    assert(strcmp(books.month[1][0].cover_path,
+    bs_reading_list done;
+    assert(bs_load_completed_books(context, &done, &error) == 0);
+    assert(done.count == 2);
+    /* Completed shelf orders newest completion first: Beta (Feb 29), Gamma (Jan 15). */
+    assert(strcmp(done.books[0].title, "Beta") == 0);
+    assert(strcmp(done.books[0].cover_path,
                   "/tmp/bs_model_firmware_covers/1bb.png") == 0);
+    assert(strcmp(done.books[1].title, "Gamma") == 0);
     /* FB2 cover was extracted via base64 decode */
     assert(access("/tmp/bs_model_cache/covers/dd.png", R_OK) == 0);
-    bs_year_books_free(&books);
+    assert(strcmp(done.books[1].cover_path,
+                  "/tmp/bs_model_cache/covers/dd.png") == 0);
+    bs_reading_list_free(&done);
 
     /* Returning a loan can remove every firmware row for it. Exact completion
      * dates, calendar sessions and remembered covers must survive locally. */
@@ -538,13 +537,15 @@ int main(void)
     assert(strcmp(month.day[28].books[0].cover_path,
                   "/tmp/bs_model_firmware_covers/1bb.png") == 0);
     bs_month_free(&month);
-    assert(bs_load_year_books(context, 2024, &books, &error) == 0);
-    assert(books.total == 2);
-    assert(strcmp(books.month[0][0].cover_path,
-                  "/tmp/bs_model_cache/covers/dd.png") == 0);
-    assert(strcmp(books.month[1][0].cover_path,
+    assert(bs_load_completed_books(context, &done, &error) == 0);
+    assert(done.count == 2);
+    assert(strcmp(done.books[0].title, "Beta") == 0);
+    assert(strcmp(done.books[0].cover_path,
                   "/tmp/bs_model_firmware_covers/1bb.png") == 0);
-    bs_year_books_free(&books);
+    assert(strcmp(done.books[1].title, "Gamma") == 0);
+    assert(strcmp(done.books[1].cover_path,
+                  "/tmp/bs_model_cache/covers/dd.png") == 0);
+    bs_reading_list_free(&done);
 
     /* WP-05 regressions: .fb2.gz, .fb2.zip, EPUB %20 href + XML comments,
      * CBZ __MACOSX/._ skip, NULL filename, percent clamp, books_settings dedup,
@@ -640,17 +641,18 @@ int main(void)
             " (11,strftime('%s','2024-02-11 11:00:00'),strftime('%s','2024-02-11 11:00:20'),20,0);");
         sqlite3_close(stdb);
     }
-    assert(bs_load_year_books(context, 2025, &books, &error) == 0);
-    /* Dune + Dune Messiah in March (UnmarkedUnread excluded!), plus 2 in April. */
-    assert(books.month_count[2] == 2);
-    assert(strcmp(books.month[2][0].title, "Dune") == 0);
-    assert(strcmp(books.month[2][1].title, "Dune Messiah") == 0);
-    assert(books.month_count[3] == 2);
-    assert(strcmp(books.month[3][0].cover_path,
+    assert(bs_load_completed_books(context, &done, &error) == 0);
+    /* 6 completed books total (newest first): BadKeyBook, MultiDigitStorage,
+     * Dune Messiah, Dune, Beta, Gamma. UnmarkedUnread must be excluded! */
+    assert(done.count == 6);
+    assert(strcmp(done.books[0].title, "BadKeyBook") == 0);
+    assert(done.books[0].cover_path[0] == '\0');
+    assert(strcmp(done.books[1].title, "MultiDigitStorage") == 0);
+    assert(strcmp(done.books[1].cover_path,
                   "/tmp/bs_model_cache/covers/dd.png") == 0);
-    assert(books.month[3][1].cover_path[0] == '\0');
-    assert(books.total == 4);
-    bs_year_books_free(&books);
+    assert(strcmp(done.books[2].title, "Dune Messiah") == 0);
+    assert(strcmp(done.books[3].title, "Dune") == 0);
+    bs_reading_list_free(&done);
 
     /* Calendar multi-book 40s + 40s = 80s day qualifies; 20s + 20s = 40s does not. */
     assert(bs_load_month(context, 2024, 2, &month, &error) == 0);

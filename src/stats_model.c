@@ -930,82 +930,59 @@ static int gzip_put_cb(const void *chunk, int len, void *user)
     return 1;
 }
 
-/* Decompress an RFC 1952 gzip stream (such as .fb2.gz) using miniz's raw
+/* Decompress an RFC 1952 gzip buffer (such as .fb2.gz) using miniz's raw
  * inflate callback API so memory growth is strictly capped at BS_COVER_LIMIT
  * during inflation and the CRC-32 / ISIZE trailer is verified. */
-static int read_gzip_file(const char *path, char **data, size_t *size)
+static int gunzip_buffer(const unsigned char *u, size_t raw_size,
+                         char **data, size_t *size)
 {
-    char *raw = NULL;
-    size_t raw_size = 0;
     *data = NULL;
     *size = 0;
-    if (!read_plain_file(path, &raw, &raw_size))
+    if (!u || raw_size < 18 || u[0] != 0x1fu || u[1] != 0x8bu || u[2] != 8u
+        || (u[3] & 0xe0u) != 0u)
         return 0;
-
-    const unsigned char *u = (const unsigned char *)raw;
-    if (raw_size < 18 || u[0] != 0x1fu || u[1] != 0x8bu || u[2] != 8u
-        || (u[3] & 0xe0u) != 0u) {
-        free(raw);
-        return 0;
-    }
 
     unsigned char flg = u[3];
     size_t pos = 10;
     if (flg & 0x04u) { /* FEXTRA */
-        if (pos + 2 > raw_size) {
-            free(raw);
+        if (pos + 2 > raw_size)
             return 0;
-        }
         size_t xlen = (size_t)u[pos] | ((size_t)u[pos + 1] << 8);
         pos += 2;
-        if (xlen > raw_size - pos) {
-            free(raw);
+        if (xlen > raw_size - pos)
             return 0;
-        }
         pos += xlen;
     }
     if (flg & 0x08u) { /* FNAME */
         while (pos < raw_size && u[pos] != 0)
             ++pos;
-        if (pos >= raw_size) {
-            free(raw);
+        if (pos >= raw_size)
             return 0;
-        }
         ++pos;
     }
     if (flg & 0x10u) { /* FCOMMENT */
         while (pos < raw_size && u[pos] != 0)
             ++pos;
-        if (pos >= raw_size) {
-            free(raw);
+        if (pos >= raw_size)
             return 0;
-        }
         ++pos;
     }
     if (flg & 0x02u) { /* FHCRC */
-        if (pos + 2 > raw_size) {
-            free(raw);
+        if (pos + 2 > raw_size)
             return 0;
-        }
         mz_uint32 hcrc = (mz_uint32)mz_crc32(MZ_CRC32_INIT, u, pos) & 0xffffu;
         mz_uint32 expect_hcrc =
             (mz_uint32)u[pos] | ((mz_uint32)u[pos + 1] << 8);
-        if (hcrc != expect_hcrc) {
-            free(raw);
+        if (hcrc != expect_hcrc)
             return 0;
-        }
         pos += 2;
     }
-    if (pos + 8 > raw_size) {
-        free(raw);
+    if (pos + 8 > raw_size)
         return 0;
-    }
 
     size_t deflate_len = raw_size - pos - 8;
-    if (deflate_len == 0) {
-        free(raw);
+    if (deflate_len == 0)
         return 0;
-    }
 
     gzip_buf buf = {NULL, 0, 0, BS_COVER_LIMIT};
     size_t in_size = deflate_len;
@@ -1013,7 +990,6 @@ static int read_gzip_file(const char *path, char **data, size_t *size)
                                               &buf, 0);
     if (rc != 1 || !buf.data || buf.size == 0) {
         free(buf.data);
-        free(raw);
         return 0;
     }
 
@@ -1025,65 +1001,37 @@ static int read_gzip_file(const char *path, char **data, size_t *size)
     if (actual_crc != expect_crc
         || (mz_uint32)(buf.size & 0xffffffffu) != expect_isize) {
         free(buf.data);
-        free(raw);
         return 0;
     }
 
-    free(raw);
     *data = buf.data;
     *size = buf.size;
     return 1;
 }
 
-static int extract_fb2_cover(const char *path, const char *key,
-                             char out[BS_PATH_MAX])
+static int read_gzip_file(const char *path, char **data, size_t *size)
 {
-    if (!file_exists(path) || !safe_cache_key(key))
+    char *raw = NULL;
+    size_t raw_size = 0;
+    *data = NULL;
+    *size = 0;
+    if (!read_plain_file(path, &raw, &raw_size))
         return 0;
-    if (cached_cover(key, out))
-        return 1;
+    int ok = gunzip_buffer((const unsigned char *)raw, raw_size, data, size);
+    free(raw);
+    return ok;
+}
 
-    char *xml = NULL;
-    size_t xml_size = 0;
-    int xml_is_mz = 0;
-
-    if (ends_with_ci(path, ".zip")) {
-        mz_zip_archive zip;
-        memset(&zip, 0, sizeof(zip));
-        if (!mz_zip_reader_init_file(&zip, path, 0))
-            return 0;
-        mz_uint count = mz_zip_reader_get_num_files(&zip);
-        mz_uint i;
-        for (i = 0; i < count; ++i) {
-            mz_zip_archive_file_stat st;
-        if (!mz_zip_reader_file_stat(&zip, i, &st) || st.m_is_directory
-            || !st.m_is_supported || st.m_uncomp_size == 0
-            || st.m_uncomp_size > BS_COVER_LIMIT
-            || (st.m_comp_size > 0
-                && st.m_uncomp_size
-                       > (mz_uint64)st.m_comp_size * 200 + 65536)
-            || !bs_valid_zip_entry_name(st.m_filename,
-                                        strlen(st.m_filename)))
-                continue;
-            if (ends_with_ci(st.m_filename, ".fb2")) {
-                xml = mz_zip_reader_extract_to_heap(&zip, i, &xml_size, 0);
-                xml_is_mz = 1;
-                break;
-            }
-        }
-        mz_zip_reader_end(&zip);
-    } else if (ends_with_ci(path, ".gz")) {
-        read_gzip_file(path, &xml, &xml_size);
-    } else {
-        read_plain_file(path, &xml, &xml_size);
-    }
-    if (!xml || !xml_size) {
-        if (xml_is_mz)
-            mz_free(xml);
-        else
-            free(xml);
+static int fb2_find_cover_in_xml(const char *xml, size_t xml_size,
+                                 unsigned char **image_out,
+                                 size_t *image_size_out,
+                                 char ext_out[16])
+{
+    *image_out = NULL;
+    *image_size_out = 0;
+    ext_out[0] = '\0';
+    if (!xml || !xml_size)
         return 0;
-    }
 
     /* Find <image ... href="#id"/> inside <coverpage> */
     char cover_id[256] = "";
@@ -1116,57 +1064,123 @@ static int extract_fb2_cover(const char *path, const char *key,
     /* Strip leading '#' */
     const char *binary_id = cover_id;
     if (*binary_id == '#') ++binary_id;
+    if (!*binary_id)
+        return 0;
+
+    /* Find <binary id="binary_id" ...>base64</binary> */
+    p = xml;
+    while (next_xml_tag(&p, end, &tag_start, &tag_end)) {
+        if (tag_start >= tag_end || *tag_start == '/' || *tag_start == '!'
+            || *tag_start == '?' || tag_end[-1] == '/')
+            continue;
+        size_t tag_len = (size_t)(tag_end - tag_start);
+        if (!local_tag_is(tag_start, tag_len, "binary"))
+            continue;
+        char id[256] = "";
+        xml_attr(tag_start, tag_len, "id", id, sizeof(id));
+        if (strcmp(id, binary_id) != 0)
+            continue;
+        char content_type[64] = "";
+        xml_attr(tag_start, tag_len, "content-type", content_type,
+                 sizeof(content_type));
+        const char *b64_start = p;
+        const char *b64_end = memchr(b64_start, '<', (size_t)(end - b64_start));
+        if (!b64_end)
+            break;
+        size_t b64_len = (size_t)(b64_end - b64_start);
+        size_t max_decoded = b64_len * 3 / 4 + 4;
+        if (max_decoded > BS_COVER_LIMIT)
+            break;
+        unsigned char *image = malloc(max_decoded);
+        if (!image)
+            break;
+        size_t image_size = base64_decode(b64_start, b64_len, image, max_decoded);
+        if (image_size > 0) {
+            size_t ci;
+            for (ci = 0; content_type[ci]; ++ci)
+                content_type[ci] = (char)tolower((unsigned char)content_type[ci]);
+            const char *ext = ".img";
+            if (strstr(content_type, "jpeg") || strstr(content_type, "jpg"))
+                ext = ".jpg";
+            else if (strstr(content_type, "png"))
+                ext = ".png";
+            else if (strstr(content_type, "gif"))
+                ext = ".gif";
+            else if (strstr(content_type, "bmp"))
+                ext = ".bmp";
+            else
+                ext = cover_extension(binary_id);
+            snprintf(ext_out, 16, "%s", ext);
+            *image_out = image;
+            *image_size_out = image_size;
+            return 1;
+        }
+        free(image);
+        break;
+    }
+    return 0;
+}
+
+static int extract_fb2_cover(const char *path, const char *key,
+                             char out[BS_PATH_MAX])
+{
+    if (!file_exists(path) || !safe_cache_key(key))
+        return 0;
+    if (cached_cover(key, out))
+        return 1;
+
+    char *xml = NULL;
+    size_t xml_size = 0;
+    int xml_is_mz = 0;
+
+    if (ends_with_ci(path, ".zip")) {
+        mz_zip_archive zip;
+        memset(&zip, 0, sizeof(zip));
+        if (!mz_zip_reader_init_file(&zip, path, 0))
+            return 0;
+        mz_uint count = mz_zip_reader_get_num_files(&zip);
+        mz_uint i;
+        for (i = 0; i < count; ++i) {
+            mz_zip_archive_file_stat st;
+            if (!mz_zip_reader_file_stat(&zip, i, &st) || st.m_is_directory
+                || !st.m_is_supported || st.m_uncomp_size == 0
+                || st.m_uncomp_size > BS_COVER_LIMIT
+                || (st.m_comp_size > 0
+                    && st.m_uncomp_size
+                           > (mz_uint64)st.m_comp_size * 200 + 65536)
+                || !bs_valid_zip_entry_name(st.m_filename,
+                                            strlen(st.m_filename)))
+                continue;
+            if (ends_with_ci(st.m_filename, ".fb2")) {
+                xml = mz_zip_reader_extract_to_heap(&zip, i, &xml_size, 0);
+                xml_is_mz = 1;
+                break;
+            }
+        }
+        mz_zip_reader_end(&zip);
+    } else if (ends_with_ci(path, ".gz")) {
+        read_gzip_file(path, &xml, &xml_size);
+    } else {
+        read_plain_file(path, &xml, &xml_size);
+    }
+    if (!xml || !xml_size) {
+        if (xml_is_mz)
+            mz_free(xml);
+        else
+            free(xml);
+        return 0;
+    }
 
     int ok = 0;
-    if (*binary_id) {
-        /* Find <binary id="binary_id" ...>base64</binary> */
-        p = xml;
-        while (next_xml_tag(&p, end, &tag_start, &tag_end)) {
-            if (tag_start >= tag_end || *tag_start == '/' || *tag_start == '!'
-                || *tag_start == '?' || tag_end[-1] == '/')
-                continue;
-            size_t tag_len = (size_t)(tag_end - tag_start);
-            if (!local_tag_is(tag_start, tag_len, "binary"))
-                continue;
-            char id[256] = "";
-            xml_attr(tag_start, tag_len, "id", id, sizeof(id));
-            if (strcmp(id, binary_id) != 0)
-                continue;
-            char content_type[64] = "";
-            xml_attr(tag_start, tag_len, "content-type", content_type,
-                     sizeof(content_type));
-            const char *b64_start = p;
-            const char *b64_end = memchr(b64_start, '<', (size_t)(end - b64_start));
-            if (!b64_end) break;
-            size_t b64_len = (size_t)(b64_end - b64_start);
-            size_t max_decoded = b64_len * 3 / 4 + 4;
-            if (max_decoded > BS_COVER_LIMIT) break;
-            unsigned char *image = malloc(max_decoded);
-            if (!image) break;
-            size_t image_size = base64_decode(b64_start, b64_len, image, max_decoded);
-            if (image_size > 0) {
-                size_t ci;
-                for (ci = 0; content_type[ci]; ++ci)
-                    content_type[ci] = (char)tolower((unsigned char)content_type[ci]);
-                mkdir(STATS_DIR, 0755);
-                mkdir(COVER_CACHE_DIR, 0755);
-                const char *ext = ".img";
-                if (strstr(content_type, "jpeg") || strstr(content_type, "jpg"))
-                    ext = ".jpg";
-                else if (strstr(content_type, "png"))
-                    ext = ".png";
-                else if (strstr(content_type, "gif"))
-                    ext = ".gif";
-                else if (strstr(content_type, "bmp"))
-                    ext = ".bmp";
-                else
-                    ext = cover_extension(binary_id);
-                snprintf(out, BS_PATH_MAX, COVER_CACHE_DIR "/%s%s", key, ext);
-                ok = write_cover(out, image, image_size);
-            }
-            free(image);
-            break;
-        }
+    unsigned char *image = NULL;
+    size_t image_size = 0;
+    char ext[16] = "";
+    if (fb2_find_cover_in_xml(xml, xml_size, &image, &image_size, ext)) {
+        mkdir(STATS_DIR, 0755);
+        mkdir(COVER_CACHE_DIR, 0755);
+        snprintf(out, BS_PATH_MAX, COVER_CACHE_DIR "/%s%s", key, ext);
+        ok = write_cover(out, image, image_size);
+        free(image);
     }
     if (xml_is_mz)
         mz_free(xml);
@@ -2335,48 +2349,50 @@ int bs_load_month(bs_context *context, int year, int month, bs_month *out,
     return 0;
 }
 
-void bs_year_books_free(bs_year_books *year)
+#ifdef BEYONDSTATS_FUZZ_HOOKS
+void bs_fuzz_cover_parsers(const unsigned char *data, size_t length)
 {
-    if (!year)
+    if (!data)
         return;
-    int i;
-    for (i = 0; i < 12; ++i)
-        free(year->month[i]);
-    memset(year, 0, sizeof(*year));
-}
 
-int bs_load_year_books(bs_context *context, int year, bs_year_books *out,
-                       bs_error *error)
-{
-    clear_error(error);
-    if (!context || !out || year < 1970 || year > 9999)
-        return fail(error, 1, "Invalid finished-books request");
-    memset(out, 0, sizeof(*out));
-    finished_list finished;
-    if (finished_books(context, 1, 0, &finished, error) != 0)
-        return -1;
-    size_t i;
-    for (i = 0; i < finished.count; ++i) {
-        finished_book *source = &finished.items[i];
-        if (source->day.year != year)
-            continue;
-        int month = source->day.month - 1;
-        bs_book *grown = realloc(out->month[month],
-            (out->month_count[month] + 1) * sizeof(*grown));
-        if (!grown) {
-            finished_free(&finished);
-            bs_year_books_free(out);
-            return fail(error, 4, "Out of memory");
-        }
-        out->month[month] = grown;
-        bs_book *book = &out->month[month][out->month_count[month]++];
-        memset(book, 0, sizeof(*book));
-        snprintf(book->title, sizeof(book->title), "%s", source->title);
-        snprintf(book->cover_path, sizeof(book->cover_path), "%s",
-                 source->cover_path);
-        format_date(book->date, source->day);
-        ++out->total;
+    char href[BS_PATH_MAX];
+    href[0] = '\0';
+    (void)opf_cover_href((const char *)data, length, href, sizeof(href));
+    if (*href)
+        (void)cover_extension(href);
+
+    unsigned char *img = NULL;
+    size_t img_size = 0;
+    char ext[16];
+    if (fb2_find_cover_in_xml((const char *)data, length, &img, &img_size, ext))
+        free(img);
+
+    char *gz = NULL;
+    size_t gz_size = 0;
+    if (gunzip_buffer(data, length, &gz, &gz_size)) {
+        if (fb2_find_cover_in_xml(gz, gz_size, &img, &img_size, ext))
+            free(img);
+        free(gz);
     }
-    finished_free(&finished);
-    return 0;
+
+    mz_zip_archive zip;
+    memset(&zip, 0, sizeof(zip));
+    if (mz_zip_reader_init_mem(&zip, data, length, 0)) {
+        mz_uint count = mz_zip_reader_get_num_files(&zip);
+        if (count > 16)
+            count = 16;
+        for (mz_uint i = 0; i < count; ++i) {
+            mz_zip_archive_file_stat st;
+            if (!mz_zip_reader_file_stat(&zip, i, &st))
+                continue;
+            (void)is_cbz_junk_entry(st.m_filename);
+            (void)bs_valid_zip_entry_name(st.m_filename, strlen(st.m_filename));
+            size_t entry_size = 0;
+            void *entry = zip_entry(&zip, st.m_filename, &entry_size);
+            if (entry)
+                mz_free(entry);
+        }
+        mz_zip_reader_end(&zip);
+    }
 }
+#endif
