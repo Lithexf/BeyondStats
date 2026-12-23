@@ -1,5 +1,17 @@
 # BeyondStats — Resolution Plan 5 (Self-Contained Executor Prompt)
 
+> **Status: COMPLETED — SHIPPABLE (2026-12-23)**  
+> All findings from `AUDIT_REPORT_5.md` are resolved and verified with zero CRITICAL, zero HIGH, zero MEDIUM, and zero actionable LOW issues remaining:
+> - **`AUD-301` (HIGH):** RESOLVED (`63ad250`) — `find_latest_session_row()`, `write_current()` rollback, and 3-session sleep-break + restart regression test.
+> - **`AUD-302` (HIGH):** RESOLVED (`5e759e9`) — removed `NetDisconnect`/`reconnect_network()`, single 10 s check, main-thread `bs_update_network_connected()`, `BS_UPDATE_CONNECT_NONE` in Qt worker, 12 s shutdown wait.
+> - **`AUD-303` (MEDIUM):** RESOLVED (`02dc854`, final live build) — standardized everywhere to `BeyondStats-fXY` (hyphen per owner decision) across `Makefile`, `to_install/live/`, `to_install/archive/`, and docs.
+> - **`AUD-304` (MEDIUM):** RESOLVED (`1b66016`, `408c478`) — unified `recovered = 0` and `<= date('now','localtime')` filters across Overview, Streak, and Calendar with regression tests.
+> - **`AUD-305` (MEDIUM):** RESOLVED (`1b66016`) — compact 3-word cover-width titles on Completed shelf; `"Book details"` popup shows full title, full author, Days spent, Time spent reading, and Sessions spent reading without duplication or InkView bottom clipping.
+> - **`AUD-306` (MEDIUM):** RESOLVED (`63ad250`, `5b426e4`) — 10×50 ms `acquire_pidfile()` retry loop in `src/daemon.c` and real `/proc/<pid>/exe` upgraded-daemon handoff test in `test/test_daemon.c`.
+> - **`AUD-307` (LOW):** RESOLVED (`5e759e9`, `635f26c`) — removed `packaging/activate-release`, dormant release-notes UI/code, `bs_load_year_books()`, and `bs_valid_relative_filename()`.
+> - **`AUD-106` (LOW):** RESOLVED (`635f26c`) — added in-memory mutation fuzzing for EPUB OPF, FB2 XML/base64, RFC 1952 gzip, and ZIP/CBZ cover parsers in `test/fuzz/fuzz_smoke.c` and ASan/UBSan fuzz execution in `make check`.
+> - **Owner invariants preserved:** Check-only Wi-Fi notifier only (no Wi-Fi downloads/installs/release-notes), no GitHub Actions CI, `BeyondStats-fXY` hyphen naming.
+
 **Paired Audit Report:** `audit/AUDIT_REPORT_5.md`  
 **Baseline Commit:** `eccbfe9c3381254ed2ae9419e40a9e1ee329683c` (`main`, commit 80)  
 **Target State:** Zero CRITICAL/HIGH findings, clean `make check`, and a freshly built, checksum-verified `to_install/live/` ARM bundle ready to install on PocketBook.
