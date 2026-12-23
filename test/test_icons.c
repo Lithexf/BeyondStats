@@ -175,6 +175,41 @@ int main(void)
                         " WHERE value='PB_Cloud'", legacy_gone) == 1);
     free(legacy_kept);
     free(legacy_gone);
+
+    /* Non-standard view.json shapes (no view object, empty groups, or a group
+     * without an apps array) must not fail or mutate unrelated groups. */
+    snprintf(path, sizeof(path), "%s/system/config/desktop/view.json", root);
+    write_all(path, "{\"applications\":{\"U_betterstats\":{\"path\":\"/old\"}}}");
+    assert(bs_icons_install(root) == 0);
+    char *no_view = read_all(path, &length);
+    assert(json_int(db, "SELECT json_type(?1,'$.applications.U_betterstats') IS NULL",
+                    no_view) == 1);
+    assert(json_int(db, "SELECT json_type(?1,'$.applications.U_beyondstats')='object'",
+                    no_view) == 1);
+    assert(json_int(db, "SELECT json_type(?1,'$.view') IS NULL", no_view) == 1);
+    free(no_view);
+
+    write_all(path, "{\"applications\":{},\"view\":{\"groups\":[]}}");
+    assert(bs_icons_install(root) == 0);
+    char *empty_groups = read_all(path, &length);
+    assert(json_int(db, "SELECT json_array_length(?1,'$.view.groups')",
+                    empty_groups) == 0);
+    free(empty_groups);
+
+    write_all(path,
+        "{\"applications\":{},\"view\":{\"groups\":["
+        "{\"title\":\"@General\",\"apps\":[\"U_betterstats\",\"PB_Reader\"]},"
+        "{\"title\":\"@Divider\"}]}}");
+    assert(bs_icons_install(root) == 0);
+    char *mixed_groups = read_all(path, &length);
+    assert(json_int(db, "SELECT COUNT(*) FROM json_each(?1,'$.view.groups[0].apps')"
+                        " WHERE value='U_betterstats'", mixed_groups) == 0);
+    assert(json_int(db, "SELECT COUNT(*) FROM json_each(?1,'$.view.groups[0].apps')"
+                        " WHERE value='U_beyondstats'", mixed_groups) == 1);
+    assert(json_int(db, "SELECT json_type(?1,'$.view.groups[1].apps') IS NULL",
+                    mixed_groups) == 1);
+    free(mixed_groups);
+
     sqlite3_close(db);
 
     /* Cleanup the temporary tree. */

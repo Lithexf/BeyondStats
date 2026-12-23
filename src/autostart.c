@@ -28,6 +28,8 @@
 #ifndef HANDLER_PATH
 #define HANDLER_PATH HANDLER_DIR "/" HANDLER_NAME
 #endif
+#define LEGACY_HANDLER_NAME "betterstats-handler.app"
+#define LEGACY_HANDLER_PATH HANDLER_DIR "/" LEGACY_HANDLER_NAME
 #define HANDLER_MARKER "# BeyondStats autostart v3"
 #define AUTOSTART_DISABLED STATS_DIR "/autostart-disabled"
 #define MAX_CONFIG_SIZE (1024U * 1024U)
@@ -130,6 +132,18 @@ static void message(bs_autostart_status *out, const char *text)
 static int exists(const char *path)
 {
     return access(path, F_OK) == 0;
+}
+
+static int legacy_app_deleted(void)
+{
+    const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
+    if (!root || !*root)
+        root = "/mnt/ext1";
+    char path[512];
+    int n = snprintf(path, sizeof(path), "%s/applications/BetterStats.app", root);
+    if (n <= 0 || (size_t)n >= sizeof(path))
+        return 0;
+    return access(path, F_OK) != 0 && errno == ENOENT;
 }
 
 static int ensure_parent_dir(const char *path)
@@ -336,6 +350,19 @@ static int contains(const char *data, size_t size, const char *needle)
     return 0;
 }
 
+static void remove_legacy_handler_file(void)
+{
+    char *legacy = NULL;
+    size_t legacy_size = 0;
+    if (!read_file(LEGACY_HANDLER_PATH, &legacy, &legacy_size))
+        return;
+    int owned = contains(legacy, legacy_size, "# BetterStats")
+        || contains(legacy, legacy_size, "# Better Stats");
+    free(legacy);
+    if (owned)
+        unlink(LEGACY_HANDLER_PATH);
+}
+
 static int write_handler(void)
 {
     char *installed = NULL;
@@ -448,7 +475,9 @@ static int apply_autostart(int enabled, bs_autostart_status *out)
     size_t handler_size = 0;
     const char *failure = NULL;
     handler_config_result results[FORMAT_COUNT];
+    handler_config_result legacy_results[FORMAT_COUNT];
     memset(results, 0, sizeof(results));
+    memset(legacy_results, 0, sizeof(legacy_results));
     memset(out, 0, sizeof(*out));
     if (!active_config(&original, &original_size)) {
         message(out, "Handler configuration is unavailable");
@@ -457,6 +486,7 @@ static int apply_autostart(int enabled, bs_autostart_status *out)
     const char *input = original;
     size_t input_size = original_size;
     int any_changed = 0, supported = 0;
+    int clean_legacy = legacy_app_deleted();
     if (enabled) {
         if (!complete_config(original, original_size, &complete,
                              &complete_size)) {
@@ -469,6 +499,18 @@ static int apply_autostart(int enabled, bs_autostart_status *out)
             || memcmp(complete, original, original_size) != 0;
     }
     size_t i;
+    if (clean_legacy) {
+        for (i = 0; i < FORMAT_COUNT; ++i) {
+            patch_handler_config(input, input_size, formats[i],
+                                 LEGACY_HANDLER_NAME, 0, &legacy_results[i]);
+            if (legacy_results[i].ok) {
+                if (legacy_results[i].changed)
+                    any_changed = 1;
+                input = legacy_results[i].output;
+                input_size = legacy_results[i].output_size;
+            }
+        }
+    }
     for (i = 0; i < FORMAT_COUNT; ++i) {
         patch_handler_config(input, input_size, formats[i],
                              HANDLER_NAME, enabled, &results[i]);
@@ -505,19 +547,25 @@ static int apply_autostart(int enabled, bs_autostart_status *out)
             goto cleanup;
         }
     }
+    if (clean_legacy)
+        remove_legacy_handler_file();
     if (!enabled && owned)
         unlink(HANDLER_PATH);
     free(original);
     free(complete);
-    for (i = 0; i < FORMAT_COUNT; ++i)
+    for (i = 0; i < FORMAT_COUNT; ++i) {
+        free_handler_config(&legacy_results[i]);
         free_handler_config(&results[i]);
+    }
     bs_autostart_get(out);
     return out->enabled == !!enabled;
 cleanup:
     free(original);
     free(complete);
-    for (i = 0; i < FORMAT_COUNT; ++i)
+    for (i = 0; i < FORMAT_COUNT; ++i) {
+        free_handler_config(&legacy_results[i]);
         free_handler_config(&results[i]);
+    }
     bs_autostart_get(out);
     message(out, failure);
     return 0;

@@ -8,37 +8,63 @@ loader_root=${BEYONDSTATS_LOADER_ROOT:-/}
 stats_dir="$root/system/beyondstats"
 
 # One-time upgrade from the former BetterStats name. Keep reading history and
-# cover cache: move the old data directory, then rename its database files.
+# cover cache: move the old data directory, then rename its database files as
+# one coupled SQLite group (never attach legacy -wal/-shm onto an existing DB).
 legacy_dir="$root/system/pbreadstats"
+move_file_safe() {
+    src=$1
+    dst=$2
+    if mv "$src" "$dst" 2>/dev/null; then
+        return 0
+    fi
+    if cp "$src" "$dst" 2>/dev/null; then
+        if command -v cmp >/dev/null 2>&1; then
+            if ! cmp -s "$src" "$dst"; then
+                rm -f "$dst"
+                echo "BeyondStats: migration copy verification failed: $src" >&2
+                return 1
+            fi
+        fi
+        rm -f "$src" 2>/dev/null || :
+        return 0
+    fi
+    echo "BeyondStats: could not migrate $src to $dst" >&2
+    return 1
+}
+
 if [ -d "$legacy_dir" ] && [ ! -e "$stats_dir" ]; then
-    mv "$legacy_dir" "$stats_dir" 2>/dev/null || :
+    mv "$legacy_dir" "$stats_dir" 2>/dev/null \
+        || echo "BeyondStats: could not move $legacy_dir to $stats_dir" >&2
 fi
 # Recover when the destination already exists (for example after an interrupted
 # first launch), or when moving the directory was not possible. Never overwrite
-# an existing BeyondStats database: the new file is the authoritative one.
+# an existing BeyondStats database or attach stale WAL/SHM sidecars to it.
 if [ -d "$legacy_dir" ] && [ -d "$stats_dir" ]; then
-    for suffix in "" "-wal" "-shm"; do
-        old_file="$legacy_dir/betterstats.db$suffix"
-        new_file="$stats_dir/beyondstats.db$suffix"
-        if [ -f "$old_file" ] && [ ! -e "$new_file" ]; then
-            if mv "$old_file" "$new_file" 2>/dev/null; then
-                :
-            elif cp "$old_file" "$new_file" 2>/dev/null; then
-                if command -v cmp >/dev/null 2>&1; then
-                    cmp -s "$old_file" "$new_file" || rm -f "$new_file"
+    if [ -f "$legacy_dir/betterstats.db" ] && [ ! -e "$stats_dir/beyondstats.db" ]; then
+        if move_file_safe "$legacy_dir/betterstats.db" "$stats_dir/beyondstats.db"; then
+            for suffix in "-wal" "-shm"; do
+                old_file="$legacy_dir/betterstats.db$suffix"
+                new_file="$stats_dir/beyondstats.db$suffix"
+                if [ -f "$old_file" ] && [ ! -e "$new_file" ]; then
+                    move_file_safe "$old_file" "$new_file" || :
                 fi
-                [ -f "$new_file" ] && rm -f "$old_file" || :
-            fi
+            done
         fi
-    done
+    fi
+    if [ -d "$legacy_dir/covers" ] && [ ! -e "$stats_dir/covers" ]; then
+        mv "$legacy_dir/covers" "$stats_dir/covers" 2>/dev/null \
+            || echo "BeyondStats: could not migrate legacy cover cache" >&2
+    fi
 fi
-if [ -d "$stats_dir" ]; then
-    for suffix in "" "-wal" "-shm"; do
-        legacy_db="$stats_dir/betterstats.db$suffix"
-        if [ -f "$legacy_db" ] && [ ! -e "$stats_dir/beyondstats.db$suffix" ]; then
-            mv "$legacy_db" "$stats_dir/beyondstats.db$suffix" 2>/dev/null || :
-        fi
-    done
+if [ -d "$stats_dir" ] && [ -f "$stats_dir/betterstats.db" ] && [ ! -e "$stats_dir/beyondstats.db" ]; then
+    if move_file_safe "$stats_dir/betterstats.db" "$stats_dir/beyondstats.db"; then
+        for suffix in "-wal" "-shm"; do
+            legacy_db="$stats_dir/betterstats.db$suffix"
+            if [ -f "$legacy_db" ] && [ ! -e "$stats_dir/beyondstats.db$suffix" ]; then
+                move_file_safe "$legacy_db" "$stats_dir/beyondstats.db$suffix" || :
+            fi
+        done
+    fi
 fi
 
 version=
@@ -168,6 +194,7 @@ if [ -f "$qt_bin" ] && [ -x "$qt_bin" ]; then
     else
         failures=1
     fi
+    mkdir -p "$stats_dir" 2>/dev/null || :
     (printf '%s %s\n' "$failures" "$now" > "$guard_file") 2>/dev/null || :
     rm -rf "$ready_dir"
     trap - EXIT HUP INT TERM

@@ -152,18 +152,41 @@ grep -q '^softfp:$' "$calls" && { echo "unexpected softfp fallback after recover
 BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=2100 run_launcher
 grep -q '^qt$' "$calls"
 
-# Interrupted first launch left an empty new directory: recover the legacy DB
-# and its WAL/SHM files without overwriting anything already in BeyondStats.
+# Interrupted first launch left an empty new directory: recover the legacy DB,
+# its WAL/SHM files, and cover cache without overwriting existing BeyondStats DBs.
 rm -rf "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
-mkdir -p "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
+mkdir -p "$tmp/system/beyondstats" "$tmp/system/pbreadstats/covers"
 printf 'legacy-db\n' > "$tmp/system/pbreadstats/betterstats.db"
 printf 'legacy-wal\n' > "$tmp/system/pbreadstats/betterstats.db-wal"
 printf 'legacy-shm\n' > "$tmp/system/pbreadstats/betterstats.db-shm"
+printf 'cover-bytes\n' > "$tmp/system/pbreadstats/covers/abc.png"
 : > "$calls"
 BEYONDSTATS_QT_TEST=ready run_launcher
 grep -q '^legacy-db$' "$tmp/system/beyondstats/beyondstats.db"
 test -f "$tmp/system/beyondstats/beyondstats.db-wal"
 test -f "$tmp/system/beyondstats/beyondstats.db-shm"
+test -f "$tmp/system/beyondstats/covers/abc.png"
 test ! -e "$tmp/system/pbreadstats/betterstats.db"
+
+# Existing beyondstats.db (TRUNCATE mode, no -wal/-shm) must NEVER inherit
+# orphaned legacy betterstats.db-wal/-shm sidecars.
+rm -rf "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
+mkdir -p "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
+printf 'new-db\n' > "$tmp/system/beyondstats/beyondstats.db"
+printf 'stale-legacy-db\n' > "$tmp/system/pbreadstats/betterstats.db"
+printf 'stale-legacy-wal\n' > "$tmp/system/pbreadstats/betterstats.db-wal"
+printf 'stale-legacy-shm\n' > "$tmp/system/pbreadstats/betterstats.db-shm"
+: > "$calls"
+BEYONDSTATS_QT_TEST=ready run_launcher
+grep -q '^new-db$' "$tmp/system/beyondstats/beyondstats.db"
+test ! -e "$tmp/system/beyondstats/beyondstats.db-wal"
+test ! -e "$tmp/system/beyondstats/beyondstats.db-shm"
+
+# Fresh install with failing Qt creates $stats_dir and records crash-loop guard.
+rm -rf "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
+: > "$calls"
+BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=3000 run_launcher
+test -f "$tmp/system/beyondstats/qt-not-ready"
+[ "$(cat "$tmp/system/beyondstats/qt-not-ready")" = "1 3000" ]
 
 echo "all launcher tests ok"

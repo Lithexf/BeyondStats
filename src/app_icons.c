@@ -271,21 +271,28 @@ static int patch_view_json(const char *root)
     /* Ghost-entry cleanup: the user may remove the old BetterStats app
      * manually, but PocketBook keeps its view.json entry (often with missing
      * icons). Once the old app is gone, drop that stale registration and all
-     * group references. If the old app still exists, preserve it untouched. */
-    if (access(legacy_app_path, F_OK) != 0) {
+     * group references while leaving missing/empty/non-array groups intact. */
+    if (access(legacy_app_path, F_OK) != 0 && errno == ENOENT) {
         const char *clean_sql =
-            "WITH groups AS ("
-            " SELECT g.key, g.value,"
-            "   json_set(g.value,'$.apps',json("
-            "     (SELECT json_group_array(a.value)"
-            "      FROM json_each(g.value,'$.apps') AS a"
-            "      WHERE a.value!='U_betterstats'))) AS cleaned"
-            " FROM json_each(?1,'$.view.groups') AS g"
-            ")"
-            " SELECT json_set("
-            "   json_remove(?1,'$.applications.U_betterstats'),"
-            "   '$.view.groups',json_group_array(json(cleaned)))"
-            " FROM groups";
+            "SELECT CASE"
+            " WHEN json_type(?1,'$.view.groups')='array'"
+            "  AND json_array_length(?1,'$.view.groups')>0 THEN"
+            "  json_set("
+            "    json_remove(?1,'$.applications.U_betterstats'),"
+            "    '$.view.groups',json("
+            "    (SELECT json_group_array(json(cleaned)) FROM ("
+            "      SELECT CASE"
+            "        WHEN json_type(g.value,'$.apps')='array' THEN"
+            "          json_set(g.value,'$.apps',json("
+            "            (SELECT json_group_array(a.value)"
+            "             FROM json_each(g.value,'$.apps') AS a"
+            "             WHERE a.value!='U_betterstats')))"
+            "        ELSE g.value END AS cleaned"
+            "      FROM json_each(?1,'$.view.groups') AS g"
+            "      ORDER BY CAST(g.key AS INTEGER)"
+            "    ))))"
+            " ELSE json_remove(?1,'$.applications.U_betterstats')"
+            " END WHERE json_valid(?1)";
         char *cleaned = NULL;
         if (sqlite3_prepare_v2(db, clean_sql, -1, &statement, NULL) != SQLITE_OK
             || sqlite3_bind_text(statement, 1, grouped, -1, SQLITE_TRANSIENT) != SQLITE_OK

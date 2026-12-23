@@ -310,6 +310,36 @@ int main(void)
     run_handler("/books/Comic.CBZ", invoked, sizeof(invoked));
     assert(strcmp(invoked, "cbz-reader:/books/Comic.CBZ") == 0);
 
+    /* Case 6: Legacy betterstats-handler.app is kept while BetterStats.app
+     * exists, then removed from extensions.cfg and bin/ once deleted. */
+    reset_files();
+    mkdir(ROOT "/applications", 0755);
+    assert(setenv("BEYONDSTATS_INSTALL_ROOT", ROOT, 1) == 0);
+    write_text(ROOT "/applications/BetterStats.app", "#!/bin/sh\n");
+    write_exec_script(BIN_DIR "/betterstats-handler.app",
+                      "#!/bin/sh\n# BetterStats autostart v2\n");
+    write_text(CONFIG_PATH,
+        "fb2:@FB2_file:1:betterstats-handler.app,eink-reader.app:ICON_FB2\n"
+        "epub:@EPUB_file:1:betterstats-handler.app,eink-reader.app:ICON_EPUB\n"
+        "cbz:@CBZ_file:1:betterstats-handler.app,eink-reader.app:ICON_CBZ\n");
+    assert(bs_autostart_prepare(&status));
+    assert(status.enabled);
+    assert(access(BIN_DIR "/betterstats-handler.app", F_OK) == 0);
+    config = read_text(CONFIG_PATH);
+    assert(strstr(config, "betterstats-handler.app") != NULL);
+    free(config);
+
+    assert(unlink(ROOT "/applications/BetterStats.app") == 0);
+    assert(bs_autostart_prepare(&status));
+    assert(status.enabled);
+    assert(status.third_party_reader == BS_READER_NONE);
+    assert(access(BIN_DIR "/betterstats-handler.app", F_OK) != 0);
+    config = read_text(CONFIG_PATH);
+    assert(strstr(config, "betterstats-handler.app") == NULL);
+    assert(strstr(config, "beyondstats-handler.app,eink-reader.app") != NULL);
+    free(config);
+    unsetenv("BEYONDSTATS_INSTALL_ROOT");
+
     puts("all autostart tests ok");
     return 0;
 }
