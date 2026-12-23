@@ -1,6 +1,6 @@
-Release: BeyondStats_f75
+Release: BeyondStats-f75
 Build commit: 7fe6641
 Version in manifest/current: f75
 Version rationale: Built from commit 75 (Fork + 75). App display name remains BeyondStats.
-Package ZIP: BeyondStats_f75.zip
+Package ZIP: BeyondStats-f75.zip
 Package ZIP SHA-256: dfd13ba8f45e89e065aef860da4340b02d005fc2f3efc6c918981970b14b05e6

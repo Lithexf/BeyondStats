@@ -77,8 +77,9 @@ The ZIP extracts directly onto the reader:
 
 ```
 applications/BeyondStats.app
+applications/icons/beyondstats.bmp
+applications/icons/beyondstats_f.bmp
 applications/beyondstats/current
-applications/beyondstats/activate-release
 applications/beyondstats/releases/<version>/
   beyondstats-qt-softfp
   beyondstats-inkview-softfp
@@ -96,9 +97,9 @@ the release ZIP from GitHub and install it manually via USB. BeyondStats does
 not download, extract, or install packages over Wi-Fi.
 
 When packaging via `make package`, the build generates `manifest`, `SHA256SUMS`
-(all three binaries and `manifest`), and `SCRIPTS.SHA256` (`BeyondStats.app`
-and `activate-release`) alongside `packaging/activate-release` for release
-integrity verification.
+(all three binaries and `manifest`), and `SCRIPTS.SHA256` (`BeyondStats.app`)
+for release integrity verification. Release packages follow the naming scheme
+`BeyondStats-f<commit_count>.zip` (for example `BeyondStats-f85.zip`).
 
 ## Deploy (development)
 
@@ -118,7 +119,7 @@ make test    # host tests only
 
 Builds and runs the tracker, daemon singleton, daemon integration, file-handler
 parser, Autostart preference, shared statistics model, update-check release
-parser/settings and dispatcher/activation checks on the host. No device is
+parser/settings and launcher dispatcher checks on the host. No device is
 needed.
 
 ## Icons
