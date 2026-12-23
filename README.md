@@ -75,6 +75,30 @@ Releases are named by commit count — for example, **f75** was built from commi
 75 (`Fork + 75`). On your reader, the app always appears simply as
 **BeyondStats**.
 
+## Project layout
+
+```text
+BeyondStats
+|
++-- README.md                  overview & install guide
++-- FORK_CHANGES.md            changelog vs upstream
++-- VERSION                    current release number
++-- Makefile / CMakeLists.txt  build, test, package
+|
++-- src/                       shared core (tracking, stats, covers, icons, update check)
++-- qt/                        Qt frontend & app icons
++-- inkview/                   fallback InkView frontend
++-- packaging/                 launcher & install notes
++-- test/                      automated tests
++-- tools/                     icon generator & check scripts
++-- vendor/                    bundled SQLite & miniz
++-- docs/                      BUILDING, HANDOVER, KOREADER, screenshots
++-- audit/                     audit reports & remediation plans
+\-- to_install/                prebuilt bundles
+    +-- live/                  <-- latest ready-to-install bundle
+    \-- archive/               older builds & original upstream v1.4.5
+```
+
 ## Documentation & development
 
 All technical details, build instructions, architecture notes, and audit

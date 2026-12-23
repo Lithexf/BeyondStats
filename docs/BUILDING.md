@@ -137,42 +137,10 @@ make icons
 
 ## Project layout
 
-Fetched SDK files live in the git-ignored `third_party/` directory.
+See the project tree in [README.md](../README.md#project-layout). Fetched SDK
+files live in the git-ignored `third_party/` directory.
 
-```text
-BeyondStats
-|
-+-- README.md                  user-facing overview
-+-- FORK_CHANGES.md            short changelog vs upstream
-+-- VERSION                    current fork release
-+-- Makefile / CMakeLists.txt  build, test, package
-|
-+-- src/                       shared C core
-|   +-- tracker.c, daemon.c    sessions, midnight split, background daemon
-|   +-- stats_db.c, stats_model.c   SQL aggregates, view models, covers
-|   +-- updater.c              check-only GitHub release version checker
-|   +-- autostart.c, file_handler_config.c
-|   +-- app_icons.c(.h)        shared launcher icon/view.json installer
-|   +-- app_icons_data.h       generated embedded BMP bytes
-|   \-- bs_validate.c(.h), db_util.h  input validation & DB helpers
-|
-+-- qt/                        Qt 6 / QML frontend (soft-float)
-|   +-- src/                   entrypoint, bridges, installer adapter
-|   \-- qml/                   views, Tr.qml, resources, BMP icons
-|
-+-- inkview/                   Qt-free InkView UI + hard-float link stubs
-+-- packaging/                 launcher, atomic activator, INSTALL.txt
-+-- test/                      host tests, fuzz smoke, launcher tests
-+-- tools/                     icon generator, Dockerfile, check scripts
-+-- vendor/                    SQLite 3.55.0 + miniz 3.1.2 source
-+-- docs/                      BUILDING, HANDOVER, KOREADER, images
-+-- audit/                     audit reports, resolution plans, notes
-\-- to_install/                prebuilt bundles
-    +-- live/                  latest ready-to-install bundle
-    \-- archive/               older fork builds & upstream v1.4.5 reference
-```
-
-Runtime data flow:
+## Runtime data flow
 
 ```text
 stock reader <--> explorer-3.db (read-only)
