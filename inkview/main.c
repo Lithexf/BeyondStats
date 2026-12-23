@@ -34,7 +34,6 @@ enum {
     DIALOG_NONE,
     DIALOG_DAY,
     DIALOG_COMPLETED,
-    DIALOG_RELEASE_NOTES,
     DIALOG_SETTINGS
 };
 enum {
@@ -89,8 +88,6 @@ typedef struct {
     int heatmap_scroll;
     int heatmap_auto_scrolled;
     int heatmap_active_day;
-    const char *release_notes;
-    int release_scroll;
 } app_state;
 
 typedef struct {
@@ -130,27 +127,6 @@ typedef struct {
     int footer_h;
     int content_h;
 } dialog_layout;
-
-typedef struct {
-    int x;
-    int y;
-    int w;
-    int h;
-    int close_x;
-    int close_y;
-    int close_w;
-    int close_h;
-    int body_x;
-    int body_y;
-    int body_w;
-    int body_h;
-    int text_h;
-    int scroll_max;
-    int button_x;
-    int button_y;
-    int button_w;
-    int button_h;
-} release_dialog_layout;
 
 typedef struct {
     int x;
@@ -1549,100 +1525,6 @@ static void draw_detail_dialog(void)
     }
 }
 
-static release_dialog_layout release_layout(void)
-{
-    release_dialog_layout out;
-    memset(&out, 0, sizeof(out));
-    int margin = dp(20);
-    int fixed_h = dp(72 + 16 + 48 + 20);
-    int max_height = imin(app.content_height - margin * 2, dp(560));
-    out.w = imin(dp(560), app.width - margin * 2);
-    out.body_w = out.w - dp(48);
-    set_font(app.body, BLACK);
-    out.text_h = TextRectHeight(out.body_w,
-                                app.release_notes ? app.release_notes : "",
-                                ALIGN_LEFT | VALIGN_TOP);
-    if (out.text_h < imax(1, dp(24)))
-        out.text_h = imax(1, dp(24));
-    out.h = imin(fixed_h + out.text_h, max_height);
-    out.x = (app.width - out.w) / 2;
-    out.y = (app.content_height - out.h) / 2;
-    out.close_w = dp(48);
-    out.close_h = dp(48);
-    out.close_x = out.x + out.w - dp(20) - out.close_w;
-    out.close_y = out.y + dp(10);
-    out.body_x = out.x + dp(20);
-    out.body_y = out.y + dp(72);
-    out.body_h = imax(0, out.h - fixed_h);
-    out.scroll_max = imax(0, out.text_h - out.body_h);
-    out.button_x = out.x + dp(20);
-    out.button_y = out.y + out.h - dp(20 + 48);
-    out.button_w = out.w - dp(40);
-    out.button_h = dp(48);
-    return out;
-}
-
-static int release_page_height(const release_dialog_layout *layout)
-{
-    return imax(imax(1, dp(40)), layout->body_h - dp(24));
-}
-
-static void draw_release_dialog(void)
-{
-    release_dialog_layout layout = release_layout();
-    if (app.release_scroll > layout.scroll_max)
-        app.release_scroll = layout.scroll_max;
-
-    DimArea(0, 0, app.width, app.content_height, 0x777777);
-    FillArea(layout.x, layout.y, layout.w, layout.h, WHITE);
-    draw_dialog_border(layout.x, layout.y, layout.w, layout.h);
-
-    char title[128];
-    snprintf(title, sizeof(title),
-             tr("Neu in BeyondStats %s", "What's new in BeyondStats %s"),
-             *app.update.current_version ? app.update.current_version : "");
-    set_font(app.heading, BLACK);
-    text(layout.x + dp(20), layout.y + dp(16),
-         layout.w - dp(40) - layout.close_w, dp(40), title,
-         ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-    text(layout.close_x, layout.close_y, layout.close_w, layout.close_h, "X",
-         ALIGN_CENTER | VALIGN_MIDDLE);
-
-    SetClip(layout.body_x, layout.body_y, layout.body_w, layout.body_h);
-    set_font(app.body, BLACK);
-    text(layout.body_x, layout.body_y - app.release_scroll,
-         layout.body_w, layout.text_h, app.release_notes,
-         ALIGN_LEFT | VALIGN_TOP);
-    SetClip(0, 0, app.width, app.height);
-
-    if (layout.scroll_max > 0) {
-        int track_x = layout.body_x + layout.body_w + dp(7);
-        int thumb_h = imax(dp(24),
-            layout.body_h * layout.body_h / layout.text_h);
-        int thumb_y = layout.body_y
-            + (layout.body_h - thumb_h) * app.release_scroll
-              / layout.scroll_max;
-        FillArea(track_x, layout.body_y, dp(2), layout.body_h, LGRAY);
-        FillArea(track_x - dp(1), thumb_y, dp(4), thumb_h, DGRAY);
-
-        int page_height = release_page_height(&layout);
-        int pages = 1 + (layout.scroll_max + page_height - 1) / page_height;
-        int page = 1 + (app.release_scroll + page_height - 1) / page_height;
-        char indicator[32];
-        snprintf(indicator, sizeof(indicator), "%d/%d", page, pages);
-        set_font(app.small, DGRAY);
-        text(layout.x, layout.body_y + layout.body_h,
-             layout.w, dp(16), indicator, ALIGN_CENTER | VALIGN_MIDDLE);
-    }
-
-    FillArea(layout.button_x, layout.button_y,
-             layout.button_w, layout.button_h, BLACK);
-    set_font(app.heading, WHITE);
-    text(layout.button_x, layout.button_y,
-         layout.button_w, layout.button_h, tr("Verstanden", "Got it"),
-         ALIGN_CENTER | VALIGN_MIDDLE);
-}
-
 static const char *update_error_text(void)
 {
     switch (app.update.error) {
@@ -2015,9 +1897,7 @@ static void draw(void)
         && (app.dialog_index < 0
             || app.dialog_index >= (int)app.completed.count))
         app.dialog = DIALOG_NONE;
-    if (app.dialog == DIALOG_RELEASE_NOTES)
-        draw_release_dialog();
-    else if (app.dialog == DIALOG_SETTINGS)
+    if (app.dialog == DIALOG_SETTINGS)
         draw_settings_dialog();
     else if (app.dialog != DIALOG_NONE)
         draw_detail_dialog();
@@ -2083,13 +1963,13 @@ static void check_for_updates(int automatic)
 {
     if (app.exiting)
         return;
-    if (automatic && !bs_update_auto_enabled())
+    if (automatic && (!bs_update_auto_enabled() || !bs_update_network_connected()))
         return;
     bs_update_info checked;
     memset(&checked, 0, sizeof(checked));
     ShowHourglass();
     int result = bs_update_check(
-        &checked, automatic ? BS_UPDATE_CONNECT_SILENT
+        &checked, automatic ? BS_UPDATE_CONNECT_NONE
                             : BS_UPDATE_CONNECT_PROMPT);
     HideHourglass();
     if (app.exiting)
@@ -2101,8 +1981,8 @@ static void check_for_updates(int automatic)
             draw();
         char message[320];
         snprintf(message, sizeof(message),
-                 tr("Version %s ist auf GitHub verfügbar (github.com/Lithexf/BeyondStats). Lade sie dort herunter, um per USB zu aktualisieren.",
-                    "Version %s is available on GitHub (github.com/Lithexf/BeyondStats). Download it there to update via USB."),
+                 tr("Neue Version (%s) verfügbar.\n\nLink:\ngithub.com/Lithexf/BeyondStats",
+                    "New version (%s) is available.\n\nCheck the following link:\ngithub.com/Lithexf/BeyondStats"),
                  app.update.latest_version);
         Dialog(ICON_INFORMATION,
                tr("Neue Version verfügbar", "New version available"),
@@ -2224,33 +2104,7 @@ static void automatic_update(void)
 {
     if (app.exiting)
         return;
-    app.release_notes = bs_update_release_notes(app.german ? "de" : "en");
-    if (app.release_notes && *app.release_notes) {
-        app.release_scroll = 0;
-        app.dialog = DIALOG_RELEASE_NOTES;
-        draw();
-        return;
-    }
     check_for_updates(1);
-}
-
-static void continue_automatic_update(void)
-{
-    if (app.exiting)
-        return;
-    check_for_updates(1);
-}
-
-static void dismiss_release_notes(void)
-{
-    bs_update_mark_release_notes_seen();
-    app.dialog = DIALOG_NONE;
-    app.release_notes = NULL;
-    app.release_scroll = 0;
-    draw();
-    if (!app.exiting)
-        SetWeakTimer("beyondstats-update-after-notes",
-                     continue_automatic_update, 200);
 }
 
 static int point_in(int x, int y, int left, int top, int width, int height)
@@ -2308,34 +2162,6 @@ static void settings_pointer_up(int x, int y)
     }
 }
 
-static void release_scroll_by(int delta)
-{
-    release_dialog_layout layout = release_layout();
-    app.release_scroll = imax(0, imin(layout.scroll_max,
-                                     app.release_scroll + delta));
-    draw();
-}
-
-static void release_pointer_up(int x, int y)
-{
-    release_dialog_layout layout = release_layout();
-    if (!point_in(x, y, layout.x, layout.y, layout.w, layout.h)
-        || point_in(x, y, layout.close_x, layout.close_y,
-                    layout.close_w, layout.close_h)
-        || point_in(x, y, layout.button_x, layout.button_y,
-                    layout.button_w, layout.button_h)) {
-        dismiss_release_notes();
-        return;
-    }
-    if (layout.scroll_max > 0
-        && point_in(x, y, layout.body_x, layout.body_y,
-                    layout.body_w, layout.body_h)) {
-        int page = release_page_height(&layout);
-        release_scroll_by(y < layout.body_y + layout.body_h / 2
-                          ? -page : page);
-    }
-}
-
 static void detail_scroll_pages(int delta_pages)
 {
     size_t count;
@@ -2361,10 +2187,6 @@ static void detail_scroll_pages(int delta_pages)
 
 static void pointer_up(int x, int y)
 {
-    if (app.dialog == DIALOG_RELEASE_NOTES) {
-        release_pointer_up(x, y);
-        return;
-    }
     if (app.dialog == DIALOG_SETTINGS) {
         settings_pointer_up(x, y);
         return;
@@ -2579,29 +2401,6 @@ static int handler(int type, int par1, int par2)
         return 1;
     }
     if (type == EVT_KEYUP) {
-        if (app.dialog == DIALOG_RELEASE_NOTES) {
-            if (par1 == IV_KEY_HOME) {
-                CloseApp();
-                return 1;
-            }
-            if (par1 == IV_KEY_BACK || par1 == IV_KEY_OK) {
-                dismiss_release_notes();
-                return 1;
-            }
-            release_dialog_layout layout = release_layout();
-            int page = release_page_height(&layout);
-            if (par1 == IV_KEY_UP || par1 == IV_KEY_PREV
-                || par1 == IV_KEY_PREV2) {
-                release_scroll_by(-page);
-                return 1;
-            }
-            if (par1 == IV_KEY_DOWN || par1 == IV_KEY_NEXT
-                || par1 == IV_KEY_NEXT2) {
-                release_scroll_by(page);
-                return 1;
-            }
-            return 1;
-        }
         if (app.dialog != DIALOG_NONE) {
             if (par1 == IV_KEY_HOME) {
                 CloseApp();
@@ -2670,7 +2469,6 @@ static int handler(int type, int par1, int par2)
         if (ClearTimer) {
             ClearTimer(poll_data_changes);
             ClearTimer(automatic_update);
-            ClearTimer(continue_automatic_update);
         }
         free_cover_cache();
         free_loaded_tab();

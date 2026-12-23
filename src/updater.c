@@ -33,18 +33,9 @@
 #define API_URL \
     "https://api.github.com/repos/" BEYONDSTATS_GITHUB_REPO "/releases/latest"
 
-#ifndef BEYONDSTATS_RELEASE_NOTES_VERSION
-#define BEYONDSTATS_RELEASE_NOTES_VERSION ""
-#endif
-
 #define MAX_JSON_BYTES     (1024 * 1024)
-#define MAX_MANIFEST_BYTES 4096
 #define MAX_LOG_BYTES      (256 * 1024)
-
-/* Empty version keeps the release-notes dialog hidden until notes are authored. */
-static const char *release_notes_version = BEYONDSTATS_RELEASE_NOTES_VERSION;
-static const char *release_notes_de = "";
-static const char *release_notes_en = "";
+#define CHECK_TIMEOUT_SECS 10
 
 static const char *install_root(void)
 {
@@ -348,14 +339,6 @@ static int connect_network(bs_update_info *info, int prompt)
     return bs_update_network_connected() || start_network(info, prompt);
 }
 
-static int reconnect_network(bs_update_info *info)
-{
-    int (*disconnect)(void) = (int (*)(void))symbol("NetDisconnect");
-    if (disconnect)
-        disconnect();
-    return start_network(info, 0);
-}
-
 static int write_all_fd(int fd, const void *buf, size_t len)
 {
     const unsigned char *p = (const unsigned char *)buf;
@@ -405,7 +388,7 @@ static int write_download(const void *data, int size, size_t max_bytes,
 }
 
 static int download_to(bs_update_info *info, const char *url, const char *path,
-                       int timeout, int retry, size_t max_bytes)
+                       int timeout, size_t max_bytes)
 {
     typedef void *(*quick3_fn)(const char *, int *, int, char *, char *, int *);
     typedef void *(*quick_fn)(const char *, int *, int);
@@ -415,27 +398,19 @@ static int download_to(bs_update_info *info, const char *url, const char *path,
         return fail(info, BS_UPDATE_ERR_UNSUPPORTED,
                     "Firmware has no synchronous download function");
 
-    for (int attempt = 0; attempt <= retry; ++attempt) {
-        int size = 0;
-        int net_error = 0;
-        void *data = quick3
-            ? quick3(url, &size, timeout, NULL, NULL, &net_error)
-            : quick(url, &size, timeout);
-        const int written = write_download(data, size, max_bytes, path);
-        free(data);
-        if (written == 0) {
-            update_log("fetched %d bytes from %s", size, url);
-            return 0;
-        }
-        if (attempt < retry) {
-            if (!reconnect_network(info))
-                return info->error;
-        } else {
-            return fail(info, BS_UPDATE_ERR_DOWNLOAD,
-                        "Release check failed (%d)", net_error);
-        }
+    int size = 0;
+    int net_error = 0;
+    void *data = quick3
+        ? quick3(url, &size, timeout, NULL, NULL, &net_error)
+        : quick(url, &size, timeout);
+    const int written = write_download(data, size, max_bytes, path);
+    free(data);
+    if (written == 0) {
+        update_log("fetched %d bytes from %s", size, url);
+        return 0;
     }
-    return BS_UPDATE_ERR_DOWNLOAD;
+    return fail(info, BS_UPDATE_ERR_DOWNLOAD,
+                "Release check failed (%d)", net_error);
 }
 
 static int copy_column(char *out, size_t size, sqlite3_stmt *statement, int column)
@@ -571,71 +546,6 @@ static char *read_file_bounded(const char *path, size_t max_size)
     return data;
 }
 
-static int release_notes_seen_path(char out[1024])
-{
-    return snprintf(out, 1024, "%s/release-notes-seen", STATS_DIR) < 1024;
-}
-
-static int current_has_release_notes(const char *current)
-{
-    if (!release_notes_version || !*release_notes_version
-        || !release_notes_en || !*release_notes_en
-        || !release_notes_de || !*release_notes_de)
-        return 0;
-    const size_t size = strlen(release_notes_version);
-    return !strcmp(current, release_notes_version)
-        || (!strncmp(current, release_notes_version, size)
-            && current[size] == '-');
-}
-
-int bs_update_release_notes_pending(void)
-{
-    bs_update_info info = {0};
-    if (bs_update_read_current(&info) != 0
-        || !current_has_release_notes(info.current_version))
-        return 0;
-
-    char path[1024];
-    if (!release_notes_seen_path(path))
-        return 0;
-    char *seen = read_file_bounded(path, MAX_MANIFEST_BYTES);
-    if (!seen)
-        return 1;
-    seen[strcspn(seen, "\r\n")] = '\0';
-    const int pending = !safe_name(seen)
-        || bs_update_version_compare(seen, info.current_version) < 0;
-    free(seen);
-    return pending;
-}
-
-const char *bs_update_release_notes(const char *language)
-{
-    if (!bs_update_release_notes_pending())
-        return NULL;
-    return language && !strncmp(language, "de", 2)
-        ? release_notes_de : release_notes_en;
-}
-
-int bs_update_mark_release_notes_seen(void)
-{
-    bs_update_info info = {0};
-    if (bs_update_read_current(&info) != 0
-        || !current_has_release_notes(info.current_version)
-        || !make_dir(STATS_DIR))
-        return -1;
-    char path[1024];
-    if (!release_notes_seen_path(path))
-        return -1;
-    FILE *file = fopen(path, "w");
-    int ok = 0;
-    if (file) {
-        ok = fprintf(file, "%s\n", info.current_version) > 0;
-        if (fclose(file) != 0)
-            ok = 0;
-    }
-    return ok ? 0 : -1;
-}
-
 int bs_update_check(bs_update_info *info, int connect_mode)
 {
     memset(info, 0, sizeof(*info));
@@ -656,7 +566,8 @@ int bs_update_check(bs_update_info *info, int connect_mode)
     if (!path_join(json_path, sizeof(json_path), update_root(), json_name))
         return fail(info, BS_UPDATE_ERR_INSTALL, "Update JSON path too long");
     unlink(json_path);
-    if (download_to(info, API_URL, json_path, 20, 1, MAX_JSON_BYTES) != 0)
+    if (download_to(info, API_URL, json_path, CHECK_TIMEOUT_SECS,
+                    MAX_JSON_BYTES) != 0)
         return info->error;
     char *json = read_file_bounded(json_path, MAX_JSON_BYTES);
     unlink(json_path);

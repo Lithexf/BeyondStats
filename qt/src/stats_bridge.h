@@ -41,8 +41,6 @@ public:
     Q_INVOKABLE void rebootDevice();
     Q_INVOKABLE void setAutomaticUpdates(bool enabled);
     Q_INVOKABLE void checkForUpdates();
-    Q_INVOKABLE QString releaseNotes(const QString &language);
-    Q_INVOKABLE void dismissReleaseNotes();
 
     bool inverted() const;
     bool automaticUpdates() const;
@@ -82,8 +80,6 @@ private:
     QString openError_;
     bool inverted_ = false;
     bool updateBusy_ = false;
-    bool releaseNotesPending_ = false;
-    bool automaticUpdateDeferred_ = false;
     QFileSystemWatcher *watcher_ = nullptr;
     QTimer *debounceTimer_ = nullptr;
     QTimer *inversionTimer_ = nullptr;

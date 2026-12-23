@@ -146,7 +146,7 @@ StatsBridge::~StatsBridge()
     if (updateWorker_) {
         updateWorker_->disconnect(this);
         if (updateWorker_->isRunning())
-            updateWorker_->wait(5000);
+            updateWorker_->wait(12000);
     }
     if (context_)
         bs_context_close(context_);
@@ -354,26 +354,6 @@ QString StatsBridge::lastError() const
     return lastError_;
 }
 
-QString StatsBridge::releaseNotes(const QString &language)
-{
-    const QByteArray name = language.toUtf8();
-    const char *notes = bs_update_release_notes(name.constData());
-    releaseNotesPending_ = notes && *notes;
-    return releaseNotesPending_ ? QString::fromUtf8(notes) : QString();
-}
-
-void StatsBridge::dismissReleaseNotes()
-{
-    if (!releaseNotesPending_)
-        return;
-    bs_update_mark_release_notes_seen();
-    releaseNotesPending_ = false;
-    if (automaticUpdateDeferred_) {
-        automaticUpdateDeferred_ = false;
-        QTimer::singleShot(0, this, &StatsBridge::automaticUpdate);
-    }
-}
-
 void StatsBridge::setUpdateState(const char *state)
 {
     updateState_ = QString::fromLatin1(state);
@@ -423,7 +403,10 @@ void StatsBridge::checkForUpdates(bool automatic)
     res->info.error = 0;
     res->info.detail[0] = '\0';
 
-    if (!automatic && !bs_update_connect_prompt()) {
+    if (automatic) {
+        if (!bs_update_network_connected())
+            return;
+    } else if (!bs_update_connect_prompt()) {
         update_.error = BS_UPDATE_ERR_NETWORK;
         qstrncpy(update_.detail, "Wi-Fi is not connected",
                  sizeof(update_.detail));
@@ -431,8 +414,6 @@ void StatsBridge::checkForUpdates(bool automatic)
         return;
     }
 
-    const int connectMode = automatic ? BS_UPDATE_CONNECT_SILENT
-                                      : BS_UPDATE_CONNECT_NONE;
     updateBusy_ = true;
     if (!automatic) {
         setUpdateState("checking");
@@ -440,8 +421,8 @@ void StatsBridge::checkForUpdates(bool automatic)
         emit updateChanged();
     }
 
-    QThread *worker = new FunctionThread([res, connectMode] {
-        res->result = bs_update_check(&res->info, connectMode);
+    QThread *worker = new FunctionThread([res] {
+        res->result = bs_update_check(&res->info, BS_UPDATE_CONNECT_NONE);
     });
     updateWorker_ = worker;
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
@@ -468,10 +449,6 @@ void StatsBridge::checkForUpdates(bool automatic)
 
 void StatsBridge::automaticUpdate()
 {
-    if (releaseNotesPending_) {
-        automaticUpdateDeferred_ = true;
-        return;
-    }
     if (updateBusy_)
         return;
     if (automaticUpdates())

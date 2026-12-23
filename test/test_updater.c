@@ -73,7 +73,7 @@ void *QuickDownloadExt3(const char *url, int *size, int timeout,
     /* Update checker must ONLY query the GitHub releases/latest metadata endpoint. */
     assert(strstr(url, "releases/latest") != NULL);
     assert(strstr(url, TEST_REPO) != NULL);
-    assert(timeout == 20);
+    assert(timeout == 10);
     *size = (int)strlen(mock_release_json);
     char *data = malloc((size_t)*size);
     assert(data != NULL);
@@ -183,7 +183,6 @@ int main(void)
 
     mkdir("/tmp/bs_update_test", 0755);
     unlink("/tmp/bs_update_test/updates-disabled");
-    unlink("/tmp/bs_update_test/release-notes-seen");
     assert(bs_update_auto_enabled());
     assert(bs_update_set_auto_enabled(0) == 0);
     assert(!bs_update_auto_enabled());
@@ -208,13 +207,21 @@ int main(void)
     mkdir("/tmp/bs_update_install/applications/beyondstats", 0755);
     write_current("f65");
 
-    /* Retry on transient failure + detect beyondstats-f66 > f65 */
+    /* Download error fails cleanly without dropping Wi-Fi (no NetDisconnect) */
     failures_remaining = 1;
     memset(&info, 0, sizeof(info));
+    assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE) == BS_UPDATE_ERR_DOWNLOAD);
+    assert(download_count == 1);
+    assert(disconnect_count == 0);
+    assert(silent_connect_count == 0);
+
+    /* Successful check detects beyondstats-f66 > f65 */
+    failures_remaining = 0;
+    download_count = 0;
+    memset(&info, 0, sizeof(info));
     assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE) == BS_UPDATE_AVAILABLE);
-    assert(download_count == 2);
-    assert(disconnect_count == 1);
-    assert(silent_connect_count == 1);
+    assert(download_count == 1);
+    assert(disconnect_count == 0);
     assert(strcmp(info.latest_version, "beyondstats-f66") == 0);
 
     /* Up-to-date when current is f66 and latest tag is beyondstats-f66 */
@@ -245,10 +252,6 @@ int main(void)
     assert(download_count == 0);
     assert(silent_connect_count == 1);
     assert(prompt_connect_count == 0);
-
-    /* Release notes stay disabled when BEYONDSTATS_RELEASE_NOTES_VERSION is empty */
-    assert(!bs_update_release_notes_pending());
-    assert(bs_update_release_notes("en") == NULL);
 
     puts("all updater tests ok");
     return 0;

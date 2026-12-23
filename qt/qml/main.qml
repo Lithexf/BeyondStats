@@ -12,18 +12,9 @@ Window {
     color: GlobalValues.defaultBackgroundColor
     title: "BeyondStats"
 
-    Component.onCompleted: {
-        releaseNotesDialog.message = stats.releaseNotes(deviceLang)
-        releaseNotesDialog.visible = releaseNotesDialog.message !== ""
-    }
-
     function dismissTopDialog() {
         if (restartDialog.visible) {
             restartDialog.dismiss()
-            return true
-        }
-        if (releaseNotesDialog.visible) {
-            releaseNotesDialog.dismiss()
             return true
         }
         if (updateDialog.visible) {
@@ -215,8 +206,7 @@ Window {
         target: stats
 
         function onUpdateChanged() {
-            if (stats.updateState === "available" && !settingsDialog.visible
-                    && !releaseNotesDialog.visible)
+            if (stats.updateState === "available" && !settingsDialog.visible)
                 updateDialog.visible = true
         }
 
@@ -255,46 +245,6 @@ Window {
     }
 
     PanelDialog {
-        id: releaseNotesDialog
-
-        property string message: ""
-        title: Tr.t("Neu in BeyondStats %1", "What's new in BeyondStats %1")
-                 .arg(stats.currentVersion)
-
-        onDismissed: {
-            stats.dismissReleaseNotes()
-            if (stats.updateState === "available" && !settingsDialog.visible)
-                updateDialog.visible = true
-        }
-
-        StyledText {
-            width: parent.width
-            styledFont: FontStyles.Body
-            color: GlobalValues.defaultTextColor
-            wrapMode: Text.Wrap
-            text: releaseNotesDialog.message
-        }
-
-        footer: Rectangle {
-            width: parent.width
-            height: Global.dp(48)
-            color: GlobalValues.defaultTextColor
-
-            StyledText {
-                anchors.centerIn: parent
-                styledFont: FontStyles.BodyLBold
-                color: GlobalValues.defaultBackgroundColor
-                text: Tr.t("Verstanden", "Got it")
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: releaseNotesDialog.dismiss()
-            }
-        }
-    }
-
-    PanelDialog {
         id: updateDialog
 
         title: Tr.t("Neue Version verfügbar", "New version available")
@@ -304,8 +254,8 @@ Window {
             styledFont: FontStyles.Body
             color: GlobalValues.defaultTextColor
             wrapMode: Text.Wrap
-            text: Tr.t("Version %1 ist auf GitHub verfügbar (github.com/Lithexf/BeyondStats).\n\nLade die neue Version dort herunter, um BeyondStats per USB zu aktualisieren.",
-                       "Version %1 is available on GitHub (github.com/Lithexf/BeyondStats).\n\nDownload the new version there to update BeyondStats via USB.").arg(stats.latestVersion)
+            text: Tr.t("Neue Version (%1) verfügbar.\n\nLink:\ngithub.com/Lithexf/BeyondStats",
+                       "New version (%1) is available.\n\nCheck the following link:\ngithub.com/Lithexf/BeyondStats").arg(stats.latestVersion)
         }
 
         footer: Rectangle {

@@ -31,45 +31,6 @@ exit 127
 SCRIPT
 chmod +x "$release/beyondstats-qt-softfp"
 printf 'version=v1\n' > "$release/manifest"
-cp packaging/activate-release "$tmp/applications/beyondstats/activate-release"
-chmod +x "$tmp/applications/beyondstats/activate-release"
-BEYONDSTATS_BASE="$tmp/applications/beyondstats" \
-    sh "$tmp/applications/beyondstats/activate-release" v1 >/dev/null
-if BEYONDSTATS_BASE="$tmp/applications/beyondstats" \
-    sh "$tmp/applications/beyondstats/activate-release" ../escape >/dev/null 2>&1; then
-    echo "invalid release was activated" >&2
-    exit 1
-fi
-if BEYONDSTATS_BASE="$tmp/applications/beyondstats" \
-    sh "$tmp/applications/beyondstats/activate-release" .. >/dev/null 2>&1; then
-    echo "dot release was activated" >&2
-    exit 1
-fi
-for bad_name in -v1 _v1 v1..2; do
-    if BEYONDSTATS_BASE="$tmp/applications/beyondstats" \
-        sh "$tmp/applications/beyondstats/activate-release" "$bad_name" >/dev/null 2>&1; then
-        echo "unsafe release name was activated: $bad_name" >&2
-        exit 1
-    fi
-done
-# Reject a directory posing as an executable release binary
-bad_dir_rel="$tmp/applications/beyondstats/releases/vbad"
-mkdir -p "$bad_dir_rel/beyondstats-qt-softfp"
-cp "$release/beyondstats-inkview-softfp" "$release/beyondstats-inkview-hardfp" "$bad_dir_rel/"
-printf 'version=vbad\n' > "$bad_dir_rel/manifest"
-if BEYONDSTATS_BASE="$tmp/applications/beyondstats" \
-    sh "$tmp/applications/beyondstats/activate-release" vbad >/dev/null 2>&1; then
-    echo "directory binary was activated" >&2
-    exit 1
-fi
-rm -rf "$bad_dir_rel"
-printf 'version=v2\n' > "$release/manifest"
-if BEYONDSTATS_BASE="$tmp/applications/beyondstats" \
-    sh "$tmp/applications/beyondstats/activate-release" v1 >/dev/null 2>&1; then
-    echo "mismatched manifest was activated" >&2
-    exit 1
-fi
-printf 'version=v1\n' > "$release/manifest"
 
 run_launcher() {
     status=0

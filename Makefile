@@ -123,9 +123,9 @@ fuzz-smoke:
 # Full local quality gate (tripwires, host tests, ASan/UBSan, fuzz smoke, shell syntax).
 check:
 	sh tools/check.sh
-	sh -n packaging/BeyondStats.app packaging/activate-release test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh
+	sh -n packaging/BeyondStats.app test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh
 	@if command -v shellcheck >/dev/null 2>&1; then \
-	  shellcheck packaging/BeyondStats.app packaging/activate-release test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh; \
+	  shellcheck packaging/BeyondStats.app test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh; \
 	fi
 	$(MAKE) test
 	$(MAKE) test-asan
@@ -158,8 +158,6 @@ hardfp:
 package: qt hardfp
 	@test -x packaging/BeyondStats.app || { \
 	  echo "packaging/BeyondStats.app is missing or not executable" >&2; exit 1; }
-	@test -x packaging/activate-release || { \
-	  echo "packaging/activate-release is missing or not executable" >&2; exit 1; }
 	@case "$(PACKAGE_VERSION)" in \
 	  [A-Za-z0-9]*) case "$(PACKAGE_VERSION)" in \
 	    *[!A-Za-z0-9._-]*|*..*) echo "Invalid PACKAGE_VERSION: $(PACKAGE_VERSION)" >&2; exit 1;; \
@@ -176,8 +174,6 @@ package: qt hardfp
 	cp build-qt/beyondstats-qt-softfp build-qt/beyondstats-inkview-softfp \
 	  build-hardfp/beyondstats-inkview-hardfp "$(PACKAGE_RELEASE)/"
 	chmod +x "$(PACKAGE_ROOT)/applications/BeyondStats.app" "$(PACKAGE_RELEASE)"/*
-	cp packaging/activate-release "$(PACKAGE_ROOT)/applications/beyondstats/activate-release"
-	chmod +x "$(PACKAGE_ROOT)/applications/beyondstats/activate-release"
 	printf '%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_ROOT)/applications/beyondstats/current"
 	printf 'version=%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_RELEASE)/manifest"
 	cd "$(PACKAGE_RELEASE)" && { \
@@ -185,7 +181,6 @@ package: qt hardfp
 	  if command -v sha256sum >/dev/null 2>&1; then H="sha256sum"; else H="shasum -a 256"; fi; \
 	  $$H beyondstats-qt-softfp beyondstats-inkview-softfp beyondstats-inkview-hardfp manifest > SHA256SUMS; \
 	  printf '%s  BeyondStats.app\n' "$$($$H ../../../BeyondStats.app | awk '{print $$1}')" > SCRIPTS.SHA256; \
-	  printf '%s  activate-release\n' "$$($$H ../../activate-release | awk '{print $$1}')" >> SCRIPTS.SHA256; \
 	}
 	cp packaging/INSTALL.txt "$(PACKAGE_ROOT)/INSTALL.txt"
 	cd "$(PACKAGE_ROOT)" && zip -qr "../BeyondStats-$(PACKAGE_VERSION).zip" INSTALL.txt applications
@@ -202,8 +197,6 @@ deploy: package
 	  "$(DEVICE)/applications/beyondstats/releases/"
 	cp "$(PACKAGE_ROOT)/applications/beyondstats/current" \
 	  "$(DEVICE)/applications/beyondstats/current"
-	cp "$(PACKAGE_ROOT)/applications/beyondstats/activate-release" \
-	  "$(DEVICE)/applications/beyondstats/activate-release"
 	rm -f "$(DEVICE)/applications/._BeyondStats.app"
 	sync
 
