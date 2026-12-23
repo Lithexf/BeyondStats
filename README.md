@@ -74,7 +74,7 @@ and open BeyondStats once after a reboot to start tracking manually.
 ## Versioning
 
 Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
-**BeyondStats-f90** was built from commit 90 (`Fork + 90`). On your reader,
+**BeyondStats-f97** was built from commit 97 (`Fork + 97`). On your reader,
 the app always appears simply as **BeyondStats**.
 
 ## Project layout

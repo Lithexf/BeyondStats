@@ -1,0 +1,6 @@
+Release: BeyondStats-f97
+Build commit: c9e88c8
+Version in manifest/current: f97
+Version rationale: Built from commit 97 (Fork + 97). App display name remains BeyondStats.
+Package ZIP: BeyondStats-f97.zip
+Package ZIP SHA-256: 160fc091984d8a1488c90c387968d3f17a419fefa15ccf4d7f8b3ae3e9f4a894

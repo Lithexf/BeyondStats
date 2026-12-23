@@ -7,6 +7,51 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f97` live build & second-opinion hardening (`17394b4`, `c9e88c8`)
+
+- **8 verified fixes from external second-opinion review (`17394b4`):**
+  - `src/daemon.c`: verified `(st_dev, st_ino)` after `flock()` in both
+    `acquire_pidfile()` and `cleanup_stale_pidfile()` to close the concurrent
+    unlink/recreate PID-file inode race.
+  - `src/tracker.c`: prevented re-adopting an existing session row from
+    rewinding `end_time` backwards or doing an unnecessary flash write when
+    `s->position_ts <= lat_end`; guarded `PRAGMA user_version = 1` against
+    downgrading newer schema versions.
+  - `src/stats_model.c`: aligned `add_finished_book_hour_allocation()` with
+    `enrich_finished_book()` to prefer live `source->npage` from
+    `explorer-3.db` over cached `stats.db` so Streak and Completed hours stay
+    identical across font-size/page-count changes.
+  - `src/stats_db.c`: added `date(end_time,'unixepoch','localtime') <= date('now','localtime')`
+    to `logical_session_stats()`, `stats_overall()` pace, `stats_book_progress()`,
+    `stats_book_activity()` reading days, and `stats_book_span_dates()`.
+  - `qt/src/stats_bridge.{h,cpp}` + `qt/qml/main.qml`: added dedicated
+    `updateAvailablePrompt()` signal + `updateDialog.z: 11` so manual
+    **Settings → Check now** displays the GitHub update popup above Settings
+    and dismissed popups never re-open on unrelated `updateChanged()` signals;
+    checked `BEYONDSTATS_OTA=off` before prompting for Wi-Fi.
+  - `src/updater.c`: fixed `v2.0.0+` semver vs `f<N>` ordering in
+    `bs_update_version_compare()`, parsed the in-memory `QuickDownloadExt3`
+    JSON directly without writing/unlinking temp flash files, and cleared
+    `info->current_version` on error in `bs_update_read_current()`.
+  - `src/app_icons.c`: checked all `$.view.groups[*].apps` arrays so moving
+    BeyondStats into another desktop folder does not duplicate it into group 0.
+  - `packaging/BeyondStats.app`, `inkview/main.c`, `qt/qml/StreakTab.qml`:
+    atomic temp-file + `cmp -s` + `mv` fallback in `move_file_safe()`,
+    `SetClip` bounds on InkView Completed detail title/author, surfaced
+    `autostart.message` when disabled, singular `1 LESETAG IN` / `1 READING DAY IN`,
+    removed dead `current_year`/`current_month`, and UTC-based DST-safe
+    day-of-year calculation in `StreakTab.qml`.
+  - *(Note: review item #1 regarding `src/autostart.c` `trim()` was verified as
+    a false positive — the C string literal uses single-backslash `[! \t]`,
+    emitting an actual ASCII TAB byte `0x09`.)*
+- **`BeyondStats-f97` live bundle:**
+  - Archived `BeyondStats-f90` to `to_install/archive/BeyondStats-f90/`
+    (`c9e88c8`) and built all three ARM EABI5 binaries from commit 97 rootlessly
+    via `bwrap`.
+  - Populated `to_install/live/` with `BeyondStats-f97.zip` (SHA-256
+    `160fc091984d8a1488c90c387968d3f17a419fefa15ccf4d7f8b3ae3e9f4a894`),
+    regenerated `docs/repomix-output.xml`, and passed full `make check`.
+
 ## `BeyondStats-f90` shippable live build & full Audit 5 closure (2026-12-23, `408c478`..`cdb8751`)
 
 - **Closed all remaining Audit 5 MEDIUM/LOW items (`AUD-304`, `AUD-306`, `AUD-307`, `AUD-106`):**
