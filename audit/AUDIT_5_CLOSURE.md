@@ -72,7 +72,7 @@ All checks executed directly on `HEAD` (`cdb8751` / `d534efe`):
    - ZIP integrity (`zipfile.testzip()`): clean
    - Package ZIP SHA-256: `41c44ac708706b0d08688b5d1138ef2af84f76e434f31292ebacecb53aa6706c`
 9. **Security Scan (`repomix` / Secretlint) — PASS**
-   - 70 tracked source/doc files scanned (`docs/repomix-output.md`): zero suspicious secrets detected
+   - 70 tracked source/doc files scanned (`docs/repomix-output.xml`): zero suspicious secrets detected
 
 ---
 
