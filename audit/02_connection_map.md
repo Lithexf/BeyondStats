@@ -1,6 +1,6 @@
 # Phase 1B — Connection Map
 
-Updated in place at `65078f3` (2026-12-23; replaces Audit 3 map).
+Updated in place at `eccbfe9` (2026-12-23; replaces Audit 4 map).
 
 ## End-to-End Runtime Topology
 
@@ -10,9 +10,9 @@ flowchart TD
     FW -->|"Open EPUB/FB2/CBZ"| HANDLER["system/bin/beyondstats-handler.app"]
     FW <-->|"Read/Write"| EXPDB[("system/explorer-3/explorer-3.db")]
 
-    LAUNCH -->|"1. Legacy migration (pbreadstats -> beyondstats)"| STATSDB[("system/beyondstats/beyondstats.db")]
+    LAUNCH -->|"1. Coupled legacy migration (pbreadstats -> beyondstats)"| STATSDB[("system/beyondstats/beyondstats.db")]
     LAUNCH -->|"2. Spawn --daemon"| DAEMON["beyondstats-inkview-* --daemon"]
-    LAUNCH -->|"3. Run --prepare"| PREP["beyondstats-inkview-* --prepare"]
+    LAUNCH -->|"3. Run --prepare (exports BEYONDSTATS_PREPARED=1)"| PREP["beyondstats-inkview-* --prepare"]
     LAUNCH -->|"4a. softfp + crash-guard ok"| QT["beyondstats-qt-softfp"]
     LAUNCH -->|"4b. hardfp or Qt fallback"| IV["beyondstats-inkview-{softfp,hardfp}"]
 
@@ -22,51 +22,45 @@ flowchart TD
     PREP -->|"bs_icons_install()"| VIEWJSON["system/config/desktop/view.json + icons/*.bmp"]
     PREP -->|"bs_autostart_prepare()"| EXTCFG["system/config/extensions.cfg + handler"]
 
-    DAEMON -->|"Read-only + inotify + /proc scan"| EXPDB
-    DAEMON -->|"Write sessions & books (TRUNCATE)"| STATSDB
+    DAEMON -->|"Read-only + inotify + /proc scan + exe handoff"| EXPDB
+    DAEMON -->|"Write sessions & books (TRUNCATE, sleep-break split)"| STATSDB
 
-    QT -->|"ensureRegistered() [duplicate]"| VIEWJSON
-    QT -->|"StatsBridge -> stats_model.c"| STATSDB
+    QT -->|"StatsBridge -> stats_model.c (RO preferred)"| STATSDB
     QT -->|"StatsBridge -> stats_model.c (RO)"| EXPDB
-    QT -->|"FunctionThread -> updater.c"| GH["GitHub Releases API (Lithexf/BeyondStats)"]
+    QT -->|"Main-thread prompt + FunctionThread -> updater.c (check-only)"| GH["GitHub Releases API (Lithexf/BeyondStats)"]
 
-    IV -->|"bs_icons_install() [duplicate]"| VIEWJSON
-    IV -->|"stats_model.c"| STATSDB
+    IV -->|"stats_model.c (RO preferred)"| STATSDB
     IV -->|"stats_model.c (RO)"| EXPDB
-    IV -->|"Synchronous -> updater.c"| GH
-
-    GH -->|"BROKEN: tag/version/asset mismatch (AUD-201)"| ACT["applications/beyondstats/activate-release"]
-    ACT -->|"Atomic rename"| CUR["applications/beyondstats/current"]
+    IV -->|"Synchronous -> updater.c (check-only)"| GH
 ```
 
 ## Module Dependency & Layering Table
 
 | Layer | Module | Depends On | Issues / Notes |
 |---|---|---|---|
-| Launcher | `packaging/BeyondStats.app` | `current`, `releases/<ver>/*`, `system/beyondstats` | Legacy recovery can copy orphaned `-wal`/`-shm` onto existing `beyondstats.db` (AUD-203); never reads `previous` pointer (AUD-104); runs `--prepare` then UI calls `bs_icons_install()` again (AUD-212) |
-| Activator | `packaging/activate-release` | `releases/<ver>/{manifest, 3 ELFs}`, `current` | Atomic temp+sync+rename; clean |
-| Core DB & Daemon | `src/daemon.c`, `src/tracker.c`, `src/stats_db.c`, `src/paths.c`, `src/db_util.h` | `vendor/sqlite3.c`, `/proc`, `inotify` | Clean separation; `CLOCK_BOOTTIME` restored (`50e179e`); `tracker_open_readonly()` unused in production |
-| Core Model | `src/stats_model.c` | `stats_db.c`, `tracker.c`, `bs_validate.c`, `db_util.h`, `vendor/miniz.c`, `vendor/sqlite3.c` | **God module (2,305 L):** mixes SQL analytics, cover extraction (ZIP/XML/gzip/base64), and filesystem caching; severe N+1 + per-book `explorer-3.db` reopen on Streak/Completed (AUD-116) |
-| Core OTA | `src/updater.c`, `src/sha256.c` | `daemon.h`, `vendor/miniz.c`, `vendor/sqlite3.c`, InkView `dlsym` Wi-Fi APIs, `activate-release` | **Broken version/tag/asset contract with `f65`/`beyondstats-f66` (AUD-201)**; `bs_update_verify_signature()` no-op (AUD-105); `sleep(2)` restart (AUD-104) |
-| Core System Setup | `src/autostart.c`, `src/file_handler_config.c`, `src/app_icons.c` | `daemon.h`, `app_icons_data.h`, `vendor/sqlite3.c` | `app_icons.c` `clean_sql` breaks on missing/empty/malformed `view.groups` (AUD-202); legacy `betterstats-handler.app` triggers `BS_READER_OTHER` (AUD-112) |
-| Unused Foundations | `src/bs_log.c`, `src/bs_time.c`, `src/bs_check.h` | `daemon.h` / `sqlite3.h` | Linked into all 3 binaries with zero production callers (AUD-108) |
-| Qt Frontend | `qt/src/{main,stats_bridge,inkview_bridge,installer}.cpp`, `qt/qml/*.qml` | Core C libs, firmware Qt 6.8.2 & `com.pocketbook.controls`, `libinkview.so` | Eager 4-tab startup loads before `BEYONDSTATS_READY_FILE` (AUD-204); unjoined OTA `FunctionThread` on exit & `NetConnect2` from worker thread (AUD-208); `dayDialog` not refreshed on `dataChanged` |
-| InkView Frontend | `inkview/main.c`, `inkview/hardfp_stubs.c` | Core C libs, `libinkview.so` | **God module (2,705 L):** Overview tap hit-test drifted 12 dp (AUD-205); Completed dialog index shifts on live reload (AUD-206); UTF-8 initial truncation (AUD-209) |
+| Launcher | `packaging/BeyondStats.app` | `current`, `releases/<ver>/*`, `system/beyondstats` | Coupled legacy DB+WAL+SHM & `covers/` migration; exports `BEYONDSTATS_PREPARED=1`; clean |
+| Activator (Unused) | `packaging/activate-release` | `releases/<ver>/{manifest, 3 ELFs}`, `current` | No runtime caller after Wi-Fi OTA removal; still packaged by `Makefile` (AUD-307) |
+| Core DB & Daemon | `src/daemon.c`, `src/tracker.c`, `src/stats_db.c`, `src/paths.c`, `src/db_util.h` | `vendor/sqlite3.c`, `bs_validate.c`, `/proc`, `inotify` | `CLOCK_BOOTTIME` + sleep-break sessions + `<= 300 s` logical merge + `>= 60 s` threshold + `stats_book_span_dates()`. **Daemon-restart fallback after sleep break can corrupt Row 1 `end_time` (AUD-301); upgrade handoff PID unlink race untested (AUD-306)** |
+| Core Model | `src/stats_model.c` | `stats_db.c`, `tracker.c`, `bs_validate.c`, `db_util.h`, `vendor/miniz.c`, `vendor/sqlite3.c` | **God module (2,369 L):** N+1 fixed; `tracker_open_readonly()` wired; `days_spent` added. Future-date / `recovered` filter asymmetry across Streak/Calendar (AUD-304); dead `bs_load_year_books()` (AUD-307) |
+| Core Update Check | `src/updater.c` | `daemon.h`, `bs_validate.c`, `vendor/sqlite3.c`, InkView `dlsym` Wi-Fi APIs | Check-only (no ZIP download/extract/install/restart); supports `f<N>`, `beyondstats-f<N>`, `vM.m.p-fork.<N>`, `vM.m.p`. **Worker-thread `reconnect_network()` on retry + 40 s blocking I/O vs 5 s Qt exit wait (AUD-302)** |
+| Core System Setup | `src/autostart.c`, `src/file_handler_config.c`, `src/app_icons.c` | `daemon.h`, `app_icons_data.h`, `vendor/sqlite3.c` | Guarded `view.json` cleanup + conditional `betterstats-handler.app` removal; clean |
+| Qt Frontend | `qt/src/{main,stats_bridge,inkview_bridge,installer}.cpp`, `qt/qml/*.qml` | Core C libs, firmware Qt 6.8.2 & `com.pocketbook.controls`, `libinkview.so` | Lazy-loaded tabs, closeable update popup, refreshed `dayDialog`, Completed detail with author + `daysSpent`. **5 s worker wait hazard (AUD-302); duplicated title in Completed detail (AUD-305); dead `releaseNotesDialog` (AUD-307)** |
+| InkView Frontend | `inkview/main.c`, `inkview/hardfp_stubs.c` | Core C libs, `libinkview.so` | **God module (2,722 L):** Overview tap target, UTF-8 cover initials, Completed reload stability, and Completed detail with author + `days_spent` fixed. Tight bottom padding on small screens in Completed detail (AUD-305); dead `draw_release_dialog()` (AUD-307) |
 
 ## External Interfaces & Data Flows
 
 | External / IPC Target | Call Sites | Failure / Timeout Handling |
 |---|---|---|
-| `explorer-3.db` (firmware library, RO) | `tracker.c`, `stats_model.c` (`bs_open_explorer`) | Read-only open, 5000 ms busy timeout; UI degrades or shows error on missing/corrupt DB |
-| `beyondstats.db` (app history, RW) | `tracker.c` (daemon + `bs_context_open`) | TRUNCATE journal, 5000 ms busy timeout, pre-migration backup (`*.premigrate`); UI opens RW instead of RO |
-| `https://api.github.com/repos/Lithexf/BeyondStats/releases/latest` | `src/updater.c:39,697` via `QuickDownloadExt3`/`QuickDownload` | 20 s timeout, 1 retry + Wi-Fi reconnect, 1 MiB cap; **rejects `f65`/`beyondstats-f66` tags (AUD-201)** |
-| `https://github.com/Lithexf/BeyondStats/releases/download/<v>/BeyondStats-<v>.zip` | `src/updater.c:41,460,1057` | 60 s timeout, 1 retry, 64 MiB cap, size + GitHub SHA-256 + `SHA256SUMS` + `SCRIPTS.SHA256`; **fails against `BeyondStats_f65.zip` (AUD-201)** |
-| `system/config/desktop/view.json` | `src/app_icons.c:168-320` | Backup before first write, atomic temp+fsync+rename; **SQL bug when `groups` missing/malformed (AUD-202)** |
+| `explorer-3.db` (firmware library, RO) | `tracker.c`, `stats_model.c` (`bs_open_explorer`) | Read-only open, 5000 ms busy timeout; UI shows error state on failure |
+| `beyondstats.db` (app history) | `tracker.c` (RW in daemon; RO preferred in `bs_context_open` with `user_version >= 1` check + RW fallback) | TRUNCATE journal, 5000 ms busy timeout, pre-migration backup (`*.premigrate`) |
+| `https://api.github.com/repos/Lithexf/BeyondStats/releases/latest` | `src/updater.c:34, 659` via `QuickDownloadExt3`/`QuickDownload` | 20 s timeout, 1 retry (`reconnect_network()` off-main-thread hazard, AUD-302), 1 MiB cap; read-only JSON tag check only |
+| `system/config/desktop/view.json` | `src/app_icons.c:168-327` | Backup before first write, atomic temp+fsync+rename, schema-guarded cleanup |
 | `system/config/extensions.cfg` | `src/autostart.c`, `src/file_handler_config.c` | Backup before first write, atomic `O_EXCL`+fsync+rename, preserves KOReader/other readers |
-| Reboot IPC (`iv_ipc_request(MSG_REBOOT, ...)`) | `qt/src/inkview_bridge.cpp:39`, `inkview/main.c:2126` | Triggered only after user confirms Restart dialog when disabling Autostart |
+| Reboot IPC (`iv_ipc_request(MSG_REBOOT, ...)`) | `qt/src/inkview_bridge.cpp:39`, `inkview/main.c:2136` | Triggered only after user confirms Restart dialog when disabling Autostart |
 
-## Build / CI / Release Pipeline Connections
+## Build / Local Quality Gate / Release Connections
 
-- **Local build:** `Makefile` → `make sdk` (sparse clone pinned `pocketbook-sdk-qt6` commit `754e436`) → `make qt` (pinned `ghcr.io/fstanis/pocketbook-sdk-qt6-builder@sha256:...` → `CMakeLists.txt`) + `make hardfp` (`tools/check_hardfp_symbols.sh` + pinned `debian:bookworm-slim` armhf cross-gcc) → `make package` (produces `build-package/BeyondStats-$(PACKAGE_VERSION).zip`).
-- **CI:** **NONE** — `.github/workflows/ci.yml` was removed in `6a635dd`.
-- **Release pipeline drift:** `VERSION` (`f65`) → `Makefile` builds `BeyondStats-f65.zip` (hyphen) → manually renamed in `1cd4f3d` to `to_install/live/BeyondStats_f65.zip` (underscore) → attached to GitHub Draft Release tagged `beyondstats-f66` — incompatible with `src/updater.c` at every link (AUD-201).
+- **Local quality gate:** `make check` → `sh tools/check.sh` (9 tripwires + hardfp stub check) → `sh -n` → optional `shellcheck` → `make test` → `make test-asan` → `make fuzz-smoke`.
+- **Cross-build:** `make sdk` + `make qt` + `make hardfp` + `make package` (Docker in `Makefile`, or rootless `bwrap` against `~/.cache/beyondstats-toolchains/{qt6,bookworm}`).
+- **CI:** Intentionally disabled (owner decision D5).
+- **Packaging discrepancy (AUD-303):** `Makefile:191` produces `BeyondStats-$(PACKAGE_VERSION).zip` (hyphen), while `to_install/live/` uses `BeyondStats_f75.zip` (underscore) and currently lags `HEAD` by 4 commits (`7fe6641` vs `eccbfe9`).
