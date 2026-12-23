@@ -53,8 +53,8 @@ release it until these checks pass:
 5. Check restart caching, display names, and G-sensor rotation.
 
 KOReader may rewrite the user `extensions.cfg` when its associations change and
-remove the BeyondStats hook. The intended recovery is that the next Better
-Stats launch repairs only its own entry; this still needs the device test.
+remove the BeyondStats hook. The intended recovery is that the next BeyondStats
+launch repairs only its own entry; this still needs the device test.
 Also, when KOReader precedes the handler, a normal tap starts KOReader directly,
 so the BeyondStats handler and daemon do not run for that opening.
 

@@ -475,7 +475,7 @@ Window {
             wrapMode: Text.Wrap
             text: settingsDialog.status.thirdPartyReader !== 0
                 ? settingsDialog.status.enabled === true
-                  ? Tr.t("Der andere Reader bleibt Standard. Der Better-Stats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
+                  ? Tr.t("Der andere Reader bleibt Standard. Der BeyondStats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
                          "The other reader remains the default. The BeyondStats handler is also installed before the stock reader.")
                   : Tr.t("Der andere Reader bleibt Standard. Beim Aktivieren bleibt seine Zuordnung unverändert.",
                          "The other reader remains the default. Enabling leaves its association unchanged.")

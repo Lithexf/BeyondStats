@@ -1,6 +1,8 @@
 #ifndef DB_UTIL_H
 #define DB_UTIL_H
 
+#include "bs_validate.h"
+
 #include <sqlite3.h>
 #include <string.h>
 
@@ -24,25 +26,9 @@ static inline int bs_days_in_month(int year, int month)
 static inline int bs_parse_date(const char *text, int *year, int *month,
                                 int *day)
 {
-    int i;
-    if (!text || strlen(text) != 10 || text[4] != '-' || text[7] != '-')
+    if (!text)
         return 0;
-    for (i = 0; i < 10; ++i)
-        if (i != 4 && i != 7 && (text[i] < '0' || text[i] > '9'))
-            return 0;
-    int y = (text[0] - '0') * 1000 + (text[1] - '0') * 100
-          + (text[2] - '0') * 10 + text[3] - '0';
-    int m = (text[5] - '0') * 10 + text[6] - '0';
-    int d = (text[8] - '0') * 10 + text[9] - '0';
-    if (m < 1 || m > 12 || d < 1 || d > bs_days_in_month(y, m))
-        return 0;
-    if (year)
-        *year = y;
-    if (month)
-        *month = m;
-    if (day)
-        *day = d;
-    return 1;
+    return bs_parse_date_strict(text, strlen(text), year, month, day);
 }
 
 /* Always open the firmware library briefly and read-only. */

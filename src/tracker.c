@@ -238,9 +238,21 @@ int tracker_open_readonly(tracker *t, const char *stats_path,
     }
     sqlite3_busy_timeout(t->stats, 2000);
     sqlite3_stmt *st = NULL;
-    if (sqlite3_prepare_v2(t->stats,
-                           "SELECT 1 FROM sessions LIMIT 0", -1, &st, NULL)
-        != SQLITE_OK) {
+    int user_version = 0;
+    if (sqlite3_prepare_v2(t->stats, "PRAGMA user_version", -1, &st, NULL)
+            != SQLITE_OK
+        || sqlite3_step(st) != SQLITE_ROW) {
+        sqlite3_finalize(st);
+        tracker_close(t);
+        return -1;
+    }
+    user_version = sqlite3_column_int(st, 0);
+    sqlite3_finalize(st);
+    st = NULL;
+    if (user_version < 1
+        || sqlite3_prepare_v2(t->stats,
+                              "SELECT recovered FROM sessions LIMIT 0", -1, &st,
+                              NULL) != SQLITE_OK) {
         sqlite3_finalize(st);
         tracker_close(t);
         return -1;

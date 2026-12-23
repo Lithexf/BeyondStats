@@ -1654,7 +1654,7 @@ static const char *settings_autostart_desc(void)
     int mixed_reader = app.autostart.third_party_reader != BS_READER_NONE;
     if (mixed_reader) {
         return app.autostart.enabled
-            ? tr("Der andere Reader bleibt Standard. Der Better-Stats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
+            ? tr("Der andere Reader bleibt Standard. Der BeyondStats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
                  "The other reader remains the default. The BeyondStats handler is also installed before the stock reader.")
             : tr("Der andere Reader bleibt Standard. Beim Aktivieren bleibt seine Zuordnung unverändert.",
                  "The other reader remains the default. Enabling leaves its association unchanged.");

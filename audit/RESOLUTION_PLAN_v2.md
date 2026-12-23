@@ -1,3 +1,5 @@
+> **Superseded:** This historical Audit 1/v2 plan is superseded by [RESOLUTION_PLAN_4.md](RESOLUTION_PLAN_4.md).
+
 # Better Stats — Resolution Plan v2 (Executor Prompt)
 
 > **How to use this file:** give it, whole, to a fresh coding agent as its task prompt, with the repository checked out at (or descended from) audited revision `d7a94f8eb28210acbbe40935cca48a2f2034f97c`. It is self-contained: the executor needs no memory of the audit. Finding IDs (`AUD-###`) refer to `AUDIT_REPORT.md`, but every work package restates what it needs.

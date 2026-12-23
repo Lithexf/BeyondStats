@@ -88,18 +88,17 @@ applications/beyondstats/releases/<version>/
   SCRIPTS.SHA256
 ```
 
-The on-device updater reads the latest stable GitHub release (configurable at
-build time via `BEYONDSTATS_GITHUB_REPO`, defaulting to
-`Lithexf/BeyondStats`) and expects an asset named exactly
-`BeyondStats-<tag>.zip`. It requires and verifies the asset size and GitHub
-SHA-256 digest, stages the entire new release directory and scripts on the
-target filesystem, sets `0755` permissions, validates `SHA256SUMS` (all three
-binaries and `manifest`) and `SCRIPTS.SHA256` (`BeyondStats.app` and
-`activate-release`), backs up existing scripts, then runs
-`activate-release <version>`. The helper rechecks the release name, manifest and
-all three executable files, then syncs and atomically renames a temporary
-`current` file. On activation failure the previous scripts and `current` pointer
-are rolled back cleanly.
+The on-device update checker queries the latest stable GitHub release
+(configurable at build time via `BEYONDSTATS_GITHUB_REPO`, defaulting to
+`Lithexf/BeyondStats`) when Wi-Fi is available. If a newer version is found,
+BeyondStats shows a closeable notification popup directing the user to download
+the release ZIP from GitHub and install it manually via USB. BeyondStats does
+not download, extract, or install packages over Wi-Fi.
+
+When packaging via `make package`, the build generates `manifest`, `SHA256SUMS`
+(all three binaries and `manifest`), and `SCRIPTS.SHA256` (`BeyondStats.app`
+and `activate-release`) alongside `packaging/activate-release` for release
+integrity verification.
 
 ## Deploy (development)
 
@@ -113,11 +112,12 @@ make deploy DEVICE=/mnt/pb710   # override mount point on Linux/WSL
 ## Tests
 
 ```bash
-make test
+make check   # full local gate: tripwires, shell syntax, host tests, ASan/UBSan, fuzz smoke
+make test    # host tests only
 ```
 
 Builds and runs the tracker, daemon singleton, daemon integration, file-handler
-parser, Autostart preference, shared statistics model, updater release
+parser, Autostart preference, shared statistics model, update-check release
 parser/settings and dispatcher/activation checks on the host. No device is
 needed.
 

@@ -27,10 +27,7 @@ pocketbook_add_app(BeyondStats
     src/autostart.c
     src/app_icons.c
     src/updater.c
-    src/sha256.c
-    src/bs_log.c
     src/bs_validate.c
-    src/bs_time.c
     vendor/sqlite3.c
     vendor/miniz.c
   QRC qt/qml/beyondstats.qrc
@@ -60,10 +57,7 @@ add_executable(BeyondStatsInkView
   src/autostart.c
   src/app_icons.c
   src/updater.c
-  src/sha256.c
-  src/bs_log.c
   src/bs_validate.c
-  src/bs_time.c
   vendor/sqlite3.c
   vendor/miniz.c
 )

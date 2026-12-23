@@ -1,9 +1,49 @@
 # BeyondStats — Engineering Handover
 
-**Date:** 2026-12-22  
-**Repository:** `C:\Users\marti\Desktop\programming\ebook`  
-**Plans:** [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1) and
-[audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (v2)
+**Date:** 2026-12-23  
+**Repository:** `https://github.com/Lithexf/BeyondStats`  
+**Plans:** [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (current),
+[audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
+[audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
+
+## Audit 4 remediation — WP-01 through WP-05 (2026-12-23)
+
+Executed [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) under locked
+owner decisions D1–D5:
+
+- **WP-01 (Check-only updater, D1 & D4):** removed all Wi-Fi ZIP download,
+  extraction, staging, activation, signature stub, and restart code from
+  `src/updater.{h,c}`, Qt, and InkView. Kept only read-only GitHub Releases
+  version checks when Wi-Fi is available, displaying a closeable popup directing
+  the user to `github.com/Lithexf/BeyondStats` for manual USB updates. Fixed
+  `f<N>` / `beyondstats-f<N>` / `vM.m.p-fork.<N>` version parsing and
+  `QThread` shutdown/main-thread Wi-Fi prompt safety (`AUD-208`).
+- **WP-02 (Migration & legacy cleanup, D3):** hardened `src/app_icons.c`
+  `view.json` legacy cleanup (`ENOENT` guard, array guards, integer group
+  ordering); coupled legacy `-wal`/`-shm` migration in `packaging/BeyondStats.app`
+  to whether `betterstats.db` moved and added legacy `covers/` recovery; added
+  automatic `betterstats-handler.app` cleanup in `src/autostart.c` once
+  `BetterStats.app` is deleted.
+- **WP-03 (Performance):** lazy-loaded Qt tabs (`if (visible) refresh()`),
+  eliminated per-book `explorer-3.db` reopens in Completed, and replaced N+1
+  SQLite queries in `bs_load_year()` with a single grouped query + binary search.
+- **WP-04 (Sessions & UI polish, D2):** unified qualifying reading session
+  threshold to `>= 60` seconds for both `session_count` and `avg_session_min`,
+  excluded recovered rows from `today_secs`, guarded `bs_load_year()` against
+  future dates, added saturating duration sums, fixed InkView Overview arrow hit
+  area (`AUD-205`), Completed page/dialog stability across live reload
+  (`AUD-206`), UTF-8 cover fallback initials (`AUD-209`), Qt Calendar day-dialog
+  refresh, Overview empty-book layout and `h`/`Std` unit, and `BEYONDSTATS_PREPARED=1`
+  deduplication.
+- **WP-05 (Cleanup, local `make check`, & docs, D5):** wired `bs_valid_cache_key`,
+  `bs_parse_date_strict`, and `tracker_open_readonly`; removed dead `bs_log`,
+  `bs_time`, `bs_check`, and unused `sha256` files; fixed remaining
+  `Better-Stats-Handler` / `Better Stats` brand leaks; expanded `fuzz_smoke.c`
+  to `patch_handler_config`; added `make check` local gate (no GitHub Actions
+  CI); synced docs.
+- **Next step for shipping:** rebuild the three ARM ELFs and `to_install/live/`
+  bundle via `make package` on a Docker/bwrap cross-build host when ready to
+  publish the next release.
 
 ## Release 4 (`BeyondStats_f65` / draft `beyondstats-f66`) build & `to_install/` cleanup (2026-12-22, `1cd4f3d`)
 
@@ -184,7 +224,7 @@
 - Old `betterstats-handler.app` and its extensions.cfg references remain on the
   device by design; the owner handles legacy cleanup manually.
 
-## Current State
+## Historical State (v1.5.6-fork.59)
 
 Fork build version: **v1.5.6-fork.59** - BeyondStats rebrand/audit-fix release,
 with the commit-count suffix matching the 59th repository commit. Upstream BetterStats
@@ -401,15 +441,13 @@ Additional checks performed:
 The Linux cross-build and packaging are verified. The following hardware checks
 still need a PocketBook:
 
-1. Copy the files from `to_install/beyondstats-v1.5.6-fork.59/` (`BeyondStats.app`,
-   `beyondstats/` and `icons/`) into the reader's existing `applications` folder. Do NOT
-   install from `to_install/original-upstream-v1.4.5/`, which is only the
-   unmodified upstream reference release. Then run the on-device
-   golden-path smoke test from the end of
-   [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md):
-   install ZIP, verify Overview/Streak metrics, read EPUB/FB2/CBZ, check
-   phantom-time behavior, dark-mode covers, Back-key dialog handling, and OTA
-   installation.
+1. Copy the files from `to_install/live/` (`BeyondStats.app`, `beyondstats/`
+   and `icons/`) into the reader's existing `applications` folder. Do NOT
+   install from `to_install/archive/original-upstream-v1.4.5/`, which is only the
+   unmodified upstream reference release. Then run an on-device smoke test:
+   install via USB, verify Overview/Streak/Calendar/Completed metrics, read
+   EPUB/FB2/CBZ, check phantom-time behavior, dark-mode covers, Back-key dialog
+   handling, and Wi-Fi version-check notification popup.
 2. Specifically exercise the newly wired autostart reader-type enum in Qt and
    InkView settings, since host tests cover the C enum values but not the UI
    presentation.
@@ -445,36 +483,32 @@ all updater tests ok
 all launcher tests ok
 ```
 
-## Local Windows Toolchain Notes
+## Local Windows Toolchain Notes (Historical)
 
-These are environment facts, not repository requirements:
+If running host tests on Windows via MSYS2:
 
-- MSYS2 was installed with Scoop at
-  `C:\Users\marti\scoop\apps\msys2\current`.
-- The MSYS2 root mount was configured with `acl,override` so `chmod`/`X_OK`
+- Configure the MSYS2 root mount with `acl,override` so `chmod`/`X_OK`
   tests work on NTFS.
-- The host suite was run with `MSYS=winsymlinks:nativestrict` so symlink
-  rejection tests create real links.
-- A normal Linux host/CI run does not need any of these MSYS2 adjustments.
+- Run with `MSYS=winsymlinks:nativestrict` so symlink rejection tests create
+  real links.
+- A normal Linux host does not need any of these MSYS2 adjustments.
 
 ## Key Files for the Next Engineer
 
-- [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) — original acceptance
-  criteria and verification commands.
-- [audit/AUDIT_REPORT.md](../audit/AUDIT_REPORT.md) — full finding descriptions.
-- [Makefile](../Makefile) — host tests, cross builds, packaging.
+- [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) — current Audit 4
+  remediation plan and verification criteria.
+- [audit/AUDIT_REPORT_4.md](../audit/AUDIT_REPORT_4.md) — latest full audit findings.
+- [Makefile](../Makefile) — `make check`, host tests, cross builds, packaging.
 - [CMakeLists.txt](../CMakeLists.txt) — Qt/InkView target definitions and vendor
   source list.
-- [src/db_util.h](../src/db_util.h) — shared date/database helpers added in WP-09.
+- [src/db_util.h](../src/db_util.h) — shared date/database helpers.
 - [qt/src/installer.cpp](../qt/src/installer.cpp) and
-  [qt/qml/main.qml](../qt/qml/main.qml) — Qt autostart enum plumbing.
-- [inkview/main.c](../inkview/main.c) — InkView autostart enum usage and rendered
-  settings description.
-- GitHub Actions workflow was removed at the owner's request; use the local
-  `make test` / build targets and the verification commands above.
-- `to_install/README_FIRST.txt` — identifies the fork build vs the original
-  upstream reference bundle; `to_install/beyondstats-v1.5.6-fork.59/README_FIRST.txt`
-  has installation instructions and validation hashes.
+  [qt/qml/main.qml](../qt/qml/main.qml) — Qt autostart enum plumbing and update popup.
+- [inkview/main.c](../inkview/main.c) — InkView UI, autostart enum usage, and update popup.
+- GitHub Actions CI is intentionally not enabled; use the local `make check`
+  and build targets above.
+- `to_install/live/` — latest prebuilt bundle; `to_install/archive/` holds older
+  fork builds and the unmodified upstream v1.4.5 reference.
 
 No known unresolved code item remains from the plan; the open work is on-device
 verification listed above.

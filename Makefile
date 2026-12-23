@@ -1,6 +1,7 @@
 CC       ?= cc
 CFLAGS   ?= -O2 -Wall -Wextra -std=gnu11
 BUILD    ?= build
+VENDOR_BUILD ?= build
 RUN_BUILD = $(if $(filter /%,$(BUILD)),$(BUILD),./$(BUILD))
 ASAN_BUILD ?= build-asan
 
@@ -11,7 +12,7 @@ HARD_FP_IMG := beyondstats-hardfp-builder
 INKVIEW_INCLUDE := third_party/pocketbook-sdk-qt6/sdk/SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local/include
 INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c \
 	  src/daemon.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
-	  src/sha256.c src/bs_log.c src/bs_validate.c src/bs_time.c \
+	  src/bs_validate.c \
 	  vendor/sqlite3.c vendor/miniz.c
 PACKAGE_VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
 PACKAGE_ROOT := build-package/BeyondStats
@@ -45,14 +46,20 @@ sdk:
 	  git -C sdk sparse-checkout set \
 	    SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local
 
-# ---- Host tests: tracker session logic (no device needed) ----
-test:
-	mkdir -p $(BUILD)
+$(VENDOR_BUILD)/sqlite3.o: vendor/sqlite3.c
+	mkdir -p $(VENDOR_BUILD)
 	$(CC) -O2 -std=gnu11 -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
-	  -c vendor/sqlite3.c -o $(BUILD)/sqlite3.o
-	$(CC) -O2 -std=gnu11 -c vendor/miniz.c -o $(BUILD)/miniz.o
-	$(CC) $(CFLAGS) -Ivendor -o $(BUILD)/test_tracker test/test_tracker.c \
-	  src/tracker.c src/stats_db.c $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	  -c vendor/sqlite3.c -o $@
+
+$(VENDOR_BUILD)/miniz.o: vendor/miniz.c
+	mkdir -p $(VENDOR_BUILD)
+	$(CC) -O2 -std=gnu11 -c vendor/miniz.c -o $@
+
+# ---- Host tests: tracker session logic (no device needed) ----
+test: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_tracker test/test_tracker.c \
+	  src/tracker.c src/stats_db.c src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/test_tracker
 	$(CC) $(CFLAGS) -Itest/include -Isrc -Ivendor \
 	  -DSTATS_DIR='"/tmp/bs_daemon_test"' \
@@ -60,7 +67,7 @@ test:
 	  -DLEGACY_PIDFILE='"/tmp/bs_daemon_test/legacy.pid"' \
 	  -DPROC_ROOT='"/tmp/bs_daemon_test/proc"' \
 	  -o $(BUILD)/test_daemon test/test_daemon.c src/daemon.c src/tracker.c src/paths.c \
-	  $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	  src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/test_daemon
 	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_file_handler_config \
 	  test/test_file_handler_config.c src/file_handler_config.c
@@ -77,31 +84,25 @@ test:
 	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_validate \
 	  test/test_validate.c src/bs_validate.c
 	$(RUN_BUILD)/test_validate
-	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_time \
-	  test/test_time.c src/bs_time.c
-	$(RUN_BUILD)/test_time
 	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_icons \
-	  test/test_icons.c src/app_icons.c $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	  test/test_icons.c src/app_icons.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/test_icons
 	$(CC) $(CFLAGS) -Isrc -Ivendor -DSTATS_DIR='"/tmp/bs_model_cache"' \
 	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
 	  -o $(BUILD)/test_consistency test/test_consistency.c \
 	  src/stats_model.c src/tracker.c src/stats_db.c src/bs_validate.c \
-	  $(BUILD)/miniz.o $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/test_consistency
 	$(CC) $(CFLAGS) -DSTATS_DIR='"/tmp/bs_model_cache"' \
 	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
 	  -Isrc -Ivendor -o $(BUILD)/test_stats_model \
 	  test/test_stats_model.c src/stats_model.c src/tracker.c src/stats_db.c \
 	  src/bs_validate.c \
-	  $(BUILD)/miniz.o $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/test_stats_model
-	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_sha256 \
-	  test/test_sha256.c src/sha256.c
-	$(RUN_BUILD)/test_sha256
 	$(CC) $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
 	  -Isrc -Ivendor -o $(BUILD)/test_updater \
-	  test/test_updater.c src/updater.c src/bs_validate.c $(BUILD)/sqlite3.o \
+	  test/test_updater.c src/updater.c src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o \
 	  $(TEST_SQLITE_LIBS) $(TEST_DL_LIBS)
 	$(RUN_BUILD)/test_updater
 	sh test/test_launcher.sh
@@ -112,12 +113,23 @@ test-asan:
 	$(MAKE) test BUILD=$(ASAN_BUILD) \
 	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
 
-# Short deterministic mutation smoke for the fuzz-friendly validators.
+# Short deterministic mutation smoke for the fuzz-friendly validators and parsers.
 fuzz-smoke:
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/fuzz_smoke \
-	  test/fuzz/fuzz_smoke.c src/bs_validate.c
+	  test/fuzz/fuzz_smoke.c src/bs_validate.c src/file_handler_config.c
 	$(RUN_BUILD)/fuzz_smoke
+
+# Full local quality gate (tripwires, host tests, ASan/UBSan, fuzz smoke, shell syntax).
+check:
+	sh tools/check.sh
+	sh -n packaging/BeyondStats.app packaging/activate-release test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh
+	@if command -v shellcheck >/dev/null 2>&1; then \
+	  shellcheck packaging/BeyondStats.app packaging/activate-release test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh; \
+	fi
+	$(MAKE) test
+	$(MAKE) test-asan
+	$(MAKE) fuzz-smoke
 
 # ---- Build the app (single ELF, links the device's Qt at runtime) ----
 qt:
@@ -202,4 +214,4 @@ icons:
 clean:
 	rm -rf build build-asan build-qt build-hardfp build-package
 
-.PHONY: sdk test test-asan fuzz-smoke qt hardfp package deploy icons clean
+.PHONY: sdk test test-asan fuzz-smoke check qt hardfp package deploy icons clean

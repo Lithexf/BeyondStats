@@ -31,6 +31,10 @@ fail_if_found "content-height SetClip regression" \
     grep -q -n 'SetClip(0, 0, app.width, app.content_height)' inkview/main.c
 fail_if_found "test -x without regular-file guard" \
     sh -c 'grep -n "\\[[[:space:]]*-x[[:space:]]" packaging/BeyondStats.app packaging/activate-release test/*.sh tools/*.sh | grep -v "\\[ -f " | grep -q .'
+fail_if_found "legacy Better-Stats-Handler branding in UI/core" \
+    grep -R -I -q -n 'Better-Stats-Handler' src qt inkview
+fail_if_found "removed Wi-Fi OTA install/restart path returned" \
+    grep -R -I -q -n -E 'bs_update_install|bs_update_restart' src qt inkview
 
 if LC_ALL=C grep -l "$cr" packaging/BeyondStats.app packaging/activate-release test/*.sh tools/*.sh >/dev/null 2>&1; then
     printf 'TRIPWIRE FAILED: CRLF in shipped scripts\n' >&2

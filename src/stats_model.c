@@ -253,13 +253,9 @@ static int ends_with_ci(const char *s, const char *suffix)
 
 static int safe_cache_key(const char *key)
 {
-    const unsigned char *p = (const unsigned char *)key;
-    if (!key || !*key)
+    if (!key)
         return 0;
-    for (; *p; ++p)
-        if (!isalnum(*p) && *p != '_' && *p != '-')
-            return 0;
-    return 1;
+    return bs_valid_cache_key(key, strlen(key));
 }
 
 static int safe_zip_path(const char *path)
@@ -1571,7 +1567,8 @@ int bs_context_open(bs_context **out, const char *stats_path,
     snprintf((*out)->explorer_path, sizeof((*out)->explorer_path), "%s",
              explorer_path);
     tracker setup;
-    if (tracker_init(&setup, stats_path, explorer_path) != 0) {
+    if (tracker_open_readonly(&setup, stats_path, explorer_path) != 0
+        && tracker_init(&setup, stats_path, explorer_path) != 0) {
         bs_context_close(*out);
         *out = NULL;
         return fail(error, 2, "Statistics database is unavailable");
