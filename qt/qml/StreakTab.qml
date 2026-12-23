@@ -139,7 +139,7 @@ Item {
         }
     }
 
-    Component.onCompleted: refresh()
+    Component.onCompleted: if (visible) refresh()
     onVisibleChanged: if (visible) refresh()
     Component.onDestruction: {
         dayRolloverTimer.stop();

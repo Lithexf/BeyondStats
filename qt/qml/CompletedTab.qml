@@ -22,7 +22,7 @@ Item {
             books = b;
     }
 
-    Component.onCompleted: refresh()
+    Component.onCompleted: if (visible) refresh()
     onVisibleChanged: if (visible) refresh()
 
     Connections {

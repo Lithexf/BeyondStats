@@ -26,7 +26,7 @@ Item {
         errorMessage = stats.lastError !== "" ? stats.lastError : err;
     }
 
-    Component.onCompleted: refresh()
+    Component.onCompleted: if (visible) refresh()
     onVisibleChanged: if (visible) refresh()
 
     Connections {
