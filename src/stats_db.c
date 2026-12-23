@@ -16,8 +16,10 @@ static double q_double(sqlite3 *db, const char *sql)
 }
 
 /* Shared logical-session rule used by overall and per-book aggregates.
- * bookid == 0 means all books. Contiguous rows that cross a local midnight
- * boundary are one logical session; recovered rows are excluded. */
+ * bookid == 0 means all books. Consecutive positive rows for the same book
+ * separated by <= SESSION_MERGE_GAP_SECONDS (covering midnight splits and
+ * brief exits such as checking stats or Home) merge into one logical session;
+ * recovered and zero-second rows are excluded. */
 static int logical_session_stats(sqlite3 *db, int64_t bookid,
                                  int *positive_count, int *long_count,
                                  double *avg_long_minutes)
@@ -32,17 +34,18 @@ static int logical_session_stats(sqlite3 *db, int64_t bookid,
     const char *sql =
         "WITH ordered AS ("
         "  SELECT book_id, start_time, end_time, active_seconds,"
-        "    LAG(end_time) OVER ("
+        "    MAX(end_time) OVER ("
         "      PARTITION BY book_id ORDER BY start_time"
+        "      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING"
         "    ) AS prev_end"
         "  FROM sessions"
-        "  WHERE recovered = 0 AND (?1 = 0 OR book_id = ?1)"
+        "  WHERE recovered = 0 AND active_seconds > 0"
+        "    AND (?1 = 0 OR book_id = ?1)"
         "),"
         "flagged AS ("
         "  SELECT book_id, start_time, active_seconds,"
-        "    CASE WHEN prev_end + 1 = start_time"
-        "      AND date(prev_end,'unixepoch','localtime')"
-        "          != date(start_time,'unixepoch','localtime')"
+        "    CASE WHEN prev_end IS NOT NULL"
+        "      AND start_time <= prev_end + ?3"
         "    THEN 0 ELSE 1 END AS is_new"
         "  FROM ordered"
         "),"
@@ -70,6 +73,7 @@ static int logical_session_stats(sqlite3 *db, int64_t bookid,
     }
     sqlite3_bind_int64(st, 1, bookid);
     sqlite3_bind_int(st, 2, MIN_SESSION_SECONDS);
+    sqlite3_bind_int(st, 3, SESSION_MERGE_GAP_SECONDS);
     int rc = -1;
     if (sqlite3_step(st) == SQLITE_ROW) {
         if (positive_count)
@@ -94,10 +98,9 @@ int stats_overall(sqlite3 *db, overall_stats *o)
     o->total_hours = q_double(db, "SELECT SUM(active_seconds)/3600.0 FROM sessions");
     /* recovered = 1 is a wall-clock estimate, not measured reading: it stays in
      * the totals but must not skew the derived metrics.
-     * Re-merge rows that tracker.c split across local midnight (same book,
-     * contiguous timestamps crossing a local date boundary), then count only
-     * sessions strictly longer than MIN_SESSION_SECONDS (> 1 minute) so
-     * accidental or brief book opens do not distort avg_session_min. */
+     * Re-merge rows within SESSION_MERGE_GAP_SECONDS (midnight splits and brief
+     * interruptions), then count only sessions >= MIN_SESSION_SECONDS (>= 1 min)
+     * so accidental or brief book opens do not distort session_count / avg. */
     logical_session_stats(db, 0, NULL, &o->session_count,
                           &o->avg_session_min);
     double mins = q_double(db,

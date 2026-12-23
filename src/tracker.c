@@ -275,6 +275,7 @@ void tracker_clear_active(tracker *t)
     t->cur_row_moved = 0;
     t->cur_pages_last = 0;
     t->cur_row_start = 0;
+    t->session_broken = 0;
     t->has_last_book = 0;
 }
 
@@ -551,6 +552,40 @@ static int adopt_row(tracker *t, int64_t bookid, int64_t start_time,
     return rc;
 }
 
+/* Find the most recent row for this open session (covering post-break or
+ * post-midnight rows on daemon restart). Returns 1 if found, 0 if none, -1 err. */
+static int adopt_recent_row(tracker *t, int64_t bookid, int64_t min_start,
+                            int64_t max_ts, int64_t min_end,
+                            int64_t *start_out, int64_t *active_out)
+{
+    sqlite3_stmt *st = NULL;
+    *start_out = 0;
+    *active_out = 0;
+    if (sqlite3_prepare_v2(t->stats,
+                           "SELECT start_time, active_seconds FROM sessions"
+                           " WHERE book_id=?1 AND start_time>=?2"
+                           "   AND start_time<=?3 AND end_time>=?4"
+                           "   AND end_time<=?3"
+                           " ORDER BY start_time DESC LIMIT 1",
+                           -1, &st, NULL) != SQLITE_OK)
+        return -1;
+    sqlite3_bind_int64(st, 1, bookid);
+    sqlite3_bind_int64(st, 2, min_start);
+    sqlite3_bind_int64(st, 3, max_ts);
+    sqlite3_bind_int64(st, 4, min_end);
+    int step_rc = sqlite3_step(st);
+    int rc = -1;
+    if (step_rc == SQLITE_ROW) {
+        *start_out = sqlite3_column_int64(st, 0);
+        *active_out = sqlite3_column_int64(st, 1);
+        rc = 1;
+    } else if (step_rc == SQLITE_DONE) {
+        rc = 0;
+    }
+    sqlite3_finalize(st);
+    return rc;
+}
+
 /* Clamp single-tick page jumps (e.g. TOC jumps) so they cannot inflate the
  * page-time ceiling, while still allowing multi-hour sparse firmware flushes. */
 static int clamp_page_delta(int delta, int64_t dt_present)
@@ -735,7 +770,7 @@ rollback:
 
 void tracker_flush(tracker *t, int64_t present, int64_t end_time)
 {
-    if (t->cur_book <= 0)
+    if (!t || t->cur_book <= 0 || t->session_broken)
         return;
     const int64_t pending = present - t->cur_last_present;
     int64_t logical_end = t->cur_pos_ts;
@@ -748,6 +783,17 @@ void tracker_flush(tracker *t, int64_t present, int64_t end_time)
     refresh_current(t, present);
     write_current(t, present, logical_end, prev_pages,
                   t->cur_pages_last, t->cur_row_moved);
+}
+
+void tracker_break_session(tracker *t, int64_t present)
+{
+    if (!t || t->cur_book <= 0)
+        return;
+    if (!t->session_broken) {
+        tracker_flush(t, present, t->cur_pos_ts);
+        t->session_broken = 1;
+    }
+    t->cur_last_present = present;
 }
 
 int tracker_recover(tracker *t)
@@ -822,13 +868,27 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
 
         int64_t start_row = s->opentime;
         int64_t row_base = 0;
-        int adopted_post_midnight = 0;
+        int adopted_existing = 0;
 
-        /* If the daemon restarted after midnight while a Day-1 book was still
-         * open, adopt the existing Day-2 row directly so Day 1's active_seconds
-         * and pages_end are never touched and Day 2's active_seconds is kept. */
+        /* If the daemon restarted while a post-break or post-midnight session
+         * was active for the same open book, adopt that latest row directly so
+         * earlier finished rows are never overwritten. */
+        int64_t recent_start = 0;
+        int64_t recent_base = 0;
+        int recent_rc = adopt_recent_row(t, s->bookid, s->opentime,
+                                         s->position_ts,
+                                         s->position_ts - PRESENCE_GAP_SECONDS,
+                                         &recent_start, &recent_base);
+        if (recent_rc < 0)
+            return -1;
+        if (recent_rc == 1 && recent_start > s->opentime) {
+            start_row = recent_start;
+            row_base = recent_base;
+            adopted_existing = 1;
+        }
+
         const int64_t pos_midnight = local_day_start(s->position_ts);
-        if (pos_midnight >= 0 && s->opentime < pos_midnight) {
+        if (!adopted_existing && pos_midnight >= 0 && s->opentime < pos_midnight) {
             int64_t day2_base = 0;
             int day2_rc = adopt_row(t, s->bookid, pos_midnight, &day2_base);
             if (day2_rc < 0)
@@ -836,11 +896,11 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
             if (day2_rc == 1) {
                 start_row = pos_midnight;
                 row_base = day2_base;
-                adopted_post_midnight = 1;
+                adopted_existing = 1;
             }
         }
 
-        if (!adopted_post_midnight) {
+        if (!adopted_existing) {
             if (insert_session(t, s->bookid, s->opentime, s->position_ts,
                                s->cpage, 1) != 0)
                 return -1;
@@ -858,8 +918,63 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         t->cur_row_moved = 1; /* the page being read counts */
         t->cur_pages_last = s->cpage;
         t->cur_pos_ts = s->position_ts;
+        t->session_broken = 0;
 
         if (write_current(t, present, s->position_ts, s->cpage, s->cpage, 1) != 0)
+            return -1;
+        return 1;
+    }
+
+    if (t->session_broken) {
+        /* Reader stayed open across a > PRESENCE_GAP_SECONDS sleep/pause and
+         * the user just turned a page to start a new reading session. */
+        int64_t first_page = present - t->cur_last_present;
+        if (first_page < 0)
+            first_page = 0;
+        if (first_page > SECONDS_PER_PAGE_CAP)
+            first_page = SECONDS_PER_PAGE_CAP;
+
+        int64_t min_start = t->cur_pos_ts + 1;
+        if (s->position_ts - t->cur_pos_ts > PRESENCE_GAP_SECONDS)
+            min_start = t->cur_pos_ts + PRESENCE_GAP_SECONDS + 1;
+        const int64_t pos_midnight = local_day_start(s->position_ts);
+        if (pos_midnight >= 0 && t->cur_pos_ts < pos_midnight
+            && min_start < pos_midnight)
+            min_start = pos_midnight;
+
+        int64_t new_start = s->position_ts - first_page;
+        if (new_start < min_start)
+            new_start = min_start;
+        if (new_start > s->position_ts)
+            new_start = s->position_ts;
+        if (first_page > s->position_ts - new_start)
+            first_page = s->position_ts - new_start;
+
+        const int prev_pages = t->cur_pages_last;
+        const int delta = s->cpage > prev_pages
+            ? s->cpage - prev_pages
+            : prev_pages - s->cpage;
+        const int moved = 1 + clamp_page_delta(delta, first_page);
+
+        int64_t row_base = 0;
+        if (insert_session(t, s->bookid, new_start, s->position_ts,
+                           s->cpage, 1) != 0)
+            return -1;
+        if (adopt_row(t, s->bookid, new_start, &row_base) < 0)
+            return -1;
+
+        t->cur_row_start = new_start;
+        t->cur_row_base = row_base;
+        t->cur_row_present = present - first_page;
+        t->cur_last_present = present - first_page;
+        t->cur_budget_used = 0;
+        t->cur_row_moved = moved;
+        t->cur_pages_last = s->cpage;
+        t->cur_pos_ts = s->position_ts;
+        t->session_broken = 0;
+
+        if (write_current(t, present, s->position_ts, prev_pages,
+                          s->cpage, moved) != 0)
             return -1;
         return 1;
     }

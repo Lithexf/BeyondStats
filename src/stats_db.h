@@ -7,6 +7,10 @@
 /* A book must be actively read for at least one minute (>= 60 s)
  * to count as a reading session in session_count / avg_session_min. */
 #define MIN_SESSION_SECONDS 60
+/* Consecutive positive rows for the same book separated by at most this many
+ * seconds (e.g. midnight splits or briefly leaving to check stats/Home) belong
+ * to one logical reading session. Matches PRESENCE_GAP_SECONDS (5 minutes). */
+#define SESSION_MERGE_GAP_SECONDS 300
 
 typedef struct {
     double total_hours;

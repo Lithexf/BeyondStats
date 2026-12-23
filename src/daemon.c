@@ -165,6 +165,27 @@ static int reader_process_active(void)
     return active;
 }
 
+/* Returns 1 if the running daemon PID is the same executable (or cannot be
+ * distinguished, e.g. in mock PROC_ROOT tests), 0 if it is a different/deleted
+ * executable from an older release that should be replaced on upgrade. */
+static int daemon_exe_matches_self(int pid)
+{
+    char self_exe[512];
+    ssize_t self_len = readlink("/proc/self/exe", self_exe, sizeof(self_exe) - 1);
+    if (self_len <= 0)
+        return 1;
+    self_exe[self_len] = '\0';
+
+    char other_link[128];
+    snprintf(other_link, sizeof(other_link), PROC_ROOT "/%d/exe", pid);
+    char other_exe[512];
+    ssize_t other_len = readlink(other_link, other_exe, sizeof(other_exe) - 1);
+    if (other_len <= 0)
+        return 1;
+    other_exe[other_len] = '\0';
+    return strcmp(self_exe, other_exe) == 0;
+}
+
 /* Only remove a stale PID file if no live daemon currently holds its flock. */
 static void cleanup_stale_pidfile(void)
 {
@@ -423,8 +444,14 @@ int run_daemon(void)
     unlink(LEGACY_PIDFILE);
 
     int pid_fd = acquire_pidfile();
-    if (pid_fd == -1)
-        return 0; /* Another daemon instance already holds the lock. */
+    if (pid_fd == -1) {
+        int existing = active_daemon_pid();
+        if (existing > 0 && !daemon_exe_matches_self(existing)
+            && stop_daemon() == 0)
+            pid_fd = acquire_pidfile();
+        if (pid_fd == -1)
+            return 0; /* Another daemon instance already holds the lock. */
+    }
     if (pid_fd < 0)
         return 1;
 
@@ -476,6 +503,8 @@ int run_daemon(void)
                 const int64_t gap = mono_now - last_mono;
                 if (gap > 0 && gap <= PRESENCE_GAP_SECONDS)
                     present += gap;
+                else if (gap > PRESENCE_GAP_SECONDS)
+                    tracker_break_session(&t, present);
             }
             last_mono = mono_now;
             was_active = 1;

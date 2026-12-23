@@ -57,6 +57,22 @@ static long q1(sqlite3 *db, const char *sql)
     return v;
 }
 
+static int64_t mk_local(int y, int m, int d, int hh, int mm, int ss)
+{
+    struct tm tm;
+    memset(&tm, 0, sizeof(tm));
+    tm.tm_year = y - 1900;
+    tm.tm_mon = m - 1;
+    tm.tm_mday = d;
+    tm.tm_hour = hh;
+    tm.tm_min = mm;
+    tm.tm_sec = ss;
+    tm.tm_isdst = -1;
+    time_t res = mktime(&tm);
+    assert(res != (time_t)-1);
+    return (int64_t)res;
+}
+
 int main(void)
 {
     /* Fixed zone: the day-boundary logic is local-time based. */
@@ -534,7 +550,7 @@ int main(void)
     assert(o.session_count == 1);
     assert(o.avg_session_min > 19.999 && o.avg_session_min < 20.001);
 
-    /* Midnight split of 40 s + 40 s = 80 s (> 60 s) counts as one session. */
+    /* Midnight split of 40 s + 40 s = 80 s (>= 60 s) counts as one session. */
     ex(t.stats, "DELETE FROM sessions;"
                 "INSERT INTO sessions"
                 " (book_id,start_time,end_time,active_seconds,recovered) VALUES"
@@ -543,6 +559,102 @@ int main(void)
     assert(stats_overall(t.stats, &o) == 0);
     assert(o.session_count == 1);
     assert(o.avg_session_min > 1.332 && o.avg_session_min < 1.334);
+
+    /* Brief interruption (<= 300 s, e.g. checking BeyondStats for 60 s) merges
+     * into one logical session (40 min + 20 min = 60 min), while a later 20 min
+     * session separated by > 300 s is distinct -> average = (60 + 20)/2 = 40 min.
+     * Accidental opens (< 60 s) are excluded; zero-second rows do not bridge. */
+    ex(t.stats, "DELETE FROM sessions;"
+                "INSERT INTO sessions"
+                " (book_id,start_time,end_time,active_seconds,recovered) VALUES"
+                " (7,10000,12400,2400,0),"
+                " (7,12460,13660,1200,0),"
+                " (7,15000,15030,30,0),"
+                " (7,16000,16000,0,0),"
+                " (7,20000,21200,1200,0)");
+    assert(stats_overall(t.stats, &o) == 0);
+    assert(o.session_count == 2);
+    assert(o.avg_session_min > 39.999 && o.avg_session_min < 40.001);
+    {
+        int bk_sessions = 0;
+        double bk_avg = 0.0;
+        assert(stats_book_activity(t.stats, 7, NULL, NULL,
+                                   &bk_sessions, &bk_avg) == 0);
+        assert(bk_sessions == 2);
+        assert(bk_avg > 39.999 && bk_avg < 40.001);
+    }
+
+    /* Sleep/lock break (> PRESENCE_GAP_SECONDS) while eink-reader stays open
+     * (same opentime): reading 1 h, locking overnight without closing the book,
+     * and reading 20 min next morning must produce TWO distinct sessions
+     * (60 min + 20 min -> 40 min avg) without corrupting Day 1's 3600 s row! */
+    {
+        ex(t.stats, "DELETE FROM sessions;");
+        tracker_clear_active(&t);
+        /* Day 1: 2024-06-10 21:00 local -> 22:00 local (1 hour, 40 pages). */
+        int64_t d1_open = mk_local(2024, 6, 10, 21, 0, 0);
+        pb_state br;
+        memset(&br, 0, sizeof(br));
+        br.bookid = 88;
+        br.opentime = d1_open;
+        br.position_ts = d1_open;
+        br.cpage = 10;
+        br.npage = 300;
+        snprintf(br.title, sizeof(br.title), "SleepBreakBook");
+        assert(tracker_observe(&t, &br, 0) == 1);
+        for (int p = 1; p <= 40; ++p) {
+            br.cpage = 10 + p;
+            br.position_ts = d1_open + (int64_t)p * 90;
+            assert(tracker_observe(&t, &br, (int64_t)p * 90) == 2);
+        }
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=88") == 1);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions WHERE book_id=88")
+               == 3600);
+
+        /* Overnight sleep (> 5 min gap): daemon calls tracker_break_session. */
+        tracker_break_session(&t, 3600);
+        /* Brief unlock with no page turn must NOT create a row or mutate Day 1. */
+        assert(tracker_observe(&t, &br, 3630) == 0);
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=88") == 1);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions WHERE book_id=88")
+               == 3600);
+        /* Another idle gap resets cur_last_present so abandoned wake isn't credited. */
+        tracker_break_session(&t, 3630);
+        /* Flushing while broken must be a no-op. */
+        tracker_flush(&t, 3690, d1_open + 5000);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions WHERE book_id=88")
+               == 3600);
+
+        /* Day 2: 2024-06-11 09:00 local -> 09:20 local (20 min, 15 pages),
+         * SAME opentime because eink-reader was never closed! */
+        int64_t d2_start = mk_local(2024, 6, 11, 9, 0, 0);
+        for (int p = 1; p <= 15; ++p) {
+            br.cpage = 50 + p;
+            br.position_ts = d2_start + (int64_t)p * 80;
+            assert(tracker_observe(&t, &br, 3630 + (int64_t)p * 80) >= 1);
+        }
+        tracker_flush(&t, 3630 + 1200, d2_start + 1200);
+
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=88") == 2);
+        /* Day 1 row must still have its exact 3600 s untouched! */
+        {
+            char check_sql[256];
+            snprintf(check_sql, sizeof(check_sql),
+                     "SELECT active_seconds FROM sessions"
+                     " WHERE book_id=88 AND start_time=%lld",
+                     (long long)d1_open);
+            assert(q1(t.stats, check_sql) == 3600);
+        }
+        assert(q1(t.stats, "SELECT SUM(active_seconds) FROM sessions WHERE book_id=88")
+               == 4800);
+        int bk_sessions = 0;
+        double bk_avg = 0.0;
+        assert(stats_book_activity(t.stats, 88, NULL, NULL,
+                                   &bk_sessions, &bk_avg) == 0);
+        assert(bk_sessions == 2);
+        assert(bk_avg > 39.999 && bk_avg < 40.001);
+        tracker_clear_active(&t);
+    }
 
     /* Device-safe journal mode (WAL only under -DBS_USE_WAL), schema version,
      * indexes, and read-only open. */

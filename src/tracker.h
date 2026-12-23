@@ -50,6 +50,7 @@ typedef struct {
     int cur_row_moved;       /* pages moved since, as distance -- back counts too */
     int cur_pages_last;      /* last cpage seen, to measure that distance */
     int64_t cur_row_start; /* start_time of the row we currently write to */
+    int session_broken;      /* 1 after an idle/sleep break (> PRESENCE_GAP_SECONDS) */
     int has_last_book;
     pb_state last_book;      /* cached last upserted book metadata to avoid idle writes */
 } tracker;
@@ -71,6 +72,9 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present);
  * would lose the in-memory presence counter (book switch, daemon exit). Safe
  * to call when no session is active. */
 void tracker_flush(tracker *t, int64_t present, int64_t end_time);
+/* Flushes and ends the current session after a long idle/sleep gap while the
+ * reader stayed open, so subsequent reading starts a new session row. */
+void tracker_break_session(tracker *t, int64_t present);
 /* Clears active in-memory session tracking (e.g. after reader closes). */
 void tracker_clear_active(tracker *t);
 void tracker_close(tracker *t);
