@@ -9,6 +9,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1638,13 +1639,38 @@ int bs_load_overall(bs_context *context, bs_overall *out, bs_error *error)
 }
 
 static void enrich_book_activity(bs_current_book *out, sqlite3 *stats,
-                                 int64_t bookid)
+                                 int64_t bookid, const bs_date *completed_day)
 {
     stats_book_activity(stats, bookid, &out->today_seconds,
                         &out->reading_days, &out->session_count,
                         &out->avg_session_min);
     if (out->avg_session_min < 0.0)
         out->avg_session_min = 0.0;
+
+    out->days_spent = 0;
+    char first_str[11];
+    char last_str[11];
+    if (stats_book_span_dates(stats, bookid, first_str, last_str) == 1) {
+        bs_date first_day;
+        bs_date end_day;
+        if (parse_date(first_str, &first_day)) {
+            if (!parse_date(last_str, &end_day))
+                end_day = first_day;
+            int64_t first_civil = days_from_civil(first_day);
+            int64_t end_civil = days_from_civil(end_day);
+            if (completed_day && completed_day->year > 0) {
+                int64_t done_civil = days_from_civil(*completed_day);
+                if (done_civil > end_civil)
+                    end_civil = done_civil;
+            }
+            int64_t span = end_civil - first_civil + 1;
+            if (span < 1)
+                span = 1;
+            if (span > INT_MAX)
+                span = INT_MAX;
+            out->days_spent = (int)span;
+        }
+    }
 }
 
 /* Shared reading-time estimate used by both Completed and Streak. It returns
@@ -1681,6 +1707,7 @@ static int64_t estimate_prior_seconds(int completed, int cpage, int npage,
 static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
                         int64_t bookid, const char *title, const char *author,
                         int cpage, int npage, int completed,
+                        const bs_date *completed_day,
                         const char *cover_key, double fallback_pages_per_min)
 {
     out->book_id = bookid;
@@ -1714,7 +1741,7 @@ static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
     out->pages_per_min = pages_per_minute > 0 ? pages_per_minute : 0.0;
     if (pages_per_minute <= 0)
         pages_per_minute = fallback_pages_per_min;
-    enrich_book_activity(out, stats, bookid);
+    enrich_book_activity(out, stats, bookid, completed_day);
     out->prior_seconds = estimate_prior_seconds(completed, cpage, npage,
                                                 tracked_pages,
                                                 pages_per_minute);
@@ -1731,7 +1758,7 @@ static void enrich_finished_book(bs_current_book *book, bs_context *context,
 {
     enrich_book(book, NULL, context->stats, source->book_id, source->title,
                 source->author, source->cpage, source->npage, 1,
-                source->cover_key, overall->pages_per_min);
+                &source->day, source->cover_key, overall->pages_per_min);
 }
 
 int bs_load_reading_books(bs_context *context, bs_reading_list *out,
@@ -1790,6 +1817,7 @@ int bs_load_reading_books(bs_context *context, bs_reading_list *out,
                     sqlite3_column_int(st, 1),
                     sqlite3_column_int(st, 2),
                     0,
+                    NULL,
                     cover ? cover : "",
                     overall.pages_per_min);
         ++out->count;

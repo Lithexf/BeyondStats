@@ -648,8 +648,8 @@ Window {
         }
     }
 
-    // Completed-book detail: cover plus deduplicated days, extrapolated time
-    // and recorded session count for the selected completed book.
+    // Completed-book detail: cover, title, author, calendar days spent from
+    // start to finish, total reading time, and qualifying session count.
     PanelDialog {
         id: completedBookDialog
 
@@ -695,7 +695,7 @@ Window {
 
             Column {
                 width: parent.width - Global.dp(110) - Global.dp(20)
-                spacing: Global.dp(10)
+                spacing: Global.dp(8)
 
                 StyledText {
                     width: parent.width
@@ -706,11 +706,21 @@ Window {
                 }
 
                 StyledText {
+                    visible: (completedBookDialog.book.author || "") !== ""
+                    width: parent.width
+                    styledFont: FontStyles.BodyS
+                    color: GlobalValues.defaultDisabledTextColor
+                    wrapMode: Text.Wrap
+                    text: completedBookDialog.book.author || ""
+                }
+
+                StyledText {
                     width: parent.width
                     styledFont: FontStyles.BodyS
                     color: GlobalValues.defaultTextColor
-                    text: Tr.t("Lesetage: ", "Days read: ")
-                          + (completedBookDialog.book.readingDays || 0)
+                    text: Tr.t("Benötigte Tage: ", "Days spent: ")
+                          + ((completedBookDialog.book.daysSpent || 0) > 0
+                             ? completedBookDialog.book.daysSpent : "—")
                 }
 
                 StyledText {
@@ -725,7 +735,7 @@ Window {
                     width: parent.width
                     styledFont: FontStyles.BodyS
                     color: GlobalValues.defaultTextColor
-                    text: Tr.t("Sitzungen: ", "Sessions: ")
+                    text: Tr.t("Lesesitzungen: ", "Sessions spent reading: ")
                           + (completedBookDialog.book.sessionCount || 0)
                 }
             }

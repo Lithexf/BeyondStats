@@ -1336,9 +1336,9 @@ static dialog_layout completed_detail_layout(void)
     int margin = dp(20);
     int w = imax(dp(200), imin(dp(560), app.width - margin * 2));
     int available = imax(dp(160), app.content_height - content_top());
-    int h = imin(dp(340), available - dp(40));
-    if (h < dp(220))
-        h = dp(220);
+    int h = imin(dp(360), available - dp(40));
+    if (h < dp(240))
+        h = dp(240);
     out.w = w;
     out.h = h;
     out.x = (app.width - w) / 2;
@@ -1382,19 +1382,30 @@ static void draw_completed_detail(void)
     set_font(app.body, BLACK);
     text(info_x, line_y, info_w, dp(28), book->title,
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-    line_y += dp(34);
-    snprintf(value, sizeof(value), "%s: %d",
-             tr("Lesetage", "Days read"), imax(0, book->reading_days));
+    line_y += dp(30);
+    if (book->author[0]) {
+        set_font(app.small, 0x888888);
+        text(info_x, line_y, info_w, dp(26), book->author,
+             ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+        line_y += dp(30);
+    }
+    if (book->days_spent > 0)
+        snprintf(value, sizeof(value), "%s: %d",
+                 tr("Benötigte Tage", "Days spent"), book->days_spent);
+    else
+        snprintf(value, sizeof(value), "%s: —",
+                 tr("Benötigte Tage", "Days spent"));
     set_font(app.small, BLACK);
     text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-    line_y += dp(34);
+    line_y += dp(32);
     format_time(add_i64_sat(book->book_seconds, book->prior_seconds), duration);
     snprintf(value, sizeof(value), "%s: %s",
              tr("Lesezeit", "Time spent reading"), duration);
     text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-    line_y += dp(34);
+    line_y += dp(32);
     snprintf(value, sizeof(value), "%s: %d",
-             tr("Sitzungen", "Sessions"), imax(0, book->session_count));
+             tr("Lesesitzungen", "Sessions spent reading"),
+             imax(0, book->session_count));
     text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 }
 

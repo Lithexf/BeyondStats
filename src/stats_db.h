@@ -32,5 +32,10 @@ void stats_book_progress(sqlite3 *db, int64_t bookid, int64_t *secs,
 int stats_book_activity(sqlite3 *db, int64_t bookid, int *today_seconds,
                         int *reading_days, int *session_count,
                         double *avg_session_min);
+/* Earliest and latest local calendar dates (YYYY-MM-DD) with positive
+ * non-recovered reading sessions for a book. Returns 1 if found, 0 if none,
+ * -1 on error. */
+int stats_book_span_dates(sqlite3 *db, int64_t bookid,
+                          char first_date[11], char last_date[11]);
 
 #endif

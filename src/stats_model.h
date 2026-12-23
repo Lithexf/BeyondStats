@@ -52,6 +52,7 @@ typedef struct {
     int64_t left_seconds;
     int today_seconds;     /* reading time for this book today */
     int reading_days;      /* distinct local calendar days with activity */
+    int days_spent;        /* inclusive calendar days from first read to completion/last read; 0 if unknown */
     int session_count;     /* recorded reading sessions for this book */
     double avg_session_min;
     double pages_per_min;

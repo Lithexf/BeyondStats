@@ -653,6 +653,12 @@ int main(void)
                                    &bk_sessions, &bk_avg) == 0);
         assert(bk_sessions == 2);
         assert(bk_avg > 39.999 && bk_avg < 40.001);
+        char first_d[11], last_d[11];
+        assert(stats_book_span_dates(t.stats, 88, first_d, last_d) == 1);
+        assert(strcmp(first_d, "2024-06-10") == 0);
+        assert(strcmp(last_d, "2024-06-11") == 0);
+        assert(stats_book_span_dates(t.stats, 9999, first_d, last_d) == 0);
+        assert(first_d[0] == '\0' && last_d[0] == '\0');
         tracker_clear_active(&t);
     }
 

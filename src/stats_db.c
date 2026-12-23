@@ -255,3 +255,42 @@ int stats_book_activity(sqlite3 *db, int64_t bookid, int *today_seconds,
         *avg_session_min = average;
     return ok ? 0 : -1;
 }
+
+int stats_book_span_dates(sqlite3 *db, int64_t bookid,
+                          char first_date[11], char last_date[11])
+{
+    if (first_date)
+        first_date[0] = '\0';
+    if (last_date)
+        last_date[0] = '\0';
+    if (!db || bookid <= 0)
+        return -1;
+    sqlite3_stmt *st = NULL;
+    const char *sql =
+        "SELECT"
+        " MIN(date(start_time,'unixepoch','localtime')),"
+        " MAX(date(end_time,'unixepoch','localtime'))"
+        " FROM sessions"
+        " WHERE book_id=?1 AND active_seconds>0 AND recovered=0";
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
+        sqlite3_finalize(st);
+        return -1;
+    }
+    sqlite3_bind_int64(st, 1, bookid);
+    int rc = 0;
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        const char *first = (const char *)sqlite3_column_text(st, 0);
+        const char *last = (const char *)sqlite3_column_text(st, 1);
+        if (first && *first && last && *last) {
+            if (first_date)
+                snprintf(first_date, 11, "%s", first);
+            if (last_date)
+                snprintf(last_date, 11, "%s", last);
+            rc = 1;
+        }
+    } else {
+        rc = -1;
+    }
+    sqlite3_finalize(st);
+    return rc;
+}

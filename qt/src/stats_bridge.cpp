@@ -85,6 +85,7 @@ QVariantMap currentBookMap(const bs_current_book &b)
     m[QStringLiteral("leftSecs")] = qMax<qlonglong>(0, b.left_seconds);
     m[QStringLiteral("todaySecs")] = qMax(0, b.today_seconds);
     m[QStringLiteral("readingDays")] = qMax(0, b.reading_days);
+    m[QStringLiteral("daysSpent")] = qMax(0, b.days_spent);
     m[QStringLiteral("sessionCount")] = qMax(0, b.session_count);
     m[QStringLiteral("avgSessionMin")] = qMax(0.0, b.avg_session_min);
     m[QStringLiteral("pagesPerMin")] = qMax(0.0, b.pages_per_min);

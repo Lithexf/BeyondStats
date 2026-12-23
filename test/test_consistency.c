@@ -107,7 +107,9 @@ int main(void)
     assert(done.count == 1);
     assert(done.books[0].ok && done.books[0].completed);
     assert(strcmp(done.books[0].title, "Alpha") == 0);
+    assert(strcmp(done.books[0].author, "Ada") == 0);
     assert(done.books[0].reading_days == 1);
+    assert(done.books[0].days_spent == 1);
     assert(done.books[0].session_count == 0);
     assert(done.books[0].book_seconds == 40);
     assert(done.books[0].prior_seconds == 3960);
@@ -206,10 +208,67 @@ int main(void)
         if (strcmp(completed.books[i].title, "Gamma") == 0)
             gamma = &completed.books[i];
     assert(gamma);
+    assert(strcmp(gamma->author, "Gina") == 0);
     assert(gamma->book_seconds == 2000);
     assert(gamma->prior_seconds == 222);
     assert(gamma->book_seconds + gamma->prior_seconds == 2222);
+    assert(gamma->days_spent >= gamma->reading_days);
     bs_reading_list_free(&completed);
+
+    /* Explicit calendar span test for Completed detail:
+     * - Book 4 (Delta): read on 2025-05-01 and 2025-05-03 (2 active days),
+     *   marked completed on 2025-05-10 -> days_spent == 10 (inclusive span
+     *   from start to finish), reading_days == 2, session_count == 2.
+     * - Book 5 (Epsilon): marked completed on 2025-05-12 with zero tracked
+     *   sessions -> days_spent == 0 (unknown -> UI shows "—"). */
+    raw_explorer = NULL;
+    assert(sqlite3_open(explorer_path, &raw_explorer) == SQLITE_OK);
+    exec_sql(raw_explorer,
+        "INSERT INTO books_impl VALUES(4,'Delta','Dan'),(5,'Epsilon','Eva');"
+        "INSERT INTO files VALUES(4,1,x'dd',1,'delta.epub',1),(5,1,x'ee',1,'epsilon.epub',1);"
+        "INSERT INTO books_settings VALUES"
+        " (4,1,'p',strftime('%s','2025-05-03 12:00:00','utc'),200,200,"
+        "  strftime('%s','2025-05-03 11:00:00','utc'),1,"
+        "  strftime('%s','2025-05-10 12:00:00','utc')),"
+        " (5,1,'p',strftime('%s','2025-05-12 12:00:00','utc'),150,150,"
+        "  strftime('%s','2025-05-12 12:00:00','utc'),1,"
+        "  strftime('%s','2025-05-12 12:00:00','utc'));");
+    sqlite3_close(raw_explorer);
+    raw = NULL;
+    assert(sqlite3_open(stats_path, &raw) == SQLITE_OK);
+    exec_sql(raw,
+        "INSERT INTO books(book_id,title,author,cover,cpage,npage,completed,completed_ts,last_seen)"
+        " VALUES"
+        " (4,'Delta','Dan','',200,200,1,strftime('%s','2025-05-10 12:00:00','utc'),"
+        "  strftime('%s','2025-05-03 12:00:00','utc')),"
+        " (5,'Epsilon','Eva','',150,150,1,strftime('%s','2025-05-12 12:00:00','utc'),"
+        "  strftime('%s','2025-05-12 12:00:00','utc'));"
+        "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
+        " VALUES"
+        " (4,strftime('%s','2025-05-01 12:00:00','utc'),strftime('%s','2025-05-01 13:00:00','utc'),3600,1,60,0),"
+        " (4,strftime('%s','2025-05-03 12:00:00','utc'),strftime('%s','2025-05-03 12:30:00','utc'),1800,60,90,0);");
+    sqlite3_close(raw);
+
+    bs_reading_list span_check;
+    assert(bs_load_completed_books(context, &span_check, &error) == 0);
+    const bs_current_book *delta = NULL;
+    const bs_current_book *epsilon = NULL;
+    for (size_t i = 0; i < span_check.count; ++i) {
+        if (strcmp(span_check.books[i].title, "Delta") == 0)
+            delta = &span_check.books[i];
+        else if (strcmp(span_check.books[i].title, "Epsilon") == 0)
+            epsilon = &span_check.books[i];
+    }
+    assert(delta && epsilon);
+    assert(strcmp(delta->author, "Dan") == 0);
+    assert(delta->reading_days == 2);
+    assert(delta->days_spent == 10);
+    assert(delta->session_count == 2);
+    assert(strcmp(epsilon->author, "Eva") == 0);
+    assert(epsilon->reading_days == 0);
+    assert(epsilon->days_spent == 0);
+    assert(epsilon->session_count == 0);
+    bs_reading_list_free(&span_check);
 
     /* Scale test: 200 completed books verify single-query grouped allocation
      * and Completed shelf agree without N+1 slowdown. */
@@ -250,7 +309,7 @@ int main(void)
            == 4040 + (local.tm_mon == 0 ? 2222 : 1111) + 200 * 1200);
     bs_reading_list scaled_done;
     assert(bs_load_completed_books(context, &scaled_done, &error) == 0);
-    assert(scaled_done.count == 202);
+    assert(scaled_done.count == 204);
     bs_reading_list_free(&scaled_done);
 
     bs_month_free(&mon);
