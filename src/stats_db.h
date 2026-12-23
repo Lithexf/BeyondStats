@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <sqlite3.h>
 
-/* A book must be actively read for strictly more than one minute (> 60 s)
+/* A book must be actively read for at least one minute (>= 60 s)
  * to count as a reading session in session_count / avg_session_min. */
 #define MIN_SESSION_SECONDS 60
 

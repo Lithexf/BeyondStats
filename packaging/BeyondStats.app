@@ -137,7 +137,9 @@ if [ -f "$log_file" ]; then
 fi
 
 "$inkview_bin" --daemon </dev/null >/dev/null 2>&1 &
-"$inkview_bin" --prepare >/dev/null 2>&1 || :
+if "$inkview_bin" --prepare >/dev/null 2>&1; then
+    export BEYONDSTATS_PREPARED=1
+fi
 
 if [ "$abi" = "hardfp" ]; then
     exec "$inkview_bin" "$@"

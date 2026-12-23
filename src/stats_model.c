@@ -1585,8 +1585,13 @@ void bs_context_close(bs_context *context)
 {
     if (!context)
         return;
-    if (context->stats)
+    if (context->stats) {
+#ifdef BS_USE_WAL
+        sqlite3_wal_checkpoint_v2(context->stats, NULL,
+                                  SQLITE_CHECKPOINT_TRUNCATE, NULL, NULL);
+#endif
         sqlite3_close(context->stats);
+    }
     free(context);
 }
 
@@ -2031,6 +2036,14 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
 
     int now_year = 0, now_month = 0;
     current_local_ym(&now_year, &now_month);
+    time_t now_ts = time(NULL);
+    struct tm now_tm;
+    int64_t today_civil = INT64_MAX;
+    if (localtime_r(&now_ts, &now_tm) != NULL) {
+        bs_date today_date = {now_tm.tm_year + 1900, now_tm.tm_mon + 1,
+                              now_tm.tm_mday};
+        today_civil = days_from_civil(today_date);
+    }
     unsigned char month_days[31];
     memset(month_days, 0, sizeof(month_days));
 
@@ -2040,6 +2053,7 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
     sqlite3_stmt *statement = NULL;
     const char *sql =
         "SELECT date(end_time,'unixepoch','localtime') FROM sessions"
+        " WHERE date(end_time,'unixepoch','localtime') <= date('now','localtime')"
         " GROUP BY 1 HAVING SUM(active_seconds)>=60";
     if (sqlite3_prepare_v2(context->stats, sql, -1, &statement, NULL) != SQLITE_OK)
         return sql_fail(error, context->stats, "Could not load reading year");
@@ -2074,6 +2088,9 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
     size_t i;
     for (i = 0; i < finished.count; ++i) {
         bs_date day = finished.items[i].day;
+        int64_t civil = days_from_civil(day);
+        if (civil > today_civil)
+            continue;
         if (day.year == year) {
             out->heat[day_of_year(day) - 1] = 2;
             ++out->books_finished;
@@ -2081,8 +2098,7 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
         if (year == now_year && day.year == now_year && day.month == now_month
             && day.day >= 1 && day.day <= 31)
             month_days[day.day - 1] = 1;
-        if (push_day(&all_days, &all_count, &all_cap,
-                     days_from_civil(day)) != 0) {
+        if (push_day(&all_days, &all_count, &all_cap, civil) != 0) {
             finished_free(&finished);
             free(all_days);
             return fail(error, 4, "Out of memory");

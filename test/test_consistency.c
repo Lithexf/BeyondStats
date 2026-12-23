@@ -100,14 +100,15 @@ int main(void)
 
     /* Completed shelf: detail fields and the existing extrapolation math are
      * shared with Overview. One tracked page of a 100-page book in 40 s
-     * implies 1.5 pages/min and 99 prior pages -> 3960 + 40 = 4000 seconds. */
+     * implies 1.5 pages/min and 99 prior pages -> 3960 + 40 = 4000 seconds.
+     * Sessions under 60 s do not count toward session_count. */
     bs_reading_list done;
     assert(bs_load_completed_books(context, &done, &error) == 0);
     assert(done.count == 1);
     assert(done.books[0].ok && done.books[0].completed);
     assert(strcmp(done.books[0].title, "Alpha") == 0);
     assert(done.books[0].reading_days == 1);
-    assert(done.books[0].session_count == 1);
+    assert(done.books[0].session_count == 0);
     assert(done.books[0].book_seconds == 40);
     assert(done.books[0].prior_seconds == 3960);
     assert(done.books[0].today_seconds == 40);
@@ -115,13 +116,13 @@ int main(void)
 
     /* Overview must scope its displayed-book cards to that book's ID. Alpha
      * is completed, so only Beta remains and Beta's today/session values must
-     * be 40 s / one session, not the combined 80 s daily total. */
+     * be 40 s / 0 sessions (< 60 s), not the combined 80 s daily total. */
     bs_reading_list active;
     assert(bs_load_reading_books(context, &active, &error) == 0);
     assert(active.count == 1);
     assert(strcmp(active.books[0].title, "Beta") == 0);
     assert(active.books[0].today_seconds == 40);
-    assert(active.books[0].session_count == 1);
+    assert(active.books[0].session_count == 0);
     assert(active.books[0].book_seconds == 40);
     /* Beta has no tracked pages, so its measured pace must remain zero rather
      * than borrowing Alpha's/global pages-per-minute for display. */
@@ -129,8 +130,8 @@ int main(void)
     bs_reading_list_free(&active);
 
     /* A contiguous midnight-split read is one logical session. These two raw
-     * rows are 40 s each but merge to 80 s, so per-book average sees it while
-     * session_count includes it plus today's separate 40 s session. */
+     * rows are 40 s each and merge to 80 s (>= 60 s), so both session_count
+     * and avg_session_min count it (while today's 40 s open is excluded). */
     sqlite3 *raw = NULL;
     assert(sqlite3_open(stats_path, &raw) == SQLITE_OK);
     exec_sql(raw,
@@ -145,10 +146,25 @@ int main(void)
     assert(merged.count == 1);
     assert(merged.books[0].today_seconds == 40);
     assert(merged.books[0].reading_days == 3);
-    assert(merged.books[0].session_count == 2);
+    assert(merged.books[0].session_count == 1);
     assert(merged.books[0].avg_session_min > 1.33
            && merged.books[0].avg_session_min < 1.34);
     assert(merged.books[0].pages_per_min == 0.0);
+    bs_reading_list_free(&merged);
+
+    /* Exact 60-second boundary counts as a qualifying session. */
+    raw = NULL;
+    assert(sqlite3_open(stats_path, &raw) == SQLITE_OK);
+    exec_sql(raw,
+        "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
+        " VALUES"
+        " (2,strftime('%s','2020-01-03 10:00:00'),strftime('%s','2020-01-03 10:01:00'),60,NULL,NULL,0);");
+    sqlite3_close(raw);
+    assert(bs_load_reading_books(context, &merged, &error) == 0);
+    assert(merged.count == 1);
+    assert(merged.books[0].session_count == 2);
+    assert(merged.books[0].avg_session_min > 1.16
+           && merged.books[0].avg_session_min < 1.17);
     bs_reading_list_free(&merged);
 
     /* Completed book spanning two months of the current year: raw 2000 s
@@ -194,6 +210,48 @@ int main(void)
     assert(gamma->prior_seconds == 222);
     assert(gamma->book_seconds + gamma->prior_seconds == 2222);
     bs_reading_list_free(&completed);
+
+    /* Scale test: 200 completed books verify single-query grouped allocation
+     * and Completed shelf agree without N+1 slowdown. */
+    raw_explorer = NULL;
+    assert(sqlite3_open(explorer_path, &raw_explorer) == SQLITE_OK);
+    exec_sql(raw_explorer, "BEGIN;");
+    raw = NULL;
+    assert(sqlite3_open(stats_path, &raw) == SQLITE_OK);
+    exec_sql(raw, "BEGIN;");
+    for (int id = 100; id < 300; ++id) {
+        char sql[512];
+        snprintf(sql, sizeof(sql),
+                 "INSERT INTO books_impl VALUES(%d,'Scale %d','Author %d');"
+                 "INSERT INTO files VALUES(%d,1,x'01',1,'scale%d.epub',1);"
+                 "INSERT INTO books_settings VALUES(%d,1,'p',strftime('%%s','now'),"
+                 "100,100,strftime('%%s','now'),1,strftime('%%s','now'));",
+                 id, id, id, id, id, id);
+        exec_sql(raw_explorer, sql);
+        snprintf(sql, sizeof(sql),
+                 "INSERT INTO books(book_id,title,author,cover,cpage,npage,completed,completed_ts,last_seen)"
+                 " VALUES(%d,'Scale %d','Author %d','',100,100,1,strftime('%%s','now'),strftime('%%s','now'));"
+                 "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
+                 " VALUES(%d,strftime('%%s','now','-600 seconds'),strftime('%%s','now'),600,50,100,0);",
+                 id, id, id, id);
+        exec_sql(raw, sql);
+    }
+    exec_sql(raw_explorer, "COMMIT;");
+    exec_sql(raw, "COMMIT;");
+    sqlite3_close(raw_explorer);
+    sqlite3_close(raw);
+
+    bs_year scaled_year;
+    assert(bs_load_year(context, year, &scaled_year, &error) == 0);
+    assert(scaled_year.books_finished == 202);
+    /* Each of the 200 scale books has 600 s raw + 600 s prior = 1200 s. */
+    assert(scaled_year.year_seconds == 4040 + 2222 + 200 * 1200);
+    assert(scaled_year.month_seconds
+           == 4040 + (local.tm_mon == 0 ? 2222 : 1111) + 200 * 1200);
+    bs_reading_list scaled_done;
+    assert(bs_load_completed_books(context, &scaled_done, &error) == 0);
+    assert(scaled_done.count == 202);
+    bs_reading_list_free(&scaled_done);
 
     bs_month_free(&mon);
     bs_context_close(context);

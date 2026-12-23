@@ -18,7 +18,7 @@ Item {
 
     readonly property var monthNames: Tr.monthsFull
 
-    signal daySelected(string title, var entry)
+    signal daySelected(int year, int month, int day, string title, var entry)
 
     function refresh() {
         var now = new Date();
@@ -177,7 +177,7 @@ Item {
         var dateLabel = Tr.de
             ? (day + ". " + monthNames[month - 1])
             : (monthNames[month - 1] + " " + day);
-        daySelected(dateLabel + "  ·  " + fmtHM(entry.secs), entry);
+        daySelected(year, month, day, dateLabel + "  ·  " + fmtHM(entry.secs), entry);
     }
 
     // Grid: the cover of the most-read book per reading day

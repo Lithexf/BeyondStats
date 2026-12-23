@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -77,9 +78,10 @@ QVariantMap currentBookMap(const bs_current_book &b)
     m[QStringLiteral("coverUrl")] = coverUrl(b.cover_path);
     const qlonglong raw = qMax<qlonglong>(0, b.book_seconds);
     const qlonglong prior = qMax<qlonglong>(0, b.prior_seconds);
+    const qlonglong maxVal = std::numeric_limits<qlonglong>::max();
     m[QStringLiteral("bookSecs")] = raw;
     m[QStringLiteral("priorSecs")] = prior;
-    m[QStringLiteral("totalSecs")] = raw + prior;
+    m[QStringLiteral("totalSecs")] = (raw > maxVal - prior) ? maxVal : (raw + prior);
     m[QStringLiteral("leftSecs")] = qMax<qlonglong>(0, b.left_seconds);
     m[QStringLiteral("todaySecs")] = qMax(0, b.today_seconds);
     m[QStringLiteral("readingDays")] = qMax(0, b.reading_days);

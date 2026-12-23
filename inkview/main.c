@@ -7,6 +7,7 @@
 #include "updater.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -79,6 +80,7 @@ typedef struct {
     int loaded_tab;
     int dialog;
     int dialog_index;
+    int64_t dialog_book_id;
     int dialog_scroll;
     int auto_update_scheduled;
     int data_watch_scheduled;
@@ -242,12 +244,23 @@ static const char *month_full_name(int month)
     return app.german ? months_full_de[month - 1] : months_full_en[month - 1];
 }
 
+static int64_t add_i64_sat(int64_t a, int64_t b)
+{
+    if (a < 0)
+        a = 0;
+    if (b < 0)
+        b = 0;
+    return a > INT64_MAX - b ? INT64_MAX : a + b;
+}
+
 static void format_time(int64_t seconds, char out[32])
 {
-    int hours = (int)(seconds / 3600);
+    if (seconds < 0)
+        seconds = 0;
+    int64_t hours = seconds / 3600;
     int minutes = (int)((seconds % 3600) / 60);
     if (hours)
-        snprintf(out, 32, "%dh %02dm", hours, minutes);
+        snprintf(out, 32, "%lldh %02dm", (long long)hours, minutes);
     else
         snprintf(out, 32, "%d %s", minutes, tr("Min", "min"));
 }
@@ -559,7 +572,29 @@ static int draw_cover(const char *path, const char *title,
         return 1;
     }
     DrawRect(x, y, width, height, LGRAY);
-    char initial[2] = {title && *title ? *title : '?', '\0'};
+    char initial[5] = "?";
+    if (title && *title) {
+        unsigned char lead = (unsigned char)title[0];
+        size_t len = 0;
+        if ((lead & 0x80) == 0)
+            len = 1;
+        else if ((lead & 0xE0) == 0xC0)
+            len = 2;
+        else if ((lead & 0xF0) == 0xE0)
+            len = 3;
+        else if ((lead & 0xF8) == 0xF0)
+            len = 4;
+        for (size_t i = 1; i < len; ++i) {
+            if (!title[i] || ((unsigned char)title[i] & 0xC0) != 0x80) {
+                len = 0;
+                break;
+            }
+        }
+        if (len > 0) {
+            memcpy(initial, title, len);
+            initial[len] = '\0';
+        }
+    }
     set_font(app.heading, DGRAY);
     text(x, y, width, height, initial, ALIGN_CENTER | VALIGN_MIDDLE);
     return 0;
@@ -568,6 +603,11 @@ static int draw_cover(const char *path, const char *title,
 static int content_top(void)
 {
     return app.caption_height + app.tab_height;
+}
+
+static int overview_book_top(void)
+{
+    return content_top() + dp(20);
 }
 
 static void draw_header(void)
@@ -620,7 +660,7 @@ static void draw_metric_column(int x, int y, int width,
 static void draw_overview(void)
 {
     int margin = dp(28);
-    int top = content_top() + dp(20);
+    int top = overview_book_top();
     int multi = app.reading.count > 1;
     int arrow_w = multi ? dp(30) : 0;
     int book_x = margin + arrow_w;
@@ -674,7 +714,8 @@ static void draw_overview(void)
         int line_y = bar_y + dp(18);
         set_font(app.small, 0x888888);
         if (cur->prior_seconds > 0) {
-            format_time(cur->book_seconds + cur->prior_seconds, formatted);
+            format_time(add_i64_sat(cur->book_seconds, cur->prior_seconds),
+                        formatted);
             snprintf(value, sizeof(value), "%s%s",
                      tr("Gelesen: ca. ", "Read: ~"), formatted);
             text(info_x, line_y, info_w, dp(26), value,
@@ -742,26 +783,27 @@ static void draw_overview(void)
         section_bottom = dots_y + dot_r * 2;
     }
 
-    int first_separator = section_bottom + dp(14);
-    separator(first_separator);
-    int metrics_top = first_separator + dp(14);
     int column_w = (app.width - margin * 2) / 3;
     char value[64];
-    format_time(cur && cur->ok ? cur->today_seconds : 0, value);
-    draw_metric_column(margin, metrics_top, column_w, value,
-                       tr("Buch heute", "Book today"));
-    snprintf(value, sizeof(value), "%.0f",
-             cur && cur->ok ? cur->avg_session_min : 0.0);
-    draw_metric_column(margin + column_w, metrics_top, column_w, value,
-                       tr("Buch \xc3\x98 Min/Session", "Book avg min/session"));
-    if (cur && cur->ok && cur->pages_per_min > 0)
-        snprintf(value, sizeof(value), "%.0f", cur->pages_per_min * 60);
-    else
-        snprintf(value, sizeof(value), "%s", "—");
-    draw_metric_column(margin + column_w * 2, metrics_top, column_w, value,
-                       tr("Buch Seiten/Stunde", "Book pages/hour"));
-
-    int second_separator = metrics_top + dp(90);
+    int second_separator = section_bottom + dp(14);
+    if (cur && cur->ok) {
+        int first_separator = section_bottom + dp(14);
+        separator(first_separator);
+        int metrics_top = first_separator + dp(14);
+        format_time(cur->today_seconds, value);
+        draw_metric_column(margin, metrics_top, column_w, value,
+                           tr("Buch heute", "Book today"));
+        snprintf(value, sizeof(value), "%.0f", cur->avg_session_min);
+        draw_metric_column(margin + column_w, metrics_top, column_w, value,
+                           tr("Buch \xc3\x98 Min/Session", "Book avg min/session"));
+        if (cur->pages_per_min > 0)
+            snprintf(value, sizeof(value), "%.0f", cur->pages_per_min * 60);
+        else
+            snprintf(value, sizeof(value), "%s", "—");
+        draw_metric_column(margin + column_w * 2, metrics_top, column_w, value,
+                           tr("Buch Seiten/Stunde", "Book pages/hour"));
+        second_separator = metrics_top + dp(90);
+    }
     separator(second_separator);
     set_font(app.small, 0x888888);
     text(margin, second_separator + dp(12), app.width - margin * 2, dp(28),
@@ -792,7 +834,8 @@ static void draw_overview(void)
     snprintf(value, sizeof(value), "%d", app.overall.books_finished);
     draw_metric_column(margin + column_w, number_y, column_w, value,
                        tr("Bücher beendet", "Books finished"));
-    snprintf(value, sizeof(value), "%.1f", app.overall.total_hours);
+    snprintf(value, sizeof(value), "%.1f%s", app.overall.total_hours,
+             tr(" Std", " h"));
     draw_metric_column(margin + column_w * 2, number_y, column_w, value,
                        tr("Lesezeit gesamt", "Total reading time"));
 }
@@ -1345,7 +1388,7 @@ static void draw_completed_detail(void)
     set_font(app.small, BLACK);
     text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     line_y += dp(34);
-    format_time(book->book_seconds + book->prior_seconds, duration);
+    format_time(add_i64_sat(book->book_seconds, book->prior_seconds), duration);
     snprintf(value, sizeof(value), "%s: %s",
              tr("Lesezeit", "Time spent reading"), duration);
     text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
@@ -1883,7 +1926,6 @@ static void free_loaded_tab(void)
     bs_reading_list_free(&app.reading);
     bs_month_free(&app.month);
     bs_reading_list_free(&app.completed);
-    app.completed_page = 0;
     app.loaded_tab = -1;
 }
 
@@ -1911,12 +1953,34 @@ static int load_tab(void)
     }
     else if (app.tab == TAB_STREAK)
         ok = bs_load_year(app.context, app.real_year, &app.year, &app.error) == 0;
-    else if (app.tab == TAB_CALENDAR)
+    else if (app.tab == TAB_CALENDAR) {
         ok = bs_load_month(app.context, app.calendar_year, app.calendar_month,
                            &app.month, &app.error) == 0;
-    else
+        if (ok && app.dialog == DIALOG_DAY
+            && (app.dialog_index < 0 || app.dialog_index >= app.month.days
+                || !app.month.day[app.dialog_index].book_count)) {
+            app.dialog = DIALOG_NONE;
+            app.dialog_index = -1;
+        }
+    } else {
         ok = bs_load_completed_books(app.context, &app.completed,
                                      &app.error) == 0;
+        if (ok && app.dialog == DIALOG_COMPLETED) {
+            int found = -1;
+            for (size_t i = 0; i < app.completed.count; ++i) {
+                if (app.completed.books[i].book_id == app.dialog_book_id) {
+                    found = (int)i;
+                    break;
+                }
+            }
+            if (found >= 0) {
+                app.dialog_index = found;
+            } else {
+                app.dialog_index = -1;
+                app.dialog = DIALOG_NONE;
+            }
+        }
+    }
     if (!ok)
         fprintf(stderr, "BeyondStats: %s\n", app.error.message);
     return ok;
@@ -1999,6 +2063,7 @@ static void show_completed_book(int index)
         return;
     app.dialog = DIALOG_COMPLETED;
     app.dialog_index = index;
+    app.dialog_book_id = app.completed.books[index].book_id;
     app.dialog_scroll = 0;
     draw();
 }
@@ -2328,8 +2393,13 @@ static void pointer_up(int x, int y)
         return;
     }
     if (y >= app.caption_height && y < content_top()) {
-        if (app.width > 0)
-            app.tab = imax(0, imin(TAB_COUNT - 1, x * TAB_COUNT / app.width));
+        if (app.width > 0) {
+            int next_tab = imax(0, imin(TAB_COUNT - 1, x * TAB_COUNT / app.width));
+            if (next_tab != app.tab) {
+                app.tab = next_tab;
+                app.completed_page = 0;
+            }
+        }
         app.dialog = DIALOG_NONE;
         draw();
         return;
@@ -2415,7 +2485,7 @@ static void pointer_up(int x, int y)
         }
     } else if (app.tab == TAB_OVERVIEW && app.error.code == 0
                && app.reading.count > 1) {
-        int top = content_top() + dp(32);
+        int top = overview_book_top();
         int cover_h = dp(165);
         if (y >= top && y < top + cover_h) {
             if (x < app.width / 3 && app.book_idx > 0) {
@@ -2571,12 +2641,14 @@ static int handler(int type, int par1, int par2)
         }
         if (par1 == IV_KEY_LEFT || par1 == IV_KEY_PREV || par1 == IV_KEY_PREV2) {
             app.tab = (app.tab + TAB_COUNT - 1) % TAB_COUNT;
+            app.completed_page = 0;
             app.dialog = DIALOG_NONE;
             draw();
             return 1;
         }
         if (par1 == IV_KEY_RIGHT || par1 == IV_KEY_NEXT || par1 == IV_KEY_NEXT2) {
             app.tab = (app.tab + 1) % TAB_COUNT;
+            app.completed_page = 0;
             app.dialog = DIALOG_NONE;
             draw();
             return 1;
@@ -2625,10 +2697,14 @@ int main(int argc, char **argv)
     /* Also repair the launcher entry when InkView runs without --prepare
      * (direct launch / hard-float fallback). */
     {
-        const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
-        if (!root || !*root)
-            root = "/mnt/ext1";
-        (void)bs_icons_install(root);
+        const char *prepared = getenv("BEYONDSTATS_PREPARED");
+        if (!prepared || strcmp(prepared, "1") != 0) {
+            const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
+            if (!root || !*root)
+                root = "/mnt/ext1";
+            if (bs_icons_install(root) != 0)
+                fprintf(stderr, "BeyondStats: icon installation failed\n");
+        }
     }
     InkViewMain(handler);
     return 0;

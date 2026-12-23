@@ -61,8 +61,8 @@ static int logical_session_stats(sqlite3 *db, int64_t bookid,
         ")"
         "SELECT"
         " IFNULL(SUM(CASE WHEN active_seconds > 0 THEN 1 ELSE 0 END),0),"
-        " IFNULL(SUM(CASE WHEN active_seconds > ?2 THEN 1 ELSE 0 END),0),"
-        " IFNULL(AVG(CASE WHEN active_seconds > ?2 THEN active_seconds END)/60.0,0.0)"
+        " IFNULL(SUM(CASE WHEN active_seconds >= ?2 THEN 1 ELSE 0 END),0),"
+        " IFNULL(AVG(CASE WHEN active_seconds >= ?2 THEN active_seconds END)/60.0,0.0)"
         " FROM logical_sessions";
     if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
         sqlite3_finalize(st);
@@ -114,7 +114,8 @@ int stats_overall(sqlite3 *db, overall_stats *o)
         o->pages_per_min = pages / mins;
     o->today_secs = (int)q_double(db,
         "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-        " WHERE date(end_time,'unixepoch','localtime') = date('now','localtime')");
+        " WHERE recovered = 0"
+        " AND date(end_time,'unixepoch','localtime') = date('now','localtime')");
 
     /* Streak: consecutive reading days up to today (or yesterday). */
     sqlite3_stmt *st = NULL;
@@ -241,12 +242,12 @@ int stats_book_activity(sqlite3 *db, int64_t bookid, int *today_seconds,
         }
     }
     sqlite3_finalize(st);
-    int positive = 0;
+    int qualifying = 0;
     double average = 0.0;
-    if (logical_session_stats(db, bookid, &positive, NULL, &average) != 0)
+    if (logical_session_stats(db, bookid, NULL, &qualifying, &average) != 0)
         return -1;
     if (session_count)
-        *session_count = positive;
+        *session_count = qualifying;
     if (avg_session_min)
         *avg_session_min = average;
     return ok ? 0 : -1;

@@ -271,6 +271,7 @@ Item {
             }
 
             Rectangle {
+                visible: tab.book.ok === true
                 width: parent.width
                 height: GlobalValues.defaultSolidSeparatorThickness
                 color: GlobalValues.defaultBorderColor
@@ -278,6 +279,7 @@ Item {
 
             // Kennzahlen-Kacheln
             Row {
+                visible: tab.book.ok === true
                 width: parent.width
 
                 Repeater {
@@ -392,7 +394,7 @@ Item {
                 Repeater {
                     model: [
                         { v: (tab.ov.booksFinished || 0) + "", l: Tr.t("Bücher beendet", "Books finished") },
-                        { v: (tab.ov.totalHours || 0).toFixed(1), l: Tr.t("Lesezeit gesamt", "Total reading time") }
+                        { v: (tab.ov.totalHours || 0).toFixed(1) + Tr.t(" Std", " h"), l: Tr.t("Lesezeit gesamt", "Total reading time") }
                     ]
 
                     Column {

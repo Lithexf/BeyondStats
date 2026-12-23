@@ -1,5 +1,7 @@
 #include "installer.h"
 
+#include <cstdio>
+
 #include <QByteArray>
 #include <QString>
 
@@ -36,9 +38,12 @@ AutostartStatus fromCore(const bs_autostart_status &source)
 
 void ensureRegistered()
 {
+    if (qgetenv("BEYONDSTATS_PREPARED") == "1")
+        return;
     /* Shared C installer: same icons and view.json repair path as the
      * Qt-free InkView --prepare entry point used on hard-float readers. */
-    (void)bs_icons_install(installRoot().constData());
+    if (bs_icons_install(installRoot().constData()) != 0)
+        std::fprintf(stderr, "beyondstats: could not register launcher icon\n");
 }
 
 AutostartStatus autostartStatus()

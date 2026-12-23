@@ -190,7 +190,10 @@ Window {
         CalendarTab {
             anchors.fill: parent
             visible: tabBar.current === 2
-            onDaySelected: function (title, entry) {
+            onDaySelected: function (year, month, day, title, entry) {
+                dayDialog.year = year;
+                dayDialog.month = month;
+                dayDialog.day = day;
                 dayDialog.title = title;
                 dayDialog.entry = entry;
                 dayDialog.visible = true;
@@ -218,6 +221,22 @@ Window {
         }
 
         function onDataChanged() {
+            if (dayDialog.visible && dayDialog.year > 0 && dayDialog.month > 0
+                    && dayDialog.day > 0) {
+                var mData = stats.month(dayDialog.year, dayDialog.month)
+                if (stats.lastError === "" && mData && mData.days) {
+                    var updated = mData.days[dayDialog.day - 1]
+                    if (updated && (updated.secs || 0) > 0) {
+                        var dateLabel = Tr.de
+                            ? (dayDialog.day + ". " + Tr.monthsFull[dayDialog.month - 1])
+                            : (Tr.monthsFull[dayDialog.month - 1] + " " + dayDialog.day)
+                        dayDialog.title = dateLabel + "  ·  " + Tr.fmtHM(updated.secs)
+                        dayDialog.entry = updated
+                    } else {
+                        dayDialog.dismiss()
+                    }
+                }
+            }
             if (!completedBookDialog.visible)
                 return
             var refreshed = stats.completedBooks()
@@ -568,6 +587,9 @@ Window {
     PanelDialog {
         id: dayDialog
 
+        property int year: 0
+        property int month: 0
+        property int day: 0
         property var entry: ({ secs: 0, books: [] })
 
         Flow {

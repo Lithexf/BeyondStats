@@ -494,16 +494,15 @@ int main(void)
     assert(book_tracked_pages == 1);
     assert(book_pages_per_min > 0.199 && book_pages_per_min < 0.201);
 
-    /* Avg min/session: only books read for strictly > 1 minute (> 60 s) count
-     * as sessions; accidental opens (<= 60 s) and recovered rows are ignored,
-     * and midnight-split rows of the same book re-merge into one session. */
+    /* Avg min/session & session count: books read for >= 1 minute (>= 60 s)
+     * count as sessions; accidental opens (< 60 s) and recovered rows are
+     * ignored, and midnight-split rows of the same book re-merge into one. */
     ex(t.stats, "DELETE FROM sessions;"
                 "INSERT INTO sessions"
                 " (book_id,start_time,end_time,active_seconds,recovered) VALUES"
                 " (7,1000,1000,0,0),"
                 " (7,2000,2020,20,0),"
                 " (7,3000,3059,59,0),"
-                " (7,4000,4060,60,0),"
                 " (7,5000,6000,1000,1)");
     assert(stats_overall(t.stats, &o) == 0);
     assert(o.session_count == 0);
@@ -511,11 +510,18 @@ int main(void)
 
     ex(t.stats, "INSERT INTO sessions"
                 " (book_id,start_time,end_time,active_seconds,recovered) VALUES"
+                " (7,4000,4060,60,0)");
+    assert(stats_overall(t.stats, &o) == 0);
+    assert(o.session_count == 1);
+    assert(o.avg_session_min > 0.999 && o.avg_session_min < 1.001);
+
+    ex(t.stats, "INSERT INTO sessions"
+                " (book_id,start_time,end_time,active_seconds,recovered) VALUES"
                 " (7,10000,10061,61,0),"
                 " (7,20000,20599,599,0)");
     assert(stats_overall(t.stats, &o) == 0);
-    assert(o.session_count == 2);
-    assert(o.avg_session_min > 5.499 && o.avg_session_min < 5.501);
+    assert(o.session_count == 3);
+    assert(o.avg_session_min > 3.999 && o.avg_session_min < 4.001);
 
     /* Midnight split (82799 = 1970-01-01 23:59:59 CET, 82800 = 1970-01-02 00:00:00 CET)
      * merges into one logical session (600 + 600 = 1200 s = 20 min). */
