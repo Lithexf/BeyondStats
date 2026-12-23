@@ -4,8 +4,8 @@
     "maxFileSize": 52428800
   },
   "output": {
-    "filePath": "docs/repomix-output.md",
-    "style": "markdown",
+    "filePath": "docs/repomix-output.xml",
+    "style": "xml",
     "parsableStyle": false,
     "fileSummary": true,
     "directoryStructure": true,

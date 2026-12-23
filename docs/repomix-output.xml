@@ -1,40 +1,46 @@
 This file is a merged representation of a subset of the codebase, containing files not matching ignore patterns, combined into a single document by Repomix.
 
-# File Summary
+<file_summary>
+This section contains a summary of this file.
 
-## Purpose
+<purpose>
 This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
 It is designed to be easily consumable by AI systems for analysis, code review,
 or other automated processes.
+</purpose>
 
-## File Format
+<file_format>
 The content is organized as follows:
 1. This summary section
 2. Repository information
 3. Directory structure
 4. Repository files (if enabled)
 5. Multiple file entries, each consisting of:
-  a. A header with the file path (## File: path/to/file)
-  b. The full contents of the file in a code block
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
 
-## Usage Guidelines
+<usage_guidelines>
 - This file should be treated as read-only. Any changes should be made to the
   original repository files, not this packed version.
 - When processing this file, use the file path to distinguish
   between different files in the repository.
 - Be aware that this file may contain sensitive information. Handle it with
   the same level of security as you would the original repository.
+</usage_guidelines>
 
-## Notes
+<notes>
 - Some files may have been excluded based on .gitignore rules and Repomix's configuration
 - Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
 - Files matching these patterns are excluded: vendor/**, to_install/**, third_party/**, build*/**, audit/**, docs/archive/**, docs/images/**, docs/repomix-output.*, src/app_icons_data.h, qt/qml/*.bmp
 - Files matching patterns in .gitignore are excluded
 - Files matching default ignore patterns are excluded
 - Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
 
-# Directory Structure
-````
+</file_summary>
+
+<directory_structure>
 docs/
   BUILDING.md
   HANDOVER.md
@@ -117,73 +123,12 @@ Makefile
 README.md
 repomix.config.json
 VERSION
-````
+</directory_structure>
 
-# Files
+<files>
+This section contains the contents of the repository's files.
 
-## File: repomix.config.json
-````json
-{
-  "$schema": "https://repomix.com/schemas/latest/schema.json",
-  "input": {
-    "maxFileSize": 52428800
-  },
-  "output": {
-    "filePath": "docs/repomix-output.md",
-    "style": "markdown",
-    "parsableStyle": false,
-    "fileSummary": true,
-    "directoryStructure": true,
-    "files": true,
-    "removeComments": false,
-    "removeEmptyLines": false,
-    "compress": false,
-    "topFilesLength": 10,
-    "showLineNumbers": false,
-    "copyToClipboard": false,
-    "git": {
-      "sortByChanges": true,
-      "sortByChangesMaxCommits": 100
-    }
-  },
-  "include": [],
-  "ignore": {
-    "useGitignore": true,
-    "useDefaultPatterns": true,
-    "customPatterns": [
-      "vendor/**",
-      "to_install/**",
-      "third_party/**",
-      "build*/**",
-      "audit/**",
-      "docs/archive/**",
-      "docs/images/**",
-      "docs/repomix-output.*",
-      "src/app_icons_data.h",
-      "qt/qml/*.bmp"
-    ]
-  },
-  "security": {
-    "enableSecurityCheck": true
-  }
-}
-````
-
-## File: docs/README.md
-````markdown
-# Documentation
-
-- [BUILDING.md](BUILDING.md) — toolchain, cross-builds, packaging, tests.
-- [HANDOVER.md](HANDOVER.md) — architecture, verification history, operations.
-- [KOREADER.md](KOREADER.md) — coexistence notes for KOReader setups.
-- [repomix-output.md](repomix-output.md) — Repomix summed codebase snapshot (regenerate with `repomix`).
-- [images/](images/) — README screenshots.
-- [../audit/](../audit/) — forensic audit reports, resolution plans and notes.
-- [../FORK_CHANGES.md](../FORK_CHANGES.md) — short fork-vs-upstream changelog.
-````
-
-## File: qt/qml/beyondstats.qrc
-````
+<file path="qt/qml/beyondstats.qrc">
 <RCC>
     <qresource prefix="/">
         <file>qmldir</file>
@@ -198,15 +143,13 @@ VERSION
         <file>beyondstats_f.bmp</file>
     </qresource>
 </RCC>
-````
+</file>
 
-## File: qt/qml/qmldir
-````
+<file path="qt/qml/qmldir">
 singleton Tr 1.0 Tr.qml
-````
+</file>
 
-## File: qt/qml/Tr.qml
-````
+<file path="qt/qml/Tr.qml">
 pragma Singleton
 import QtQuick
 
@@ -247,10 +190,9 @@ QtObject {
         return de ? (m + " Min") : (m + " min");
     }
 }
-````
+</file>
 
-## File: qt/src/inkview_bridge.h
-````c
+<file path="qt/src/inkview_bridge.h">
 #pragma once
 
 #include <QString>
@@ -269,10 +211,9 @@ QString inkViewLang(); /* e.g. "de", "en" */
 void rebootPocketBook();
 bool isScreenInverted();
 void enableScreenInversion();
-````
+</file>
 
-## File: src/file_handler_config.h
-````c
+<file path="src/file_handler_config.h">
 #ifndef FILE_HANDLER_CONFIG_H
 #define FILE_HANDLER_CONFIG_H
 
@@ -308,10 +249,9 @@ void free_handler_config(handler_config_result *result);
 #endif
 
 #endif
-````
+</file>
 
-## File: tools/check_hardfp_symbols.sh
-````bash
+<file path="tools/check_hardfp_symbols.sh">
 #!/bin/sh
 # Every #pragma weak symbol used by InkView must exist in the hardfp link stub,
 # otherwise the hardfp binary either fails to link or misses optional entry points.
@@ -331,16 +271,14 @@ if [ "$fail" -ne 0 ]; then
     exit 1
 fi
 printf 'hardfp weak-symbol stubs are complete\n'
-````
+</file>
 
-## File: .dockerignore
-````
+<file path=".dockerignore">
 **
 !tools/Dockerfile.hardfp
-````
+</file>
 
-## File: LICENSE
-````
+<file path="LICENSE">
 MIT License
 
 Copyright (c) 2026 Niklas Jülicher
@@ -362,10 +300,68 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-````
+</file>
 
-## File: inkview/hardfp_stubs.c
-````c
+<file path="repomix.config.json">
+{
+  "$schema": "https://repomix.com/schemas/latest/schema.json",
+  "input": {
+    "maxFileSize": 52428800
+  },
+  "output": {
+    "filePath": "docs/repomix-output.xml",
+    "style": "xml",
+    "parsableStyle": false,
+    "fileSummary": true,
+    "directoryStructure": true,
+    "files": true,
+    "removeComments": false,
+    "removeEmptyLines": false,
+    "compress": false,
+    "topFilesLength": 10,
+    "showLineNumbers": false,
+    "copyToClipboard": false,
+    "git": {
+      "sortByChanges": true,
+      "sortByChangesMaxCommits": 100
+    }
+  },
+  "include": [],
+  "ignore": {
+    "useGitignore": true,
+    "useDefaultPatterns": true,
+    "customPatterns": [
+      "vendor/**",
+      "to_install/**",
+      "third_party/**",
+      "build*/**",
+      "audit/**",
+      "docs/archive/**",
+      "docs/images/**",
+      "docs/repomix-output.*",
+      "src/app_icons_data.h",
+      "qt/qml/*.bmp"
+    ]
+  },
+  "security": {
+    "enableSecurityCheck": true
+  }
+}
+</file>
+
+<file path="docs/README.md">
+# Documentation
+
+- [BUILDING.md](BUILDING.md) — toolchain, cross-builds, packaging, tests.
+- [HANDOVER.md](HANDOVER.md) — architecture, verification history, operations.
+- [KOREADER.md](KOREADER.md) — coexistence notes for KOReader setups.
+- [repomix-output.xml](repomix-output.xml) — Repomix summed codebase snapshot (regenerate with `repomix`).
+- [images/](images/) — README screenshots.
+- [../audit/](../audit/) — forensic audit reports, resolution plans and notes.
+- [../FORK_CHANGES.md](../FORK_CHANGES.md) — short fork-vs-upstream changelog.
+</file>
+
+<file path="inkview/hardfp_stubs.c">
 /* Link-only InkView stub for hard-float firmware. The real symbols are supplied
  * by /ebrmain/lib/libinkview.so on the reader. */
 #define STUB(name) void name(void) {}
@@ -411,10 +407,9 @@ STUB(HideHourglass)
 STUB(currentLang)
 STUB(iv_get_default_font)
 STUB(iv_ipc_request)
-````
+</file>
 
-## File: qt/qml/PanelDialog.qml
-````
+<file path="qt/qml/PanelDialog.qml">
 import QtQuick
 import com.pocketbook.controls
 
@@ -541,10 +536,9 @@ Item {
         }
     }
 }
-````
+</file>
 
-## File: qt/src/inkview_bridge.cpp
-````cpp
+<file path="qt/src/inkview_bridge.cpp">
 #include "inkview_bridge.h"
 
 #include <dlfcn.h>
@@ -638,10 +632,9 @@ void enableScreenInversion()
     if (setCapability)
         setCapability(1); // APP_CAPABILITY_SUPPORT_SCREEN_INVERSION
 }
-````
+</file>
 
-## File: src/app_icons.h
-````c
+<file path="src/app_icons.h">
 #ifndef BEYONDSTATS_APP_ICONS_H
 #define BEYONDSTATS_APP_ICONS_H
 
@@ -660,10 +653,9 @@ int bs_icons_install(const char *root);
 #endif
 
 #endif
-````
+</file>
 
-## File: src/autostart.h
-````c
+<file path="src/autostart.h">
 #ifndef AUTOSTART_H
 #define AUTOSTART_H
 
@@ -693,10 +685,9 @@ int bs_autostart_prepare(bs_autostart_status *out);
 #endif
 
 #endif
-````
+</file>
 
-## File: src/bs_validate.c
-````c
+<file path="src/bs_validate.c">
 #include "bs_validate.h"
 
 #include "db_util.h"
@@ -790,10 +781,9 @@ int bs_parse_date_strict(const char *value, size_t length,
         *day = d;
     return 1;
 }
-````
+</file>
 
-## File: src/bs_validate.h
-````c
+<file path="src/bs_validate.h">
 #ifndef BS_VALIDATE_H
 #define BS_VALIDATE_H
 
@@ -806,10 +796,9 @@ int bs_parse_date_strict(const char *value, size_t length,
                          int *year, int *month, int *day);
 
 #endif
-````
+</file>
 
-## File: src/daemon.h
-````c
+<file path="src/daemon.h">
 #ifndef DAEMON_H
 #define DAEMON_H
 
@@ -850,10 +839,9 @@ const char *explorer_db_path(void);
 #endif
 
 #endif
-````
+</file>
 
-## File: src/file_handler_config.c
-````c
+<file path="src/file_handler_config.c">
 #include "file_handler_config.h"
 
 #include <ctype.h>
@@ -1106,10 +1094,9 @@ fail:
     out->output_size = 0;
     return -1;
 }
-````
+</file>
 
-## File: test/test_validate.c
-````c
+<file path="test/test_validate.c">
 #include "bs_validate.h"
 
 #include <assert.h>
@@ -1192,10 +1179,9 @@ int main(void)
     puts("all validation tests ok");
     return 0;
 }
-````
+</file>
 
-## File: qt/qml/CompletedTab.qml
-````
+<file path="qt/qml/CompletedTab.qml">
 import QtQuick
 import com.pocketbook.controls
 import "."
@@ -1379,10 +1365,9 @@ Item {
         }
     }
 }
-````
+</file>
 
-## File: qt/src/installer.h
-````c
+<file path="qt/src/installer.h">
 #pragma once
 
 #include <QString>
@@ -1404,10 +1389,9 @@ void ensureRegistered();
  * reader so another default reader remains untouched. */
 AutostartStatus autostartStatus();
 AutostartStatus setAutostartEnabled(bool enabled);
-````
+</file>
 
-## File: qt/src/main.cpp
-````cpp
+<file path="qt/src/main.cpp">
 #include <QByteArray>
 #include <QFile>
 #include <QFont>
@@ -1520,10 +1504,9 @@ int main(int argc, char *argv[])
     QTimer::singleShot(750, &stats, &StatsBridge::automaticUpdate);
     return app.exec();
 }
-````
+</file>
 
-## File: src/db_util.h
-````c
+<file path="src/db_util.h">
 #ifndef DB_UTIL_H
 #define DB_UTIL_H
 
@@ -1572,10 +1555,9 @@ static inline sqlite3 *bs_open_explorer(const char *path)
 }
 
 #endif
-````
+</file>
 
-## File: src/paths.c
-````c
+<file path="src/paths.c">
 #include "daemon.h"
 
 #include <stdlib.h>
@@ -1591,10 +1573,9 @@ const char *explorer_db_path(void)
     const char *path = getenv("BEYONDSTATS_EXPLORER_DB");
     return (path && *path) ? path : EXPLORER_DB;
 }
-````
+</file>
 
-## File: test/fuzz/fuzz_smoke.c
-````c
+<file path="test/fuzz/fuzz_smoke.c">
 #include "bs_validate.h"
 #include "file_handler_config.h"
 #include "stats_model.h"
@@ -1700,10 +1681,9 @@ int main(void)
     puts("validation & cover-parser fuzz smoke ok");
     return 0;
 }
-````
+</file>
 
-## File: test/include/sys/inotify.h
-````c
+<file path="test/include/sys/inotify.h">
 #ifndef BEYONDSTATS_TEST_INOTIFY_H
 #define BEYONDSTATS_TEST_INOTIFY_H
 
@@ -1762,10 +1742,9 @@ static inline int inotify_add_watch(int fd, const char *path, unsigned int mask)
 }
 
 #endif
-````
+</file>
 
-## File: test/test_file_handler_config.c
-````c
+<file path="test/test_file_handler_config.c">
 #include "file_handler_config.h"
 
 #include <assert.h>
@@ -1978,20 +1957,18 @@ int main(void)
     puts("all file-handler config tests ok");
     return 0;
 }
-````
+</file>
 
-## File: tools/Dockerfile.hardfp
-````
+<file path="tools/Dockerfile.hardfp">
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf \
        libc6-dev-armhf-cross zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
-````
+</file>
 
-## File: tools/make_icon.py
-````python
+<file path="tools/make_icon.py">
 #!/usr/bin/env python3
 """Generates the PocketBook launcher icons (8-bit BMP) for BeyondStats.
 The mark combines an open book (reading) with three rising bars (statistics).
@@ -2100,10 +2077,9 @@ def main(outdir, header_path=None):
 if __name__ == "__main__":
     main(sys.argv[1] if len(sys.argv) > 1 else ".",
          sys.argv[2] if len(sys.argv) > 2 else None)
-````
+</file>
 
-## File: docs/KOREADER.md
-````markdown
+<file path="docs/KOREADER.md">
 # Experimental KOReader support
 
 Coexistence support shipped in v1.3.1. Future phases are tracked below.
@@ -2172,10 +2148,9 @@ statistics be imported read-only from
 such as `/tmp/.current` should be reused where sufficient. An optional KOReader
 plugin is only justified for live progress, close, and completion events that
 cannot be obtained safely otherwise; it must never modify `explorer-3.db`.
-````
+</file>
 
-## File: packaging/BeyondStats.app
-````
+<file path="packaging/BeyondStats.app">
 #!/bin/sh
 set -eu
 
@@ -2381,10 +2356,9 @@ if [ -f "$qt_bin" ] && [ -x "$qt_bin" ]; then
 fi
 
 exec "$inkview_bin" "$@"
-````
+</file>
 
-## File: packaging/INSTALL.txt
-````
+<file path="packaging/INSTALL.txt">
 BeyondStats - Installation
 
 1. Extract the ZIP.
@@ -2402,10 +2376,9 @@ after each reboot to start tracking manually. Restart the
 reader when prompted after turning Autostart off.
 When Wi-Fi is available, BeyondStats checks GitHub for newer releases
 and shows a notification popup; install future updates manually via USB.
-````
+</file>
 
-## File: qt/qml/CalendarTab.qml
-````
+<file path="qt/qml/CalendarTab.qml">
 import QtQuick
 import com.pocketbook.controls
 import "."
@@ -2709,10 +2682,9 @@ Item {
         }
     }
 }
-````
+</file>
 
-## File: qt/qml/StreakTab.qml
-````
+<file path="qt/qml/StreakTab.qml">
 import QtQuick
 import com.pocketbook.controls
 import "."
@@ -3311,10 +3283,9 @@ Item {
         }
     }
 }
-````
+</file>
 
-## File: src/app_icons.c
-````c
+<file path="src/app_icons.c">
 #include "app_icons.h"
 #include "app_icons_data.h"
 
@@ -3680,10 +3651,9 @@ int bs_icons_install(const char *root)
         rc = -1;
     return rc;
 }
-````
+</file>
 
-## File: src/autostart.c
-````c
+<file path="src/autostart.c">
 #define _GNU_SOURCE
 #include "autostart.h"
 
@@ -4277,10 +4247,9 @@ int bs_autostart_prepare(bs_autostart_status *out)
 {
     return apply_autostart(preference_enabled(), out);
 }
-````
+</file>
 
-## File: src/tracker.h
-````c
+<file path="src/tracker.h">
 #ifndef TRACKER_H
 #define TRACKER_H
 
@@ -4363,10 +4332,9 @@ void tracker_clear_active(tracker *t);
 void tracker_close(tracker *t);
 
 #endif
-````
+</file>
 
-## File: src/updater.h
-````c
+<file path="src/updater.h">
 #ifndef UPDATER_H
 #define UPDATER_H
 
@@ -4413,10 +4381,9 @@ int bs_update_version_compare(const char *a, const char *b);
 #endif
 
 #endif
-````
+</file>
 
-## File: test/test_autostart.c
-````c
+<file path="test/test_autostart.c">
 #define _GNU_SOURCE
 #include "autostart.h"
 
@@ -4762,10 +4729,9 @@ int main(void)
     puts("all autostart tests ok");
     return 0;
 }
-````
+</file>
 
-## File: test/test_daemon.c
-````c
+<file path="test/test_daemon.c">
 #define _GNU_SOURCE
 #include "daemon.h"
 #include "tracker.h"
@@ -5068,10 +5034,9 @@ int main(int argc, char **argv)
     puts("all daemon tests ok");
     return 0;
 }
-````
+</file>
 
-## File: test/test_icons.c
-````c
+<file path="test/test_icons.c">
 #include "app_icons.h"
 #include "app_icons_data.h"
 
@@ -5309,10 +5274,9 @@ int main(void)
     puts("all icon installer tests ok");
     return 0;
 }
-````
+</file>
 
-## File: .gitattributes
-````
+<file path=".gitattributes">
 * text=auto
 .gitattributes text eol=lf
 *.sh text eol=lf
@@ -5342,10 +5306,9 @@ qmldir text eol=lf
 *.png binary
 *.bmp binary
 *.zip binary
-````
+</file>
 
-## File: qt/src/installer.cpp
-````cpp
+<file path="qt/src/installer.cpp">
 #include "installer.h"
 
 #include <cstdio>
@@ -5407,10 +5370,9 @@ AutostartStatus setAutostartEnabled(bool enabled)
     bs_autostart_set(enabled, &status);
     return fromCore(status);
 }
-````
+</file>
 
-## File: test/test_updater.c
-````c
+<file path="test/test_updater.c">
 #define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 
@@ -5669,10 +5631,9 @@ int main(void)
     puts("all updater tests ok");
     return 0;
 }
-````
+</file>
 
-## File: tools/check.sh
-````bash
+<file path="tools/check.sh">
 #!/bin/sh
 # Regression tripwires for defects that previously escaped review.
 set -eu
@@ -5733,10 +5694,9 @@ if [ "$fail" -ne 0 ]; then
     exit 1
 fi
 printf 'all regression tripwires passed\n'
-````
+</file>
 
-## File: qt/src/stats_bridge.h
-````c
+<file path="qt/src/stats_bridge.h">
 #pragma once
 
 #include <QObject>
@@ -5825,10 +5785,9 @@ private:
     QPointer<QThread> updateWorker_;
     QString dataFingerprint_;
 };
-````
+</file>
 
-## File: src/daemon.c
-````c
+<file path="src/daemon.c">
 #define _GNU_SOURCE
 #include "daemon.h"
 #include "tracker.h"
@@ -6386,10 +6345,9 @@ int run_daemon(void)
     close(pid_fd);
     return 0;
 }
-````
+</file>
 
-## File: src/stats_db.h
-````c
+<file path="src/stats_db.h">
 #ifndef STATS_DB_H
 #define STATS_DB_H
 
@@ -6431,10 +6389,9 @@ int stats_book_span_dates(sqlite3 *db, int64_t bookid,
                           char first_date[11], char last_date[11]);
 
 #endif
-````
+</file>
 
-## File: src/stats_model.h
-````c
+<file path="src/stats_model.h">
 #ifndef STATS_MODEL_H
 #define STATS_MODEL_H
 
@@ -6554,10 +6511,9 @@ void bs_fuzz_cover_parsers(const unsigned char *data, size_t length);
 #endif
 
 #endif
-````
+</file>
 
-## File: src/tracker.c
-````c
+<file path="src/tracker.c">
 #include "tracker.h"
 #include "db_util.h"
 #include <ctype.h>
@@ -7572,10 +7528,9 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
     t->cur_pos_ts = s->position_ts;
     return 2;
 }
-````
+</file>
 
-## File: src/updater.c
-````c
+<file path="src/updater.c">
 #define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 
@@ -8163,10 +8118,9 @@ int bs_update_check(bs_update_info *info, int connect_mode)
                                      info->latest_version) < 0
         ? BS_UPDATE_AVAILABLE : BS_UPDATE_CURRENT;
 }
-````
+</file>
 
-## File: test/test_consistency.c
-````c
+<file path="test/test_consistency.c">
 #include "stats_model.h"
 #include "tracker.h"
 
@@ -8485,10 +8439,9 @@ int main(void)
     puts("all consistency tests ok");
     return 0;
 }
-````
+</file>
 
-## File: test/test_launcher.sh
-````bash
+<file path="test/test_launcher.sh">
 #!/bin/sh
 set -eu
 
@@ -8642,10 +8595,9 @@ test -f "$tmp/system/beyondstats/qt-not-ready"
 [ "$(cat "$tmp/system/beyondstats/qt-not-ready")" = "1 3000" ]
 
 echo "all launcher tests ok"
-````
+</file>
 
-## File: docs/BUILDING.md
-````markdown
+<file path="docs/BUILDING.md">
 # Building BeyondStats
 
 BeyondStats ships three ARM ELFs behind one small dispatcher:
@@ -8819,10 +8771,9 @@ stock reader <--> explorer-3.db (read-only)
 See the toolchain notes in
 [fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6) for
 the Qt-side constraints (`rcc --no-zstd`, soft-float ABI and exact Qt version).
-````
+</file>
 
-## File: qt/qml/OverviewTab.qml
-````
+<file path="qt/qml/OverviewTab.qml">
 import QtQuick
 import com.pocketbook.controls
 import "."
@@ -9252,10 +9203,9 @@ Item {
         }
     }
 }
-````
+</file>
 
-## File: test/test_stats_model.c
-````c
+<file path="test/test_stats_model.c">
 #include "stats_model.h"
 #include "stats_db.h"
 #include "tracker.h"
@@ -10013,10 +9963,9 @@ int main(void)
     puts("all stats-model tests ok");
     return 0;
 }
-````
+</file>
 
-## File: src/stats_db.c
-````c
+<file path="src/stats_db.c">
 #include "stats_db.h"
 #include "db_util.h"
 #include <stdio.h>
@@ -10319,10 +10268,9 @@ int stats_book_span_dates(sqlite3 *db, int64_t bookid,
     sqlite3_finalize(st);
     return rc;
 }
-````
+</file>
 
-## File: CMakeLists.txt
-````
+<file path="CMakeLists.txt">
 cmake_minimum_required(VERSION 3.21)
 project(beyondstats CXX C)
 
@@ -10399,10 +10347,9 @@ target_link_libraries(BeyondStatsInkView PRIVATE PocketBook::InkView m pthread d
 # Keep warnings actionable: third-party amalgamations are not project code.
 set_source_files_properties(vendor/sqlite3.c vendor/miniz.c
   PROPERTIES COMPILE_OPTIONS "-w")
-````
+</file>
 
-## File: test/test_tracker.c
-````c
+<file path="test/test_tracker.c">
 /* Host test: session derivation from explorer-3-like snapshots. */
 #include "../src/tracker.h"
 #include "../src/stats_db.h"
@@ -11280,10 +11227,9 @@ int main(void)
     printf("all tracker tests ok\n");
     return 0;
 }
-````
+</file>
 
-## File: qt/qml/main.qml
-````
+<file path="qt/qml/main.qml">
 import QtQuick
 import QtQuick.Window
 import com.pocketbook.controls
@@ -11978,10 +11924,9 @@ Window {
         }
     }
 }
-````
+</file>
 
-## File: .gitignore
-````
+<file path=".gitignore">
 # Build output
 build*/
 *.app
@@ -12011,15 +11956,13 @@ references/
 
 # Community feedback (not in repo)
 community/
-````
+</file>
 
-## File: VERSION
-````
+<file path="VERSION">
 f90
-````
+</file>
 
-## File: qt/src/stats_bridge.cpp
-````cpp
+<file path="qt/src/stats_bridge.cpp">
 #include "stats_bridge.h"
 
 #include <cstdio>
@@ -12620,10 +12563,9 @@ QVariantMap StatsBridge::month(int yearValue, int monthValue)
     bs_month_free(&month);
     return out;
 }
-````
+</file>
 
-## File: FORK_CHANGES.md
-````markdown
+<file path="FORK_CHANGES.md">
 # BeyondStats — Changes from Upstream
 
 *Compared with upstream BetterStats v1.4.5; current build: `BeyondStats-f90` (`f90`, commit `cdb8751`).*
@@ -12643,10 +12585,9 @@ QVariantMap StatsBridge::month(int yearValue, int monthValue)
 - **Autostart without collateral damage** — preserves existing reader associations and recognizes KOReader/other handler setups.
 - **Modern dependencies** — SQLite 3.55.0 and miniz 3.1.2.
 - **Real quality gates** — local `make check` target running host tests, ASan/UBSan, regression tripwires, ASan cover-parser/validator/config fuzz smoke, and optional ShellCheck.
-````
+</file>
 
-## File: inkview/main.c
-````c
+<file path="inkview/main.c">
 #include <inkview.h>
 
 #include "app_icons.h"
@@ -15233,10 +15174,9 @@ int main(int argc, char **argv)
     InkViewMain(handler);
     return 0;
 }
-````
+</file>
 
-## File: Makefile
-````makefile
+<file path="Makefile">
 CC       ?= cc
 CFLAGS   ?= -O2 -Wall -Wextra -std=gnu11
 BUILD    ?= build
@@ -15451,10 +15391,9 @@ clean:
 	rm -rf build build-asan build-qt build-hardfp build-package
 
 .PHONY: sdk test test-asan fuzz-smoke check qt hardfp package deploy icons clean
-````
+</file>
 
-## File: docs/HANDOVER.md
-````markdown
+<file path="docs/HANDOVER.md">
 # BeyondStats — Engineering Handover
 
 **Date:** 2026-12-23  
@@ -16074,10 +16013,9 @@ If running host tests on Windows via MSYS2:
 
 No known unresolved code item remains from the plan; the open work is on-device
 verification listed above.
-````
+</file>
 
-## File: src/stats_model.c
-````c
+<file path="src/stats_model.c">
 #include "stats_model.h"
 
 #include "daemon.h"
@@ -18476,10 +18414,9 @@ void bs_fuzz_cover_parsers(const unsigned char *data, size_t length)
     }
 }
 #endif
-````
+</file>
 
-## File: README.md
-````markdown
+<file path="README.md">
 # BeyondStats
 
 Reading statistics for stock PocketBook e-readers — no KOReader, account, cloud,
@@ -18603,4 +18540,6 @@ and the app bundles [SQLite](https://www.sqlite.org/) (public domain) and
 
 MIT — see [LICENSE](LICENSE). Not affiliated with PocketBook; use at your own
 risk.
-````
+</file>
+
+</files>
