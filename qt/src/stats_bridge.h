@@ -6,6 +6,9 @@
 
 #include "updater.h"
 
+#include <QPointer>
+#include <QThread>
+
 class QFileSystemWatcher;
 class QTimer;
 struct bs_context;
@@ -38,7 +41,6 @@ public:
     Q_INVOKABLE void rebootDevice();
     Q_INVOKABLE void setAutomaticUpdates(bool enabled);
     Q_INVOKABLE void checkForUpdates();
-    Q_INVOKABLE void installUpdate();
     Q_INVOKABLE QString releaseNotes(const QString &language);
     Q_INVOKABLE void dismissReleaseNotes();
 
@@ -85,5 +87,6 @@ private:
     QFileSystemWatcher *watcher_ = nullptr;
     QTimer *debounceTimer_ = nullptr;
     QTimer *inversionTimer_ = nullptr;
+    QPointer<QThread> updateWorker_;
     QString dataFingerprint_;
 };

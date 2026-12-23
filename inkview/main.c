@@ -174,8 +174,6 @@ typedef struct {
     int row_h;
     int check_y;
     int check_h;
-    int install_y;
-    int install_h;
 } settings_dialog_layout;
 
 #define COVER_CACHE_SLOTS 32
@@ -1597,20 +1595,14 @@ static const char *update_error_text(void)
     case BS_UPDATE_ERR_NETWORK:
         return tr("Keine WLAN-Verbindung.", "No Wi-Fi connection.");
     case BS_UPDATE_ERR_DOWNLOAD:
-        return tr("Download fehlgeschlagen.", "Download failed.");
+        return tr("Prüfung fehlgeschlagen.", "Update check failed.");
     case BS_UPDATE_ERR_RESPONSE:
         return tr("Release-Antwort ungültig.", "Invalid release response.");
-    case BS_UPDATE_ERR_ASSET:
-        return tr("Kein passendes Update-Paket gefunden.",
-                  "No matching update package found.");
-    case BS_UPDATE_ERR_CORRUPT:
-        return tr("Update-Paket ist beschädigt.", "Update package is damaged.");
     case BS_UPDATE_ERR_UNSUPPORTED:
-        return tr("Diese Firmware unterstützt WLAN-Updates nicht.",
-                  "This firmware does not support Wi-Fi updates.");
+        return tr("Diese Firmware unterstützt WLAN-Prüfungen nicht.",
+                  "This firmware does not support Wi-Fi update checks.");
     default:
-        return tr("Update konnte nicht installiert werden.",
-                  "The update could not be installed.");
+        return tr("Prüfung fehlgeschlagen.", "Update check failed.");
     }
 }
 
@@ -1633,15 +1625,15 @@ static const char *settings_autostart_desc(void)
 
 static const char *settings_update_hint(void)
 {
-    return tr("Prüft beim Start über bekanntes WLAN; Installation nach Bestätigung.",
-              "Checks on launch over known Wi-Fi; installs after confirmation.");
+    return tr("Prüft beim Start über bekanntes WLAN, ob eine neue Version auf GitHub verfügbar ist.",
+              "Checks on launch over known Wi-Fi whether a new version is available on GitHub.");
 }
 
 static void settings_update_status(char *out, size_t size)
 {
     if (app.update_state == UPDATE_AVAILABLE && *app.update.latest_version) {
         snprintf(out, size, "%s%s",
-                 tr("Update verfügbar: ", "Update available: "),
+                 tr("Neue Version auf GitHub: ", "New version on GitHub: "),
                  app.update.latest_version);
     } else if (app.update_state == UPDATE_CURRENT) {
         snprintf(out, size, "%s",
@@ -1668,9 +1660,6 @@ static settings_dialog_layout settings_layout(void)
     int sec_h = dp(26);
     int row_h = dp(52);
     int check_h = dp(46);
-    int has_install = (app.update_state == UPDATE_AVAILABLE);
-    int install_h = has_install ? dp(46) : 0;
-    int install_gap = has_install ? dp(10) : 0;
     int sep_gap = dp(10);
     int ver_h = dp(24);
     int bottom_pad = dp(18);
@@ -1699,7 +1688,7 @@ static settings_dialog_layout settings_layout(void)
     int total_h = header_h + sec_h + row_h + auto_desc_h + gap_after_desc
         + sep_gap + sec_h + row_h + upd_hint_h + gap_after_hint
         + ver_h + gap_after_ver + status_h + gap_after_status
-        + check_h + install_gap + install_h + bottom_pad;
+        + check_h + bottom_pad;
 
     if (total_h > max_h) {
         int overflow = total_h - max_h;
@@ -1717,16 +1706,9 @@ static settings_dialog_layout settings_layout(void)
         row_h -= trim / 2;
         overflow -= (trim / 2) * 2;
 
-        if (has_install) {
-            trim = imin(overflow, imax(0, (check_h - dp(34)) * 2));
-            check_h -= trim / 2;
-            install_h -= trim / 2;
-            overflow -= (trim / 2) * 2;
-        } else {
-            trim = imin(overflow, imax(0, check_h - dp(34)));
-            check_h -= trim;
-            overflow -= trim;
-        }
+        trim = imin(overflow, imax(0, check_h - dp(34)));
+        check_h -= trim;
+        overflow -= trim;
 
         if (overflow > 0) {
             int save = imin(overflow, imax(0, gap_after_desc - dp(4)));
@@ -1744,11 +1726,6 @@ static settings_dialog_layout settings_layout(void)
             save = imin(overflow, imax(0, bottom_pad - dp(8)));
             bottom_pad -= save;
             overflow -= save;
-            if (has_install) {
-                save = imin(overflow, imax(0, install_gap - dp(4)));
-                install_gap -= save;
-                overflow -= save;
-            }
             save = imin(overflow, imax(0, header_h - dp(52)));
             header_h -= save;
             overflow -= save;
@@ -1760,7 +1737,7 @@ static settings_dialog_layout settings_layout(void)
         total_h = header_h + sec_h + row_h + auto_desc_h + gap_after_desc
             + sep_gap + sec_h + row_h + upd_hint_h + gap_after_hint
             + ver_h + gap_after_ver + status_h + gap_after_status
-            + check_h + install_gap + install_h + bottom_pad;
+            + check_h + bottom_pad;
     }
 
     out.h = imin(total_h, max_h);
@@ -1772,7 +1749,6 @@ static settings_dialog_layout settings_layout(void)
     out.close_y = out.y + dp(10);
     out.row_h = imax(1, row_h);
     out.check_h = imax(1, check_h);
-    out.install_h = install_h;
 
     int cur = out.y + header_h;
     out.tracking_y = cur;
@@ -1797,8 +1773,6 @@ static settings_dialog_layout settings_layout(void)
     out.status_h = status_h;
     cur += status_h + gap_after_status;
     out.check_y = cur;
-    cur += out.check_h + install_gap;
-    out.install_y = cur;
     return out;
 }
 
@@ -1890,14 +1864,6 @@ static void draw_settings_dialog(void)
     text(inner_x, layout.check_y, inner_w, layout.check_h,
          tr("Jetzt prüfen", "Check now"),
          ALIGN_CENTER | VALIGN_MIDDLE);
-
-    if (layout.install_h > 0) {
-        FillArea(inner_x, layout.install_y, inner_w, layout.install_h, BLACK);
-        set_font(app.heading, WHITE);
-        text(inner_x, layout.install_y, inner_w, layout.install_h,
-             tr("Update installieren", "Install update"),
-             ALIGN_CENTER | VALIGN_MIDDLE);
-    }
 }
 
 static void draw_error(void)
@@ -2037,39 +2003,6 @@ static void show_completed_book(int index)
     draw();
 }
 
-static void install_update(void)
-{
-    if (app.exiting)
-        return;
-    ShowHourglass();
-    int result = bs_update_install(&app.update);
-    HideHourglass();
-    if (app.exiting)
-        return;
-    if (result != 0) {
-        app.update_state = UPDATE_ERROR;
-        if (app.dialog == DIALOG_SETTINGS)
-            draw();
-        Message(ICON_WARNING, tr("Update", "Update"),
-                update_error_text(), 5000);
-        return;
-    }
-    if (bs_update_restart() == 0) {
-        CloseApp();
-    } else {
-        Message(ICON_WARNING, tr("Update", "Update"),
-                tr("Neustart fehlgeschlagen.", "Restart failed."), 5000);
-    }
-}
-
-static void update_dialog_handler(int button)
-{
-    if (app.exiting)
-        return;
-    if (button == 1)
-        install_update();
-}
-
 static void check_for_updates(int automatic)
 {
     if (app.exiting)
@@ -2090,13 +2023,14 @@ static void check_for_updates(int automatic)
         app.update_state = UPDATE_AVAILABLE;
         if (app.dialog == DIALOG_SETTINGS)
             draw();
-        char message[256];
+        char message[320];
         snprintf(message, sizeof(message),
-                 tr("Version %s ist verfügbar.", "Version %s is available."),
+                 tr("Version %s ist auf GitHub verfügbar (github.com/Lithexf/BeyondStats). Lade sie dort herunter, um per USB zu aktualisieren.",
+                    "Version %s is available on GitHub (github.com/Lithexf/BeyondStats). Download it there to update via USB."),
                  app.update.latest_version);
-        Dialog(ICON_QUESTION, tr("Update", "Update"), message,
-               tr("Jetzt installieren", "Install now"),
-               tr("Später", "Later"), update_dialog_handler);
+        Dialog(ICON_INFORMATION,
+               tr("Neue Version verfügbar", "New version available"),
+               message, tr("Schließen", "Close"), NULL, NULL);
     } else if (result == BS_UPDATE_CURRENT) {
         app.update = checked;
         app.update_state = UPDATE_CURRENT;
@@ -2296,10 +2230,6 @@ static void settings_pointer_up(int x, int y)
         check_for_updates(0);
         return;
     }
-    if (app.update_state == UPDATE_AVAILABLE && layout.install_h > 0
-        && point_in(x, y, inner_x, layout.install_y,
-                    inner_w, layout.install_h))
-        install_update();
 }
 
 static void release_scroll_by(int delta)

@@ -1,6 +1,8 @@
 CC       ?= cc
 CFLAGS   ?= -O2 -Wall -Wextra -std=gnu11
 BUILD    ?= build
+RUN_BUILD = $(if $(filter /%,$(BUILD)),$(BUILD),./$(BUILD))
+ASAN_BUILD ?= build-asan
 
 # Cross-compiler image with the on-device Qt 6.8.2 headers and InkView stubs.
 QT_IMG   := ghcr.io/fstanis/pocketbook-sdk-qt6-builder@sha256:1878e90fd4c9b8e736cd49b61f79cbd6fba354f6c12686a3a7c35696f2e2eb06
@@ -51,7 +53,7 @@ test:
 	$(CC) -O2 -std=gnu11 -c vendor/miniz.c -o $(BUILD)/miniz.o
 	$(CC) $(CFLAGS) -Ivendor -o $(BUILD)/test_tracker test/test_tracker.c \
 	  src/tracker.c src/stats_db.c $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
-	./$(BUILD)/test_tracker
+	$(RUN_BUILD)/test_tracker
 	$(CC) $(CFLAGS) -Itest/include -Isrc -Ivendor \
 	  -DSTATS_DIR='"/tmp/bs_daemon_test"' \
 	  -DPIDFILE='"/tmp/bs_daemon_test/daemon.pid"' \
@@ -59,10 +61,10 @@ test:
 	  -DPROC_ROOT='"/tmp/bs_daemon_test/proc"' \
 	  -o $(BUILD)/test_daemon test/test_daemon.c src/daemon.c src/tracker.c src/paths.c \
 	  $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
-	./$(BUILD)/test_daemon
+	$(RUN_BUILD)/test_daemon
 	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_file_handler_config \
 	  test/test_file_handler_config.c src/file_handler_config.c
-	./$(BUILD)/test_file_handler_config
+	$(RUN_BUILD)/test_file_handler_config
 	$(CC) $(CFLAGS) -Isrc \
 	  -DSTATS_DIR='"/tmp/bs_autostart_test/stats"' \
 	  -DSYSTEM_EXTENSIONS='"/tmp/bs_autostart_test/config/system-extensions.cfg"' \
@@ -71,43 +73,43 @@ test:
 	  -DHANDLER_DIR='"/tmp/bs_autostart_test/bin"' \
 	  -o $(BUILD)/test_autostart test/test_autostart.c \
 	  src/autostart.c src/file_handler_config.c
-	./$(BUILD)/test_autostart
+	$(RUN_BUILD)/test_autostart
 	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_validate \
 	  test/test_validate.c src/bs_validate.c
-	./$(BUILD)/test_validate
+	$(RUN_BUILD)/test_validate
 	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_time \
 	  test/test_time.c src/bs_time.c
-	./$(BUILD)/test_time
+	$(RUN_BUILD)/test_time
 	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_icons \
 	  test/test_icons.c src/app_icons.c $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
-	./$(BUILD)/test_icons
+	$(RUN_BUILD)/test_icons
 	$(CC) $(CFLAGS) -Isrc -Ivendor -DSTATS_DIR='"/tmp/bs_model_cache"' \
 	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
 	  -o $(BUILD)/test_consistency test/test_consistency.c \
 	  src/stats_model.c src/tracker.c src/stats_db.c src/bs_validate.c \
 	  $(BUILD)/miniz.o $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
-	./$(BUILD)/test_consistency
+	$(RUN_BUILD)/test_consistency
 	$(CC) $(CFLAGS) -DSTATS_DIR='"/tmp/bs_model_cache"' \
 	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
 	  -Isrc -Ivendor -o $(BUILD)/test_stats_model \
 	  test/test_stats_model.c src/stats_model.c src/tracker.c src/stats_db.c \
 	  src/bs_validate.c \
 	  $(BUILD)/miniz.o $(BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
-	./$(BUILD)/test_stats_model
+	$(RUN_BUILD)/test_stats_model
 	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_sha256 \
 	  test/test_sha256.c src/sha256.c
-	./$(BUILD)/test_sha256
+	$(RUN_BUILD)/test_sha256
 	$(CC) $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
 	  -Isrc -Ivendor -o $(BUILD)/test_updater \
-	  test/test_updater.c src/updater.c src/sha256.c $(BUILD)/miniz.o $(BUILD)/sqlite3.o \
+	  test/test_updater.c src/updater.c src/bs_validate.c $(BUILD)/sqlite3.o \
 	  $(TEST_SQLITE_LIBS) $(TEST_DL_LIBS)
-	./$(BUILD)/test_updater
+	$(RUN_BUILD)/test_updater
 	sh test/test_launcher.sh
 
 # Host tests with ASan/UBSan. Project sources are warnings-as-errors; the
 # vendored SQLite/miniz objects stay uninstrumented for speed.
 test-asan:
-	$(MAKE) test BUILD=build-asan \
+	$(MAKE) test BUILD=$(ASAN_BUILD) \
 	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
 
 # Short deterministic mutation smoke for the fuzz-friendly validators.
@@ -115,7 +117,7 @@ fuzz-smoke:
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/fuzz_smoke \
 	  test/fuzz/fuzz_smoke.c src/bs_validate.c
-	./$(BUILD)/fuzz_smoke
+	$(RUN_BUILD)/fuzz_smoke
 
 # ---- Build the app (single ELF, links the device's Qt at runtime) ----
 qt:

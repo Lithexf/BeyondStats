@@ -278,62 +278,32 @@ Window {
     PanelDialog {
         id: updateDialog
 
-        title: Tr.t("Update verfügbar", "Update available")
+        title: Tr.t("Neue Version verfügbar", "New version available")
 
         StyledText {
             width: parent.width
             styledFont: FontStyles.Body
             color: GlobalValues.defaultTextColor
             wrapMode: Text.Wrap
-            text: Tr.t("Version %1 ist verfügbar.",
-                       "Version %1 is available.").arg(stats.latestVersion)
+            text: Tr.t("Version %1 ist auf GitHub verfügbar (github.com/Lithexf/BeyondStats).\n\nLade die neue Version dort herunter, um BeyondStats per USB zu aktualisieren.",
+                       "Version %1 is available on GitHub (github.com/Lithexf/BeyondStats).\n\nDownload the new version there to update BeyondStats via USB.").arg(stats.latestVersion)
         }
 
-        Row {
+        footer: Rectangle {
             width: parent.width
-            spacing: Global.dp(12)
+            height: Global.dp(48)
+            color: GlobalValues.defaultTextColor
 
-            Rectangle {
-                width: (parent.width - parent.spacing) / 2
-                height: Global.dp(48)
-                color: GlobalValues.defaultTextColor
-
-                StyledText {
-                    anchors.centerIn: parent
-                    styledFont: FontStyles.BodyLBold
-                    color: GlobalValues.defaultBackgroundColor
-                    text: Tr.t("Jetzt installieren", "Install now")
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: {
-                        updateDialog.dismiss()
-                        settingsDialog.refresh()
-                        settingsDialog.visible = true
-                        stats.installUpdate()
-                    }
-                }
+            StyledText {
+                anchors.centerIn: parent
+                styledFont: FontStyles.BodyLBold
+                color: GlobalValues.defaultBackgroundColor
+                text: Tr.t("Schließen", "Close")
             }
 
-            Rectangle {
-                width: (parent.width - parent.spacing) / 2
-                height: Global.dp(48)
-                color: GlobalValues.defaultBackgroundColor
-                border.width: GlobalValues.dialogBorderWidth
-                border.color: GlobalValues.defaultTextColor
-
-                StyledText {
-                    anchors.centerIn: parent
-                    styledFont: FontStyles.BodyLBold
-                    color: GlobalValues.defaultTextColor
-                    text: Tr.t("Später", "Later")
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: updateDialog.dismiss()
-                }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: updateDialog.dismiss()
             }
         }
     }
@@ -431,15 +401,9 @@ Window {
 
         function updateStatusText() {
             if (stats.updateState === "checking")
-                return Tr.t("Suche nach Updates …", "Checking for updates …")
-            if (stats.updateState === "downloading")
-                return Tr.t("Update wird geladen und geprüft …",
-                            "Downloading and verifying update …")
-            if (stats.updateState === "restarting")
-                return Tr.t("Update installiert. Neustart …",
-                            "Update installed. Restarting …")
+                return Tr.t("Suche nach neuer Version …", "Checking for new version …")
             if (stats.updateState === "available")
-                return Tr.t("Update verfügbar: ", "Update available: ")
+                return Tr.t("Neue Version auf GitHub: ", "New version on GitHub: ")
                        + stats.latestVersion
             if (stats.updateState === "current")
                 return Tr.t("BeyondStats ist aktuell.", "BeyondStats is up to date.")
@@ -448,25 +412,16 @@ Window {
             if (stats.updateErrorKey === "network" || stats.updateError === -1)
                 return Tr.t("Keine WLAN-Verbindung.", "No Wi-Fi connection.")
             if (stats.updateErrorKey === "download" || stats.updateError === -2)
-                return Tr.t("Download fehlgeschlagen.", "Download failed.")
+                return Tr.t("Prüfung fehlgeschlagen.", "Update check failed.")
             if (stats.updateErrorKey === "response" || stats.updateError === -3)
                 return Tr.t("Release-Antwort ungültig.", "Invalid release response.")
-            if (stats.updateErrorKey === "asset" || stats.updateError === -4)
-                return Tr.t("Kein passendes Update-Paket gefunden.",
-                            "No matching update package found.")
-            if (stats.updateErrorKey === "corrupt" || stats.updateError === -5)
-                return Tr.t("Update-Paket ist beschädigt.", "Update package is damaged.")
             if (stats.updateErrorKey === "unsupported" || stats.updateError === -7)
-                return Tr.t("Diese Firmware unterstützt WLAN-Updates nicht.",
-                            "This firmware does not support Wi-Fi updates.")
+                return Tr.t("Diese Firmware unterstützt WLAN-Prüfungen nicht.",
+                            "This firmware does not support Wi-Fi update checks.")
             if (stats.updateErrorKey === "settings")
                 return Tr.t("Update-Einstellung konnte nicht gespeichert werden.",
                             "Could not save update setting.")
-            if (stats.updateErrorKey === "restart")
-                return Tr.t("Update installiert, aber Neustart fehlgeschlagen. Bitte manuell neu starten.",
-                            "Update installed, but restart failed. Please restart manually.")
-            return Tr.t("Update konnte nicht installiert werden.",
-                        "The update could not be installed.")
+            return Tr.t("Prüfung fehlgeschlagen.", "Update check failed.")
         }
 
         StyledText {
@@ -560,8 +515,8 @@ Window {
             color: GlobalValues.defaultDisabledTextColor
             wrapMode: Text.Wrap
             text: Tr.t(
-                "Prüft beim Start über bekanntes WLAN; Installation nach Bestätigung.",
-                "Checks on launch over known Wi-Fi; installs after confirmation.")
+                "Prüft beim Start über bekanntes WLAN, ob eine neue Version auf GitHub verfügbar ist.",
+                "Checks on launch over known Wi-Fi whether a new version is available on GitHub.")
         }
 
         StyledText {
@@ -585,8 +540,6 @@ Window {
         Rectangle {
             property bool busy: stats.updateBusy
                                 || stats.updateState === "checking"
-                                || stats.updateState === "downloading"
-                                || stats.updateState === "restarting"
             width: parent.width
             height: Global.dp(48)
             color: GlobalValues.defaultBackgroundColor
@@ -606,25 +559,6 @@ Window {
                 anchors.fill: parent
                 enabled: !parent.busy
                 onClicked: stats.checkForUpdates()
-            }
-        }
-
-        Rectangle {
-            visible: stats.updateState === "available" && !stats.updateBusy
-            width: parent.width
-            height: visible ? Global.dp(48) : 0
-            color: GlobalValues.defaultTextColor
-
-            StyledText {
-                anchors.centerIn: parent
-                styledFont: FontStyles.BodyLBold
-                color: GlobalValues.defaultBackgroundColor
-                text: Tr.t("Update installieren", "Install update")
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: stats.installUpdate()
             }
         }
     }

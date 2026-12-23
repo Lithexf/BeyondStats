@@ -25,7 +25,6 @@ extern "C" {
 namespace {
 
 constexpr int kUpdateErrSettings = -101;
-constexpr int kUpdateErrRestart = -102;
 
 /* QThread::create() routes through std::async/std::future. On the armel
  * softfp target that instantiates futex symbols which the device's libstdc++
@@ -140,6 +139,11 @@ StatsBridge::~StatsBridge()
         const QStringList dirs = watcher_->directories();
         if (!dirs.isEmpty())
             watcher_->removePaths(dirs);
+    }
+    if (updateWorker_) {
+        updateWorker_->disconnect(this);
+        if (updateWorker_->isRunning())
+            updateWorker_->wait(5000);
     }
     if (context_)
         bs_context_close(context_);
@@ -321,18 +325,12 @@ QString StatsBridge::updateErrorKey() const
         return QStringLiteral("download");
     case BS_UPDATE_ERR_RESPONSE:
         return QStringLiteral("response");
-    case BS_UPDATE_ERR_ASSET:
-        return QStringLiteral("asset");
-    case BS_UPDATE_ERR_CORRUPT:
-        return QStringLiteral("corrupt");
     case BS_UPDATE_ERR_INSTALL:
         return QStringLiteral("install");
     case BS_UPDATE_ERR_UNSUPPORTED:
         return QStringLiteral("unsupported");
     case kUpdateErrSettings:
         return QStringLiteral("settings");
-    case kUpdateErrRestart:
-        return QStringLiteral("restart");
     default:
         return QString();
     }
@@ -422,8 +420,16 @@ void StatsBridge::checkForUpdates(bool automatic)
     res->info.error = 0;
     res->info.detail[0] = '\0';
 
+    if (!automatic && !bs_update_connect_prompt()) {
+        update_.error = BS_UPDATE_ERR_NETWORK;
+        qstrncpy(update_.detail, "Wi-Fi is not connected",
+                 sizeof(update_.detail));
+        setUpdateState("error");
+        return;
+    }
+
     const int connectMode = automatic ? BS_UPDATE_CONNECT_SILENT
-                                      : BS_UPDATE_CONNECT_PROMPT;
+                                      : BS_UPDATE_CONNECT_NONE;
     updateBusy_ = true;
     if (!automatic) {
         setUpdateState("checking");
@@ -434,6 +440,7 @@ void StatsBridge::checkForUpdates(bool automatic)
     QThread *worker = new FunctionThread([res, connectMode] {
         res->result = bs_update_check(&res->info, connectMode);
     });
+    updateWorker_ = worker;
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     connect(worker, &QThread::finished, this, [this, res, automatic] {
         updateBusy_ = false;
@@ -452,59 +459,6 @@ void StatsBridge::checkForUpdates(bool automatic)
             update_ = res->info;
             setUpdateState("error");
         }
-    }, Qt::QueuedConnection);
-    worker->start();
-}
-
-void StatsBridge::installUpdate()
-{
-    if (updateBusy_ || updateState_ != QLatin1String("available"))
-        return;
-
-    struct InstallResult {
-        bs_update_info info{};
-        int result = BS_UPDATE_ERR_INSTALL;
-    };
-    auto res = std::make_shared<InstallResult>();
-    res->info = update_;
-    res->info.error = 0;
-    res->info.detail[0] = '\0';
-
-    updateBusy_ = true;
-    setUpdateState("downloading");
-
-    QThread *worker = new FunctionThread([res] {
-        res->result = bs_update_install(&res->info);
-    });
-    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-    connect(worker, &QThread::finished, this, [this, res] {
-        update_ = res->info;
-        if (res->result != 0) {
-            updateBusy_ = false;
-            setUpdateState("error");
-            return;
-        }
-        setUpdateState("restarting");
-        auto restartRc = std::make_shared<int>(-1);
-        QThread *restartWorker = new FunctionThread([restartRc] {
-            *restartRc = bs_update_restart();
-        });
-        connect(restartWorker, &QThread::finished, restartWorker,
-                &QObject::deleteLater);
-        connect(restartWorker, &QThread::finished, this, [this, restartRc] {
-            updateBusy_ = false;
-            if (*restartRc != 0) {
-                update_.error = kUpdateErrRestart;
-                qstrncpy(update_.detail, "Could not restart BeyondStats",
-                         sizeof(update_.detail));
-                setUpdateState("error");
-                return;
-            }
-            emit updateChanged();
-            QTimer::singleShot(200, QCoreApplication::instance(),
-                               &QCoreApplication::quit);
-        }, Qt::QueuedConnection);
-        restartWorker->start();
     }, Qt::QueuedConnection);
     worker->start();
 }
