@@ -447,8 +447,14 @@ int run_daemon(void)
     if (pid_fd == -1) {
         int existing = active_daemon_pid();
         if (existing > 0 && !daemon_exe_matches_self(existing)
-            && stop_daemon() == 0)
-            pid_fd = acquire_pidfile();
+            && stop_daemon() == 0) {
+            const struct timespec retry_slice = {0, 50 * 1000 * 1000};
+            for (int attempt = 0; attempt < 10 && pid_fd == -1; ++attempt) {
+                pid_fd = acquire_pidfile();
+                if (pid_fd == -1)
+                    nanosleep(&retry_slice, NULL);
+            }
+        }
         if (pid_fd == -1)
             return 0; /* Another daemon instance already holds the lock. */
     }

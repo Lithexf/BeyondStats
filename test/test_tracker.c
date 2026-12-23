@@ -659,6 +659,35 @@ int main(void)
         assert(strcmp(last_d, "2024-06-11") == 0);
         assert(stats_book_span_dates(t.stats, 9999, first_d, last_d) == 0);
         assert(first_d[0] == '\0' && last_d[0] == '\0');
+
+        /* AUD-301 regression: daemon restart after a >5m gap while the book
+         * stayed open across an earlier sleep break must start a third row
+         * instead of overwriting Row 1's end_time across Row 2! */
+        tracker_clear_active(&t);
+        int64_t d2_later = d2_start + 3600; /* 1 hour later, same opentime */
+        br.cpage = 66;
+        br.position_ts = d2_later;
+        assert(tracker_observe(&t, &br, 0) == 1);
+        for (int p = 1; p <= 10; ++p) {
+            br.cpage = 66 + p;
+            br.position_ts = d2_later + (int64_t)p * 60;
+            assert(tracker_observe(&t, &br, (int64_t)p * 60) == 2);
+        }
+        tracker_flush(&t, 600, d2_later + 600);
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=88") == 3);
+        {
+            char check_sql[256];
+            snprintf(check_sql, sizeof(check_sql),
+                     "SELECT end_time FROM sessions"
+                     " WHERE book_id=88 AND start_time=%lld",
+                     (long long)d1_open);
+            assert(q1(t.stats, check_sql) == d1_open + 3600);
+        }
+        assert(stats_book_activity(t.stats, 88, NULL, NULL,
+                                   &bk_sessions, &bk_avg) == 0);
+        assert(bk_sessions == 3);
+        /* (60 + 20 + 10) / 3 = 30.0 min */
+        assert(bk_avg > 29.999 && bk_avg < 30.001);
         tracker_clear_active(&t);
     }
 

@@ -552,32 +552,35 @@ static int adopt_row(tracker *t, int64_t bookid, int64_t start_time,
     return rc;
 }
 
-/* Find the most recent row for this open session (covering post-break or
- * post-midnight rows on daemon restart). Returns 1 if found, 0 if none, -1 err. */
-static int adopt_recent_row(tracker *t, int64_t bookid, int64_t min_start,
-                            int64_t max_ts, int64_t min_end,
-                            int64_t *start_out, int64_t *active_out)
+/* Find the latest row for this open session (covering uninterrupted,
+ * post-break, or post-midnight rows on daemon restart).
+ * Returns 1 if found, 0 if none, -1 on SQLite error. */
+static int find_latest_session_row(tracker *t, int64_t bookid,
+                                   int64_t min_start, int64_t max_ts,
+                                   int64_t *start_out, int64_t *end_out,
+                                   int64_t *active_out)
 {
     sqlite3_stmt *st = NULL;
     *start_out = 0;
+    *end_out = 0;
     *active_out = 0;
     if (sqlite3_prepare_v2(t->stats,
-                           "SELECT start_time, active_seconds FROM sessions"
+                           "SELECT start_time, end_time, active_seconds"
+                           " FROM sessions"
                            " WHERE book_id=?1 AND start_time>=?2"
-                           "   AND start_time<=?3 AND end_time>=?4"
-                           "   AND end_time<=?3"
+                           "   AND start_time<=?3"
                            " ORDER BY start_time DESC LIMIT 1",
                            -1, &st, NULL) != SQLITE_OK)
         return -1;
     sqlite3_bind_int64(st, 1, bookid);
     sqlite3_bind_int64(st, 2, min_start);
     sqlite3_bind_int64(st, 3, max_ts);
-    sqlite3_bind_int64(st, 4, min_end);
     int step_rc = sqlite3_step(st);
     int rc = -1;
     if (step_rc == SQLITE_ROW) {
         *start_out = sqlite3_column_int64(st, 0);
-        *active_out = sqlite3_column_int64(st, 1);
+        *end_out = sqlite3_column_int64(st, 1);
+        *active_out = sqlite3_column_int64(st, 2);
         rc = 1;
     } else if (step_rc == SQLITE_DONE) {
         rc = 0;
@@ -870,25 +873,33 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         int64_t row_base = 0;
         int adopted_existing = 0;
 
-        /* If the daemon restarted while a post-break or post-midnight session
-         * was active for the same open book, adopt that latest row directly so
-         * earlier finished rows are never overwritten. */
-        int64_t recent_start = 0;
-        int64_t recent_base = 0;
-        int recent_rc = adopt_recent_row(t, s->bookid, s->opentime,
-                                         s->position_ts,
-                                         s->position_ts - PRESENCE_GAP_SECONDS,
-                                         &recent_start, &recent_base);
-        if (recent_rc < 0)
+        /* Inspect the latest existing row in [opentime, position_ts]:
+         * - If within PRESENCE_GAP_SECONDS of position_ts, adopt it (handles
+         *   normal restart, post-midnight, and in-progress post-break rows).
+         * - If older than PRESENCE_GAP_SECONDS, the daemon restarted after a
+         *   long break while the book stayed open: start a fresh row at
+         *   position_ts instead of overwriting an earlier row's end_time. */
+        int64_t lat_start = 0;
+        int64_t lat_end = 0;
+        int64_t lat_active = 0;
+        int lat_rc = find_latest_session_row(t, s->bookid, s->opentime,
+                                             s->position_ts, &lat_start,
+                                             &lat_end, &lat_active);
+        if (lat_rc < 0)
             return -1;
-        if (recent_rc == 1 && recent_start > s->opentime) {
-            start_row = recent_start;
-            row_base = recent_base;
-            adopted_existing = 1;
+        if (lat_rc == 1) {
+            if (s->position_ts <= lat_end + PRESENCE_GAP_SECONDS) {
+                start_row = lat_start;
+                row_base = lat_active;
+                adopted_existing = 1;
+            } else {
+                start_row = s->position_ts;
+            }
         }
 
         const int64_t pos_midnight = local_day_start(s->position_ts);
-        if (!adopted_existing && pos_midnight >= 0 && s->opentime < pos_midnight) {
+        if (!adopted_existing && lat_rc == 0 && pos_midnight >= 0
+            && s->opentime < pos_midnight) {
             int64_t day2_base = 0;
             int day2_rc = adopt_row(t, s->bookid, pos_midnight, &day2_base);
             if (day2_rc < 0)
@@ -901,13 +912,14 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         }
 
         if (!adopted_existing) {
-            if (insert_session(t, s->bookid, s->opentime, s->position_ts,
+            if (insert_session(t, s->bookid, start_row, s->position_ts,
                                s->cpage, 1) != 0)
                 return -1;
-            if (adopt_row(t, s->bookid, s->opentime, &row_base) < 0)
+            if (adopt_row(t, s->bookid, start_row, &row_base) < 0)
                 return -1;
         }
 
+        tracker saved = *t;
         t->cur_book = s->bookid;
         t->cur_open = s->opentime;
         t->cur_row_start = start_row;
@@ -920,8 +932,10 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         t->cur_pos_ts = s->position_ts;
         t->session_broken = 0;
 
-        if (write_current(t, present, s->position_ts, s->cpage, s->cpage, 1) != 0)
+        if (write_current(t, present, s->position_ts, s->cpage, s->cpage, 1) != 0) {
+            *t = saved;
             return -1;
+        }
         return 1;
     }
 
@@ -963,6 +977,7 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         if (adopt_row(t, s->bookid, new_start, &row_base) < 0)
             return -1;
 
+        tracker saved = *t;
         t->cur_row_start = new_start;
         t->cur_row_base = row_base;
         t->cur_row_present = present - first_page;
@@ -974,8 +989,10 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         t->session_broken = 0;
 
         if (write_current(t, present, s->position_ts, prev_pages,
-                          s->cpage, moved) != 0)
+                          s->cpage, moved) != 0) {
+            *t = saved;
             return -1;
+        }
         return 1;
     }
 
