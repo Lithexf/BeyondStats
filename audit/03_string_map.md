@@ -1,54 +1,65 @@
-# Phase 1C — String & Contract Map (audit 3)
+# Phase 1C — String & Contract Map
 
-Updated at `b6226f3`.
+Updated in place at `65078f3` (2026-12-23; replaces Audit 3 map).
 
-## Environment variables (all rebranded)
+## 1. Environment Variables
 
-`BEYONDSTATS_DB`, `BEYONDSTATS_EXPLORER_DB` (`src/paths.c`), `BEYONDSTATS_INSTALL_ROOT`
-(updater/installer/launcher), `BEYONDSTATS_UPDATE_DIR`, `BEYONDSTATS_OTA` (off kill
-switch), `BEYONDSTATS_POLL_SECONDS`, `BEYONDSTATS_READY_FILE`, `BEYONDSTATS_GITHUB_REPO`
-(default `Lithexf/BeyondStats`), `BEYONDSTATS_RELEASE_NOTES_VERSION` (build-defined
-stale `v1.3.2`), test/launcher knobs `BEYONDSTATS_ABI/LOADER_ROOT/NOW/QT_TEST/
-TEST_CALLS/FALLBACK_READER/APP/USER_EXTENSIONS/SYSTEM_EXTENSIONS/APP_DIRS`.
-Old `BETTERSTATS_*` names are no longer accepted. Existing tools/scripts using
-old env names will silently fall back; document as breaking change.
+| Variable | Read At | Default / Contract | Status / Notes |
+|---|---|---|---|
+| `BEYONDSTATS_DB` | `src/paths.c:7` | `STATS_DIR "/beyondstats.db"` | Consistent |
+| `BEYONDSTATS_EXPLORER_DB` | `src/paths.c:13` | `/mnt/ext1/system/explorer-3/explorer-3.db` | Consistent |
+| `BEYONDSTATS_INSTALL_ROOT` | `src/updater.c:81`, `qt/src/installer.cpp:17`, `inkview/main.c:2689,2698`, `packaging/BeyondStats.app:4` | `/mnt/ext1` | Consistent; note `STATS_DIR` is compile-time, not derived from `BEYONDSTATS_INSTALL_ROOT` |
+| `BEYONDSTATS_UPDATE_DIR` | `src/updater.c:87` | `STATS_DIR "/update"` | Consistent |
+| `BEYONDSTATS_OTA` | `src/updater.c:255` | unset (`"off"` disables OTA) | Verified in `test_updater.c` |
+| `BEYONDSTATS_POLL_SECONDS` | `src/daemon.c:60` | `30` (clamped `1..30`) | Verified in `test_daemon.c` |
+| `BEYONDSTATS_READY_FILE` | `qt/src/main.cpp:104`, `packaging/BeyondStats.app:157` | temp file inside `mktemp -d` | Consistent |
+| `BEYONDSTATS_BASE` | `packaging/activate-release:4`, `src/updater.c:952` | `/mnt/ext1/applications/beyondstats` | Consistent |
+| `BEYONDSTATS_ABI` / `BEYONDSTATS_LOADER_ROOT` / `BEYONDSTATS_NOW` | `packaging/BeyondStats.app:6,7,125` | `auto` / `/` / `date +%s` | Test & override hooks |
+| `BEYONDSTATS_APP` / `BEYONDSTATS_USER_EXTENSIONS` / `BEYONDSTATS_SYSTEM_EXTENSIONS` / `BEYONDSTATS_APP_DIRS` / `BEYONDSTATS_FALLBACK_READER` | Generated handler in `src/autostart.c:39-43` | PocketBook paths | Tested in `test_autostart.c` |
+| `QT_PLUGIN_PATH` / `QT_QPA_PLATFORM` | `qt/src/main.cpp:27-30` | `/ebrmain/plugins` / `pocketbook2` | Firmware Qt plugin selection |
 
-## Paths / markers
+## 2. Build-Time Defines & Version Strings (MISMATCHES FLAGGED)
 
-- Stats: `system/beyondstats/` (`STATS_DIR` in `src/daemon.h:8`), DB
-  `beyondstats.db`, covers/cache, log `app.log`, outbox `update/`, flags
-  `updates-disabled`, `release-notes-seen`, `autostart-disabled`, `cbz-cover-fix`.
-- PID: `/tmp/beyondstats.pid`; legacy pid `STATS_DIR/beyondstats.pid`.
-- Launcher paths: `applications/beyondstats/{current,activate-release,releases}`,
-  `applications/BeyondStats.app`, icons `applications/icons/beyondstats{,_f}.bmp`,
-  desktop id `U_beyondstats`. Old names (`applications/BetterStats.app`,
-  `applications/betterstats`, `U_betterstats`, `applications/icons/betterstats*.bmp`)
-  remain untouched on upgraded devices → duplicate/legacy risk AUD-112/113.
-- Handler: `system/bin/beyondstats-handler.app`, marker `# BeyondStats autostart v3`;
-  extensions backup `extensions.cfg.beyondstats-backup`; old
-  `betterstats-handler.app`/old marker not cleaned.
-- Firmware DB unchanged `/mnt/ext1/system/explorer-3/explorer-3.db` read-only.
-- Legacy stats migration: `pbreadstats` → `beyondstats`; `betterstats.db` → `beyondstats.db`
-  with `-wal`/`-shm`; legacy strings only in launcher migration/tests (plus docs credits).
+| Symbol / Artifact | Value / Location | Mismatch / Defect |
+|---|---|---|
+| `VERSION` file | `f65` (`VERSION:1`) | Rejected by `src/updater.c:parse_version()` (AUD-201) |
+| GitHub Release tag | `beyondstats-f66` (`git tag`, `docs/HANDOVER.md:16`) & `beyondstats-f59` | Does NOT match `VERSION` (`f65`) and rejected by `parse_version()` (AUD-201) |
+| Release ZIP filename | `Makefile:177` builds `BeyondStats-$(PACKAGE_VERSION).zip` (`BeyondStats-f65.zip`); `to_install/live/` & Draft Release ship `BeyondStats_f65.zip` | **3-way mismatch:** underscore (`BeyondStats_f65.zip`) vs Makefile hyphen (`BeyondStats-f65.zip`) vs updater expectation (`BeyondStats-<tag>.zip` = `BeyondStats-beyondstats-f66.zip`) (AUD-201) |
+| `BEYONDSTATS_VERSION` (CMake) | `CMakeLists.txt:4` reads `VERSION` | **Unused variable** — never passed via `target_compile_definitions` (AUD-210) |
+| `BEYONDSTATS_RELEASE_NOTES_VERSION` | `src/updater.c:43-44` defaults to `""`; removed from `Makefile`/`CMakeLists.txt` | `src/updater.c:54-61` still embeds hardcoded `1.3.2` notes; `test/test_updater.c:548-582` is dead `#ifdef` code (AUD-106, AUD-211) |
+| `BEYONDSTATS_GITHUB_REPO` | `src/updater.c:35` default `Lithexf/BeyondStats` | Consistent |
+| `BS_USE_WAL` | `src/tracker.c:102,174,272` (undefined by default -> TRUNCATE) | `src/stats_model.c:1560` omits WAL checkpoint on close (AUD-212) |
 
-## URLs / release names
+## 3. Paths, Files & Markers
 
-- API `https://api.github.com/repos/Lithexf/BeyondStats/releases/latest`,
-  download `https://github.com/Lithexf/BeyondStats/releases/download/...`
-  (`src/updater.c:35-41`); required asset `BeyondStats-<tag>.zip`, entries
-  `applications/beyondstats/...`, `BeyondStats.app`, `beyondstats-*`.
-- README credit retains `https://github.com/nikljuel/better-stats`.
-- GitHub releases still titled `fork-better-2-stats-v1.5.3-fork.51` /
-  `...v1.5.2-fork.44`; new tag/release not yet created.
-- Build names: package `BeyondStats-v1.5.4-fork.54.zip`, artifact
-  `BeyondStats-package`; version suffix must equal commit count (54 at audit).
-- Old env/asset/package names are no longer referenced by runtime (except
-  legacy migration literals).
+- **Stats dir:** `/mnt/ext1/system/beyondstats` (`STATS_DIR`), DB `beyondstats.db`, backup `beyondstats.db.premigrate`, cover cache `system/beyondstats/covers/`, log `app.log` / `app.log.old` (rotated at 256 KiB), flags `updates-disabled`, `release-notes-seen`, `autostart-disabled`, `cbz-cover-fix`, `qt-not-ready`, OTA staging `system/beyondstats/update/`.
+- **Legacy migration paths:** `system/pbreadstats/betterstats.db{,-wal,-shm}` → `system/beyondstats/beyondstats.db{,-wal,-shm}` (`packaging/BeyondStats.app:12-42`). **Bug:** recovery loop can move `-wal`/`-shm` when `beyondstats.db` already exists (AUD-203).
+- **PID files:** `/tmp/beyondstats.pid` (`PIDFILE`), legacy `STATS_DIR/beyondstats.pid` (`LEGACY_PIDFILE`, unlinked on daemon start).
+- **Launcher & icons:** `applications/BeyondStats.app`, `applications/beyondstats/{current,previous,activate-release,releases/<ver>/}`, `applications/icons/beyondstats{,_f}.bmp`, desktop ID `U_beyondstats`. Legacy `U_betterstats` cleaned in `src/app_icons.c:275-305` only when `applications/BetterStats.app` is absent (SQL bug on missing/malformed `groups`, AUD-202).
+- **Autostart handler:** `system/bin/beyondstats-handler.app`, marker `# BeyondStats autostart v3`, backup `system/config/extensions.cfg.beyondstats-backup`. Legacy `betterstats-handler.app` is never cleaned and triggers `BS_READER_OTHER` (AUD-112).
+- **Firmware paths (RO):** `/mnt/ext1/system/explorer-3/explorer-3.db`, `/mnt/ext1/system/cover_chache/hashed` (firmware's actual spelling `cover_chache`), `/mnt/ext1/system/config/global.cfg`, `/ebrmain/config/extensions.cfg`, `/lib/ld-linux-armhf.so.3`.
 
-## Display / docs
+## 4. Database Schema & SQL Contracts
 
-QML window title and InkView caption `BeyondStats`; German/English dialogs,
-updater logs, errors, handler messages, README headline/features, FORK_CHANGES
-and docs use BeyondStats. `FORK_CHANGES.md` was rewritten to add the rebrand
-bullet; docs archive notes kept historical release label. `audit/*` (history)
-still uses BetterStats names intentionally; upstream reference keeps original.
+- **`beyondstats.db` (`src/tracker.c:11-37`):**
+  - `sessions(book_id, start_time, end_time, active_seconds, pages_start, pages_end, recovered)` PK `(book_id, start_time)`, index `idx_sessions_end_time`
+  - `books(book_id PK, title, author, cover, cpage, npage, completed, completed_ts, last_seen)`, index `idx_books_title`
+  - `sessions_archived(...)` (same columns as `sessions`)
+  - `PRAGMA user_version = 1`
+- **Firmware `explorer-3.db` tables queried (RO):** `books_impl(id, title, author)`, `books_settings(bookid, profileid, position, position_ts, cpage, npage, opentime, completed, completed_ts)`, `files(book_id, storageid, fast_hash, folder_id, filename, modification_time)`, `folders(id, name)`.
+
+## 5. Magic Constants & Hardcoded Thresholds
+
+- `POLL_SECONDS = 30`, `SECONDS_PER_PAGE_CAP = 300`, `PRESENCE_GAP_SECONDS = 300`, `MAX_PAGES_PER_TICK = 20`, `DEBOUNCE_SECONDS = 2` (`src/tracker.h:7-28`)
+- `MIN_SESSION_SECONDS = 60` (`src/stats_db.h:9`) — applied to `avg_session_min` and `stats_overall.session_count`, **NOT** to `stats_book_activity.session_count` (AUD-207)
+- `BS_COVER_LIMIT = 8 MiB` (`src/stats_model.c:21`), ZIP compression ratio cap `200x + 65536` (`stats_model.c:585,813,1063`)
+- `MAX_JSON_BYTES = 1 MiB`, `MAX_UPDATE_ZIP_BYTES = 64 MiB`, `MAX_LOG_BYTES = 256 KiB` (`src/updater.c:47-50`)
+- Qt crash-loop guard: `2` failures within `300` seconds (`packaging/BeyondStats.app:138-140`)
+- `DEVICE ?= /Volumes/PB710` (`Makefile:18`, macOS default; overridable)
+
+## 6. Rebrand & UI String Inconsistencies Flagged
+
+- `qt/qml/main.qml:504` & `inkview/main.c:1622`: German text still reads `"Der Better-Stats-Handler ist zusätzlich vor dem Stock-Reader installiert."` (should be `BeyondStats-Handler`, AUD-211).
+- `docs/KOREADER.md:56`: still says `"the next Better Stats launch"` (AUD-211).
+- `README.md:116`: layout tree still points to `beyondstats-v1.5.6-fork.59/` instead of `live/` (AUD-211).
+- `docs/HANDOVER.md:4,189,404,476`: retains personal path `C:\Users\marti\Desktop\programming\ebook` and outdated `v1.5.6-fork.59` current-state section (AUD-211).
