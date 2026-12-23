@@ -36,12 +36,25 @@ static void write_cmdline_args(pid_t pid, const char *arg0, const char *arg1)
     assert(fclose(file) == 0);
 }
 
+static void write_exe_link(pid_t pid, const char *target)
+{
+    char directory[128];
+    char path[160];
+    snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
+    assert(mkdir(directory, 0755) == 0 || errno == EEXIST);
+    snprintf(path, sizeof(path), "%s/exe", directory);
+    unlink(path);
+    assert(symlink(target, path) == 0);
+}
+
 static void remove_cmdline(pid_t pid)
 {
     char directory[128];
     char path[160];
     snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
     snprintf(path, sizeof(path), "%s/cmdline", directory);
+    unlink(path);
+    snprintf(path, sizeof(path), "%s/exe", directory);
     unlink(path);
     rmdir(directory);
 }
@@ -251,6 +264,38 @@ int main(int argc, char **argv)
                                "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
                                " WHERE book_id=7");
     assert(after_closed == flushed);
+
+    /* Test 3 (AUD-306): Upgraded-daemon handoff when existing daemon's
+     * /proc/<pid>/exe points to an older release path. */
+    {
+        pid_t old_daemon = spawn_daemon(argv[0]);
+        wait_for_pidfile();
+        usleep(150 * 1000);
+        assert(read_pidfile_val() == (int)old_daemon);
+        write_exe_link(old_daemon,
+                       "/mnt/ext1/applications/beyondstats/releases/f75/beyondstats-inkview-softfp");
+
+        pid_t new_daemon = spawn_daemon(argv[0]);
+        /* Wait for old_daemon to exit gracefully on SIGTERM from new_daemon. */
+        int old_status = 0;
+        assert(waitpid(old_daemon, &old_status, 0) == old_daemon);
+        assert(WIFEXITED(old_status) && WEXITSTATUS(old_status) == 0);
+        remove_cmdline(old_daemon);
+
+        /* Wait until PIDFILE reflects new_daemon's PID. */
+        for (int i = 0; i < 200 && read_pidfile_val() != (int)new_daemon; ++i)
+            usleep(10 * 1000);
+        assert(read_pidfile_val() == (int)new_daemon);
+        assert(kill(new_daemon, 0) == 0);
+
+        /* Cleanly stop the upgraded daemon. */
+        assert(stop_daemon() == 0);
+        int new_status = 0;
+        assert(waitpid(new_daemon, &new_status, 0) == new_daemon);
+        remove_cmdline(new_daemon);
+        assert(WIFEXITED(new_status) && WEXITSTATUS(new_status) == 0);
+        assert(access(PIDFILE, F_OK) != 0);
+    }
 
     puts("all daemon tests ok");
     return 0;
