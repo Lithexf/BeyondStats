@@ -1251,6 +1251,41 @@ static completed_layout completed_grid_layout(void)
     return out;
 }
 
+static void short_title(const char *src, char *dst, size_t dst_size)
+{
+    if (!dst || dst_size == 0)
+        return;
+    dst[0] = '\0';
+    if (!src)
+        return;
+    while (*src == ' ' || *src == '\t' || *src == '\r' || *src == '\n')
+        ++src;
+    const char *p = src;
+    const char *end = src;
+    int words = 0;
+    int truncated = 0;
+    while (*p) {
+        while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n')
+            ++p;
+        end = p;
+        ++words;
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+            ++p;
+        if (words >= 3 && *p) {
+            truncated = 1;
+            break;
+        }
+    }
+    size_t len = (size_t)(end - src);
+    const char *ellipsis = truncated ? "\xe2\x80\xa6" : "";
+    size_t elen = strlen(ellipsis);
+    if (len + elen >= dst_size)
+        len = dst_size > elen + 1 ? dst_size - elen - 1 : 0;
+    memcpy(dst, src, len);
+    memcpy(dst + len, ellipsis, elen);
+    dst[len + elen] = '\0';
+}
+
 static void draw_completed(void)
 {
     int margin = dp(28);
@@ -1291,9 +1326,11 @@ static void draw_completed(void)
         bs_current_book *book = &app.completed.books[i];
         draw_cover(book->cover_path, book->title, x, y,
                    layout.cell_w, layout.cover_h);
-        set_font(app.small, BLACK);
-        text(x, y + layout.cover_h + dp(4), layout.cell_w, dp(34), book->title,
-             ALIGN_LEFT | VALIGN_TOP | DOTS);
+        char label[128];
+        short_title(book->title, label, sizeof(label));
+        set_font(app.tiny, BLACK);
+        text(x, y + layout.cover_h + dp(4), layout.cell_w, dp(34), label,
+             ALIGN_CENTER | VALIGN_TOP | DOTS);
     }
     if (pages > 1) {
         char page[64];
@@ -1312,9 +1349,31 @@ static dialog_layout completed_detail_layout(void)
     int margin = dp(20);
     int w = imax(dp(200), imin(dp(560), app.width - margin * 2));
     int available = imax(dp(160), app.content_height - content_top());
-    int h = imin(dp(360), available - dp(40));
+    int cover_w = dp(110);
+    int cover_h = dp(156);
+    int info_w = imax(dp(80), w - dp(48) - cover_w - dp(20));
+    int text_h = dp(104);
+    if (app.dialog_index >= 0 && app.dialog_index < (int)app.completed.count) {
+        const bs_current_book *book = &app.completed.books[app.dialog_index];
+        set_font(app.body, BLACK);
+        int title_h = imax(dp(28),
+            imin(dp(96), TextRectHeight(info_w, book->title,
+                                        ALIGN_LEFT | VALIGN_TOP) + dp(4)));
+        int author_h = 0;
+        if (book->author[0]) {
+            set_font(app.small, 0x888888);
+            author_h = imax(dp(24),
+                imin(dp(64), TextRectHeight(info_w, book->author,
+                                            ALIGN_LEFT | VALIGN_TOP) + dp(4)));
+        }
+        text_h = title_h + dp(6) + (author_h ? author_h + dp(8) : 0) + dp(96);
+    }
+    int body_h = imax(cover_h, text_h);
+    int wanted_h = dp(72) + body_h + dp(28);
+    int max_h = imax(dp(220), available - dp(40));
+    int h = imin(wanted_h, max_h);
     if (h < dp(240))
-        h = dp(240);
+        h = imin(dp(240), max_h);
     out.w = w;
     out.h = h;
     out.x = (app.width - w) / 2;
@@ -1340,7 +1399,8 @@ static void draw_completed_detail(void)
 
     set_font(app.heading, BLACK);
     text(layout.x + dp(20), layout.y + dp(16),
-         layout.w - dp(40) - layout.close_w, dp(40), book->title,
+         layout.w - dp(40) - layout.close_w, dp(40),
+         tr("Buchdetails", "Book details"),
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     text(layout.close_x, layout.close_y, layout.close_w, layout.close_h, "X",
          ALIGN_CENTER | VALIGN_MIDDLE);
@@ -1354,16 +1414,22 @@ static void draw_completed_detail(void)
     int info_w = layout.x + layout.w - dp(24) - info_x;
     char value[128];
     char duration[32];
-    int line_y = top + dp(4);
+    int line_y = top + dp(2);
     set_font(app.body, BLACK);
-    text(info_x, line_y, info_w, dp(28), book->title,
-         ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-    line_y += dp(30);
+    int title_h = imax(dp(28),
+        imin(dp(96), TextRectHeight(info_w, book->title,
+                                    ALIGN_LEFT | VALIGN_TOP) + dp(4)));
+    text(info_x, line_y, info_w, title_h, book->title,
+         ALIGN_LEFT | VALIGN_TOP);
+    line_y += title_h + dp(6);
     if (book->author[0]) {
         set_font(app.small, 0x888888);
-        text(info_x, line_y, info_w, dp(26), book->author,
-             ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-        line_y += dp(30);
+        int author_h = imax(dp(24),
+            imin(dp(64), TextRectHeight(info_w, book->author,
+                                        ALIGN_LEFT | VALIGN_TOP) + dp(4)));
+        text(info_x, line_y, info_w, author_h, book->author,
+             ALIGN_LEFT | VALIGN_TOP);
+        line_y += author_h + dp(8);
     }
     if (book->days_spent > 0)
         snprintf(value, sizeof(value), "%s: %d",

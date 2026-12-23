@@ -1937,10 +1937,14 @@ static int add_finished_book_hour_allocation(bs_context *context,
         "   AND s.pages_end IS NOT NULL AND s.recovered = 0 AND b.npage > 0"
         "   THEN s.active_seconds END),0),"
         " IFNULL(SUM(CASE WHEN strftime('%Y',s.end_time,'unixepoch','localtime')"
-        "   =printf('%04d',?1) THEN s.active_seconds ELSE 0 END),0),"
+        "   =printf('%04d',?1)"
+        "   AND date(s.end_time,'unixepoch','localtime')<=date('now','localtime')"
+        "   THEN s.active_seconds ELSE 0 END),0),"
         " IFNULL(SUM(CASE WHEN ?2 > 0"
         "   AND strftime('%Y-%m',s.end_time,'unixepoch','localtime')"
-        "   =printf('%04d-%02d',?1,?2) THEN s.active_seconds ELSE 0 END),0),"
+        "   =printf('%04d-%02d',?1,?2)"
+        "   AND date(s.end_time,'unixepoch','localtime')<=date('now','localtime')"
+        "   THEN s.active_seconds ELSE 0 END),0),"
         " IFNULL(b.cpage,0), IFNULL(b.npage,0)"
         " FROM sessions s LEFT JOIN books b ON b.book_id=s.book_id"
         " GROUP BY s.book_id ORDER BY s.book_id ASC";
@@ -2166,7 +2170,8 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
     /* Total reading seconds for the requested calendar year & current month. */
     const char *year_secs_sql =
         "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-        " WHERE strftime('%Y',end_time,'unixepoch','localtime')=printf('%04d',?1)";
+        " WHERE strftime('%Y',end_time,'unixepoch','localtime')=printf('%04d',?1)"
+        "   AND date(end_time,'unixepoch','localtime')<=date('now','localtime')";
     if (sqlite3_prepare_v2(context->stats, year_secs_sql, -1, &statement, NULL)
         == SQLITE_OK) {
         sqlite3_bind_int(statement, 1, year);
@@ -2179,7 +2184,8 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
         const char *month_secs_sql =
             "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
             " WHERE strftime('%Y-%m',end_time,'unixepoch','localtime')"
-            " =printf('%04d-%02d',?1,?2)";
+            " =printf('%04d-%02d',?1,?2)"
+            "   AND date(end_time,'unixepoch','localtime')<=date('now','localtime')";
         if (sqlite3_prepare_v2(context->stats, month_secs_sql, -1, &statement, NULL)
             == SQLITE_OK) {
             sqlite3_bind_int(statement, 1, now_year);

@@ -22,6 +22,16 @@ Item {
             books = b;
     }
 
+    function shortTitle(title) {
+        var text = (title || "").trim();
+        if (text === "")
+            return "";
+        var words = text.split(/\s+/);
+        if (words.length <= 3)
+            return text;
+        return words.slice(0, 3).join(" ") + "…";
+    }
+
     Component.onCompleted: if (visible) refresh()
     onVisibleChanged: if (visible) refresh()
 
@@ -152,13 +162,14 @@ Item {
                     StyledText {
                         anchors.top: coverBox.bottom
                         anchors.topMargin: Global.dp(6)
-                        width: parent.width
-                        styledFont: FontStyles.BodyS
+                        width: coverBox.width
+                        styledFont: FontStyles.BodyXS
                         color: GlobalValues.defaultTextColor
+                        horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                        text: modelData.title || ""
+                        text: tab.shortTitle(modelData.title)
                     }
 
                     MouseArea {

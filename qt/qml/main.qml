@@ -196,7 +196,7 @@ Window {
             visible: tabBar.current === 3
             onBookSelected: function (book) {
                 completedBookDialog.book = book;
-                completedBookDialog.title = book.title || "";
+                completedBookDialog.title = Tr.t("Buchdetails", "Book details");
                 completedBookDialog.visible = true;
             }
         }
@@ -236,7 +236,7 @@ Window {
             for (var i = 0; i < refreshed.length; ++i) {
                 if (String(refreshed[i].bookId || "") === wanted) {
                     completedBookDialog.book = refreshed[i]
-                    completedBookDialog.title = refreshed[i].title || ""
+                    completedBookDialog.title = Tr.t("Buchdetails", "Book details")
                     return
                 }
             }
