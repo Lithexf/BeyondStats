@@ -1,163 +1,97 @@
 # BeyondStats
 
 Reading statistics for stock PocketBook e-readers — no KOReader, account, cloud,
-or telemetry. BeyondStats turns the reading history your firmware already keeps
-into an e-ink-friendly stats app.
+or telemetry required. BeyondStats turns your reading activity into a clean,
+e-ink-friendly stats app right on your device.
 
 Fork of [nikljuel/better-stats](https://github.com/nikljuel/better-stats). See
-[FORK_CHANGES.md](FORK_CHANGES.md) for what's different from upstream v1.4.5.
+[FORK_CHANGES.md](FORK_CHANGES.md) for everything that changed since upstream
+v1.4.5.
 
-> Built and tested on **PocketBook Era Lite (PB710), firmware 6.x**. Soft-float
-> builds include Qt and InkView fallback UIs; hard-float builds target
-> PB1030/RK3566 hardware.
-
-## Versioning
-
-Release names follow the commit count: **f65** means the release was built from
-the 65th commit (`Fork + 65`). The installed app still shows simply
-**BeyondStats** — release numbers appear only in tags and package names.
-
-## Fork highlights
-
-This fork is based on upstream v1.4.5 and adds:
-
-- **Completed shelf** — responsive cover grid with reading days, estimated total reading time, and session count; replaces the Year tab.
-- **Consistent book hours** — Completed extrapolates time from tracked reading speed; Streak's month/year totals use the same estimate, allocated across the dates actually read.
-- **Strictly per-book stats** — Overview's time, session average, and pages/hour follow the selected book.
-- **Reliable sessions** — midnight splits count once, opens of 1 minute or more count as reading sessions (shorter accidental opens are excluded), and reading days are deduplicated.
-- **Working launcher** — app dispatcher, soft-/hard-float launch paths, Qt crash-loop fallback, autostart handling, and an installed launcher logo.
-- **Hardened tracking and update notifications** — monotonic/idle-safe tracking, database recovery and backups, safer cover extraction, and Wi-Fi check-only GitHub version notifications (updates are installed manually via USB).
-- **Modern foundations** — refreshed SQLite/miniz dependencies, updated UI fixes, live refresh, and a local `make check` gate (host tests, ASan/UBSan, regression tripwires, fuzz smoke, and optional ShellCheck).
-
-The copy-ready changelog is in [FORK_CHANGES.md](FORK_CHANGES.md).
+> Tested on **PocketBook Era Lite (PB710), firmware 6.x**.
 
 | Overview | Streak | Calendar |
 |:---:|:---:|:---:|
 | ![Overview](docs/images/overview.png) | ![Streak](docs/images/streak.png) | ![Calendar](docs/images/calendar.png) |
 
-## Features
+## What it does
 
-- **Four tabs:** Overview (unfinished books + per-book stats), Streak (metrics +
-  heatmap), Calendar (daily reading), and Completed (finished-book covers,
-  days read, estimated time, session count).
-- **Per-book accuracy:** today's time, session average, pages/hour, and estimated
-  total reading time use the selected book's data. Midnight-split reads count as
-  one logical session. Streak's month/year hours reuse the Completed tab's
-  completed-book estimates, allocated across the dates actually read.
-- **Automatic tracking:** the EPUB/FB2/CBZ handler starts a background daemon,
-  then runs the stock reader. It measures foreground reader time with a
-  monotonic clock, caps idle credit by page progress, and never writes to
-  `explorer-3.db`.
-- **Real covers and local stats:** EPUB/FB2/CBZ cover extraction, completion
-  state straight from the firmware Library, bilingual DE/EN UI.
-- **Update notifications (check-only):** when Wi-Fi is available, BeyondStats
-  checks GitHub Releases and shows a closeable popup if a newer version is
-  available to download and install via USB (toggleable in Settings; no in-app
-  Wi-Fi downloads or installs).
-- **Native feel:** Qt on compatible soft-float firmware, automatic InkView
-  fallback, hard-float InkView build, and a launcher icon installed on all paths.
+- **Four views:**
+  - **Overview** — your currently reading books with progress, today's reading
+    time, average session length, and reading speed, plus overall library totals.
+  - **Streak** — current and longest reading streaks, yearly activity heatmap,
+    and monthly/yearly reading totals.
+  - **Calendar** — day-by-day reading history and which books you read each day.
+  - **Completed** — a cover shelf of your finished books showing days read,
+    estimated total reading time, and session count.
+- **Per-book stats & consistent totals:** Today's time, average session length,
+  and pages/hour belong strictly to the book you're viewing. If you installed
+  BeyondStats partway through a book, it estimates your earlier reading time
+  from your reading pace — and Streak's monthly and yearly totals match the
+  Completed shelf.
+- **Accurate reading sessions:**
+  - Only reads of **1 minute or more** count as sessions, so quick accidental
+    opens don't skew your stats.
+  - Reading past midnight or stepping away briefly (up to 5 minutes, e.g., to
+    check stats or the home screen) stays one continuous session.
+  - Putting your reader down or locking it for longer than 5 minutes cleanly
+    ends the session and starts a fresh one when you resume.
+- **Automatic & local:** Works automatically with the stock PocketBook reader
+  for EPUB, FB2, and CBZ books, displays real book covers, and reads completion
+  status directly from your PocketBook library without altering it.
+- **Offline-first & private:** All reading data stays on your reader. When
+  Wi-Fi is on, BeyondStats optionally checks GitHub for a newer release and
+  shows a closeable popup if one is available (can be turned off in Settings).
+- **Bilingual:** Supports German and English automatically based on your
+  reader's language.
 
-## Install
+## Install & update
 
-1. Download the release ZIP and extract it into the reader's top-level
-   directory (or copy `BeyondStats.app`, `beyondstats/`, and `icons/` into the
-   existing `applications/` folder).
-2. Eject safely and open **BeyondStats** once. Autostart and the launcher icon
-   are registered on first launch; restart the reader once if the old generic
-   icon is still cached.
-3. When Wi-Fi is available, BeyondStats checks GitHub for newer releases and
-   shows a closeable popup when one is available (or check manually from
-   **Settings → Check now**). Updates are installed manually via USB using the
-   latest release ZIP from GitHub.
+1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (or
+   GitHub Releases) and extract it.
+2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
+   and `icons/` into your reader's existing `applications/` folder.
+3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
+   are set up automatically (if the home screen still shows a cached generic
+   icon, restart the reader once).
 
-**Upgrading from BetterStats:** copy the BeyondStats bundle over USB. Existing
-reading history, WAL/SHM journals, covers, and settings migrate automatically
-from `system/pbreadstats/` to `system/beyondstats/`. Once you manually delete
-the old `BetterStats.app`, BeyondStats automatically cleans up the stale
-`U_betterstats` launcher entry and `betterstats-handler.app` file handler.
+**Updating BeyondStats:** Updates are installed manually over USB by copying the
+new files over the old ones — no reboot is required. BeyondStats notifies you
+when a newer release is posted on GitHub, or you can check manually in
+**Settings → Check now**.
 
-The launcher detects hard/soft-float ABI. Soft-float devices try Qt first and
-fall back to InkView if Qt cannot create its view. Autostart is enabled by
-default; turn it off in Settings if the file handler interferes with G-sensor
-rotation. See [docs/HANDOVER.md](docs/HANDOVER.md) for lifecycle and recovery
-details.
+**Upgrading from BetterStats:** Copy BeyondStats over USB as above. Your
+existing reading history, covers, and settings transfer automatically. Once you
+delete the old `BetterStats.app`, BeyondStats cleans up the leftover old
+launcher entry and file handler automatically.
 
-Reading data stays in `system/beyondstats/`; the only network access is a
-read-only version check against
-[this fork's GitHub repository](https://github.com/Lithexf/BeyondStats)
-when Wi-Fi is available, and firmware configuration edits are backed up.
+**Rotation tip:** Automatic tracking is enabled by default. If it interferes
+with G-sensor screen rotation on your reader, turn off Autostart in Settings
+and open BeyondStats once after a reboot to start tracking manually.
 
-## Project layout
+## Versioning
 
-```text
-BeyondStats
-|
-+-- README.md                  project overview
-+-- FORK_CHANGES.md            short changelog vs upstream
-+-- VERSION                    current fork release
-+-- Makefile / CMakeLists.txt  build, test, package
-|
-+-- src/                       shared C core
-|   +-- tracker.c, daemon.c    sessions, midnight split, background daemon
-|   +-- stats_db.c, stats_model.c   SQL aggregates, view models, covers
-|   +-- updater.c              check-only GitHub release version checker
-|   +-- autostart.c, file_handler_config.c
-|   +-- app_icons.c(.h)        shared launcher icon/view.json installer
-|   +-- app_icons_data.h       generated embedded BMP bytes
-|   \-- bs_validate.c(.h), db_util.h  input validation & DB helpers
-|
-+-- qt/                        Qt 6 / QML frontend (soft-float)
-|   +-- src/                   entrypoint, bridges, installer adapter
-|   \-- qml/                   views, Tr.qml, resources, BMP icons
-|
-+-- inkview/                   Qt-free InkView UI + hard-float link stubs
-+-- packaging/                 launcher, atomic activator, INSTALL.txt
-+-- test/                      host tests, fuzz smoke, launcher tests
-+-- tools/                     icon generator, Dockerfile, check scripts
-+-- vendor/                    SQLite 3.55.0 + miniz 3.1.2 source
-+-- docs/                      BUILDING, HANDOVER, KOREADER, images
-+-- audit/                     audit reports, resolution plans, notes
-\-- to_install/                prebuilt bundles
-    +-- live/                  <-- latest ready-to-install bundle
-    \-- archive/               older fork builds & upstream v1.4.5 reference
-```
+Releases are named by commit count — for example, **f75** was built from commit
+75 (`Fork + 75`). On your reader, the app always appears simply as
+**BeyondStats**.
 
-Runtime data flow:
+## Documentation & development
 
-```text
-stock reader <--> explorer-3.db (read-only)
-                       |
-                       v
-                 tracker / daemon ---> beyondstats.db
-                                            |
-                                            v
-                             stats_model --> Qt QML UI
-                                         \--> InkView UI
-```
+All technical details, build instructions, architecture notes, and audit
+records live in `docs/` and `audit/`:
 
-## Build and test
-
-```sh
-make sdk                  # fetch pinned PocketBook SDK (once)
-make package              # Qt + InkView + hard-float + installable ZIP
-make check                # full local quality gate (tripwires, tests, ASan/UBSan, fuzz smoke)
-make test                 # host suite only
-make test-asan            # ASan/UBSan suite only
-make fuzz-smoke           # validator/parser fuzz smoke
-sh tools/check.sh         # regression tripwires
-```
-
-Full toolchain, cross-build, icon, and packaging notes are in
-[docs/BUILDING.md](docs/BUILDING.md). Architecture and verification history lives
-in [docs/HANDOVER.md](docs/HANDOVER.md); KOReader coexistence is covered in
-[docs/KOREADER.md](docs/KOREADER.md).
+- [FORK_CHANGES.md](FORK_CHANGES.md) — changelog compared to upstream BetterStats v1.4.5
+- [docs/BUILDING.md](docs/BUILDING.md) — project layout, architecture, cross-builds, packaging, and local `make check`
+- [docs/HANDOVER.md](docs/HANDOVER.md) — internal workings, lifecycle, and engineering history
+- [docs/KOREADER.md](docs/KOREADER.md) — coexistence notes if you also use KOReader
+- [audit/](audit/) — code audit reports and remediation plans
 
 ## Credits and license
 
-Cross-compilation and the Qt/InkView bridge build on
-[fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6).
-Bundles [SQLite 3.55.0](https://www.sqlite.org/) (public domain) and
-[miniz 3.1.2](https://github.com/richgel999/miniz) (MIT) as source.
+Cross-compilation builds on
+[fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6),
+and the app bundles [SQLite](https://www.sqlite.org/) (public domain) and
+[miniz](https://github.com/richgel999/miniz) (MIT).
 
 MIT — see [LICENSE](LICENSE). Not affiliated with PocketBook; use at your own
 risk.
