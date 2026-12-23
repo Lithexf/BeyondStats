@@ -99,7 +99,7 @@ not download, extract, or install packages over Wi-Fi.
 When packaging via `make package`, the build generates `manifest`, `SHA256SUMS`
 (all three binaries and `manifest`), and `SCRIPTS.SHA256` (`BeyondStats.app`)
 for release integrity verification. Release packages follow the naming scheme
-`BeyondStats-f<commit_count>.zip` (for example `BeyondStats-f85.zip`).
+`BeyondStats-f<commit_count>.zip` (for example `BeyondStats-f90.zip`).
 
 ## Deploy (development)
 

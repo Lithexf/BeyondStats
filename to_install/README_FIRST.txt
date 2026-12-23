@@ -5,7 +5,7 @@ For testing BeyondStats, install ONLY from:
 
     live/
 
-That folder contains the latest BeyondStats build (BeyondStats-f85, commit 02dc854).
+That folder contains the latest BeyondStats build (BeyondStats-f90, commit cdb8751).
 
 Older releases and the unmodified original upstream BetterStats v1.4.5 reference
 are kept under:

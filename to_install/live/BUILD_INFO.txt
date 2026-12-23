@@ -1,0 +1,6 @@
+Release: BeyondStats-f90
+Build commit: cdb8751
+Version in manifest/current: f90
+Version rationale: Built from commit 90 (Fork + 90). App display name remains BeyondStats.
+Package ZIP: BeyondStats-f90.zip
+Package ZIP SHA-256: 41c44ac708706b0d08688b5d1138ef2af84f76e434f31292ebacecb53aa6706c

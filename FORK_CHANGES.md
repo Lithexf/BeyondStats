@@ -1,6 +1,6 @@
 # BeyondStats — Changes from Upstream
 
-*Compared with upstream BetterStats v1.4.5; current build: `BeyondStats-f85` (`f85`, commit `02dc854`).*
+*Compared with upstream BetterStats v1.4.5; current build: `BeyondStats-f90` (`f90`, commit `cdb8751`).*
 
 - **New name: BeyondStats** — fully renamed app, launcher IDs/icons, release packages, executables, environment variables, and user-facing documents; reading history is migrated automatically from the old data directory.
 
@@ -16,4 +16,4 @@
 - **UI fixes** — live data refresh (including open Calendar/Completed dialogs), reliable hit-testing, UTF-8 cover fallback initials, correct dark/inverted presentation, Overview bottom clearance / clipped scrolling above the bottom nav bar, and better Qt/InkView consistency.
 - **Autostart without collateral damage** — preserves existing reader associations and recognizes KOReader/other handler setups.
 - **Modern dependencies** — SQLite 3.55.0 and miniz 3.1.2.
-- **Real quality gates** — local `make check` target running host tests, ASan/UBSan, regression tripwires, fuzz smoke, and optional ShellCheck.
+- **Real quality gates** — local `make check` target running host tests, ASan/UBSan, regression tripwires, ASan cover-parser/validator/config fuzz smoke, and optional ShellCheck.

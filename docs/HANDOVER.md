@@ -7,6 +7,37 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f90` shippable live build & full Audit 5 closure (2026-12-23, `408c478`..`cdb8751`)
+
+- **Closed all remaining Audit 5 MEDIUM/LOW items (`AUD-304`, `AUD-306`, `AUD-307`, `AUD-106`):**
+  - **`408c478` (`AUD-304`):** unified `recovered = 0` and
+    `<= date('now','localtime')` filters across `stats_overall()`,
+    `stats_book_progress()`, `bs_load_year()`, `add_finished_book_hour_allocation()`,
+    and `bs_load_month()`, with regression assertions in `test/test_stats_model.c`.
+  - **`5b426e4` (`AUD-306`):** added a live `/proc/<pid>/exe` upgraded-daemon
+    handoff test in `test/test_daemon.c`.
+  - **`635f26c` (`AUD-307`, `AUD-106`):** removed remaining unused
+    `bs_load_year_books()` and `bs_valid_relative_filename()` (migrating all
+    test coverage to `bs_load_completed_books()`), refactored RFC 1952 gzip and
+    FB2 XML cover extraction into pure in-memory helpers, added 5,000-iteration
+    grammar-seeded mutation fuzzing for EPUB OPF, FB2 XML/base64, gzip, and
+    ZIP/CBZ cover parsers in `test/fuzz/fuzz_smoke.c`, and added ASan/UBSan
+    `fuzz-smoke` to `make check`.
+  - **`cdb8751`:** marked [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md)
+    complete (zero CRITICAL/HIGH/MEDIUM/actionable LOW findings) and archived
+    `BeyondStats-f85` to `to_install/archive/BeyondStats-f85/`.
+- **`BeyondStats-f90` live bundle:**
+  - Built all three ARM EABI5 binaries (`beyondstats-qt-softfp`,
+    `beyondstats-inkview-softfp`, `beyondstats-inkview-hardfp`) from commit 90
+    (`cdb8751`) rootlessly via `bwrap`.
+  - Populated `to_install/live/` with `BeyondStats-f90.zip` (SHA-256
+    `41c44ac708706b0d08688b5d1138ef2af84f76e434f31292ebacecb53aa6706c`),
+    verified `SHA256SUMS` / `SCRIPTS.SHA256` (`BeyondStats.app` only), and
+    passed full `make check` (9 tripwires, `sh -n`, 10 normal + 10 ASan/UBSan
+    `-Werror` suites, and normal + ASan/UBSan cover-parser fuzz smoke).
+  - No GitHub release drafted (per owner request); ready for USB testing from
+    `to_install/live/`.
+
 ## `BeyondStats-f85` live build & Audit 5 remediation (2026-12-23, `eccbfe9`..`02dc854`)
 
 - **Completed book details (`eccbfe9`, `1b66016`):**
