@@ -2,7 +2,7 @@
 
 This folder holds the **completely separate** diagnostic/telemetry logging build of BeyondStats, isolated from the main non-telemetry codebase (`src/`, `qt/`, `inkview/`).
 
-The compiled, ready-to-install PocketBook bundle lives in [`../to_install/to_syslog/`](../to_install/to_syslog/) (`BeyondStats-f103-syslog.zip`, SHA-256 `6857b6612d4f42644db795b73204e7bee5912b478e66363fce674d8a532e712a`).
+The compiled, ready-to-install PocketBook bundle lives in [`../to_install/to_syslog/`](../to_install/to_syslog/) (`BeyondStats-f108-syslog.zip`, SHA-256 `322f333b364527febd32ff22c59c668a100163daa67156331320976b4ad8602a`).
 
 ## Contents
 
@@ -29,10 +29,10 @@ Every event line is a single valid JSON object (safe to inspect with any AI agen
 - **Event payload (`data`):**
   - `daemon_start` / `daemon_stop` — configuration and total reading presence.
   - `env_probe` — safe directory listing of `/tmp` and `/sys/class/power_supply` on startup and after first deep-sleep wake (helps spot hardware lock/cover paths).
-  - `wakeup` — wake `reason` (`inotify_db`, `pidfd_exit`, `timeout`, `signal`), exact `trigger_file`, suppressed `ignored_inotify` (`-shm`) count, `waited_boot_sec`, `awake_sec`, `suspended_sec`, `suspend_detected`, `battery_before_pct`, `battery_after_pct`, `battery_delta_pct`.
-  - `unlock_or_wake_from_suspend` — logged on any deep sleep `>= 30 s`, including computed `drain_pct_per_hr`.
-  - `book_open` / `page_turn` / `session_resume_after_lock` — book ID, title, `cpage`/`npage`, `gap_sec`, `credited_sec`, `present_total_sec`, `reader_pid`, `pidfd_active`.
-  - `session_break_idle_lock` — triggered after 5 minutes of no page turns (`idle_gap_sec`, `entering_infinite_sleep: true`).
+  - `wakeup` — wake `reason` (`inotify_db`, `pidfd_exit`, `timeout`, `signal`), exact `trigger_file`, suppressed `ignored_inotify` (`-shm`) count, `waited_boot_sec`, `awake_sec`, `suspended_sec`, `suspend_detected`, `battery_before_pct`, `battery_after_pct`, `battery_delta_pct`, plus `tmp_lock` (`/tmp/lock` presence check) and `reader_cpu_jiffies` / `reader_cpu_delta`.
+  - `unlock_or_wake_from_suspend` — logged on any deep sleep `>= 30 s`, including computed `drain_pct_per_hr` and `tmp_lock`.
+  - `book_open` / `page_turn` / `buffered_activity` / `session_resume_after_lock` / `session_resume_buffered` — book ID, title, `cpage`/`npage`, `gap_sec`, `credited_sec`, `present_total_sec`, `reader_pid`, `pidfd_active`, `reader_cpu_delta`.
+  - `session_break_idle_lock` — triggered after 5 minutes of no page turns or reader CPU activity (`idle_gap_sec`, `entering_infinite_sleep`, `tmp_lock`).
   - `book_close` — final flush and drop into infinite sleep.
   - `ui_launch` / `ui_state` (`active` vs `background`, timers paused/resumed) / `ui_update_check` / `ui_exit`.
 
