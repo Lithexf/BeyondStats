@@ -1,11 +1,25 @@
 # BeyondStats — Engineering Handover
 
-**Date:** 2026-12-23  
+**Date:** 2026-12-25  
 **Repository:** `https://github.com/Lithexf/BeyondStats`  
 **Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (completed; see [audit/AUDIT_5_CLOSURE.md](../audit/AUDIT_5_CLOSURE.md)),
 [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (completed),
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
+
+## `BeyondStats-f101` live build & overnight battery-drain fix (2026-12-25, `eb128f4`, `334f5f2`)
+
+- **Symptom:** PocketBook drained >10% battery overnight while locked with Wi-Fi off when a book was left open in `eink-reader.app`.
+- **Root causes found & fixed (`eb128f4`):**
+  1. **2-second `-shm` self-trigger loop (`src/daemon.c`):** `watch_library()` watched all files in `explorer-3/` without filtering out `explorer-3.db-shm`, and `drain_inotify()` ran *before* `tracker_read_state()` rather than after. Because `eink-reader.app` remains alive while locked, each `tracker_read_state()` touched `-shm`, immediately re-triggering `poll()` every `DEBOUNCE_SECONDS` (2 s) all night. Fixed by filtering `inotify` events strictly to `explorer-3.db` / `-wal` / `-journal` (ignoring `-shm` in place), skipping SQLite opens whenever the `(mtime, size)` `stat()` fingerprint is unchanged, and draining `wfd` right after `tracker_read_state()`.
+  2. **Unconditional 30 s polling & idle/lock accounting (`src/daemon.c`):** Replaced fixed 30 s polling with true event-driven infinite sleep (`poll(..., -1)`) whenever no book is open (`!was_active`) or after 5 minutes without a page turn (`session_broken == 1`). Idle/lock gaps now measure from `last_activity_mono` (last real book open or page turn, not poll wakeups), so 5 minutes of no activity cleanly ends the session with **0 idle/locked seconds** credited and drops into infinite sleep until the next DB write. Added cached reader PID validation (1 procfs read instead of full `/proc` scans) and Linux `pidfd_open()` support for instant reader-exit wakeups with zero intermediate polling; also captures any final page/completion write on book close.
+  3. **Background UI timers (`qt/src/stats_bridge.cpp`, `qt/qml/StreakTab.qml`, `inkview/main.c`):** Paused Qt `inversionTimer_` (2 s) and `dayRolloverTimer` (60 s) when `QGuiApplication::applicationState() != Qt::ApplicationActive`, and paused InkView `poll_data_changes` (2 s) on `EVT_HIDE` / `EVT_BACKGROUND` (resuming and refreshing on foreground).
+  4. **Tests (`test/test_daemon.c`, `Makefile`, `test/include/sys/inotify.h`):** Switched Linux host `test_daemon` to real kernel `<sys/inotify.h>` (with clean `ENOSYS` fallback on macOS) and added Test 4 verifying `-shm` spam is ignored, idle/lock timeout credits 0 seconds and enters infinite sleep, and the next real DB write wakes the daemon to start Session 2.
+- **`BeyondStats-f101` live bundle:**
+  - Archived `BeyondStats-f97` to `to_install/archive/BeyondStats-f97/` (`334f5f2`) and built all three ARM EABI5 binaries from commit 101 rootlessly via `bwrap`.
+  - Populated `to_install/live/` with `BeyondStats-f101.zip` (SHA-256
+    `2d226080af4e9c7a72ec39f182901fc98e5c5129176953c4cdc9e66977ac2d9f`),
+    refreshed `docs/repomix-output.xml`, and passed full `make check` (9 tripwires, `sh -n`, 10 normal + 10 ASan/UBSan `-Werror` suites, normal + ASan cover-parser fuzzing). No GitHub release drafted.
 
 ## `BeyondStats-f97` live build & second-opinion hardening (2026-12-23, `17394b4`, `c9e88c8`, `9875ef5`)
 

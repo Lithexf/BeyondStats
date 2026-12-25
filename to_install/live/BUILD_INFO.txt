@@ -1,0 +1,6 @@
+Release: BeyondStats-f101
+Build commit: 334f5f2
+Version in manifest/current: f101
+Version rationale: Built from commit 101 (Fork + 101). App display name remains BeyondStats.
+Package ZIP: BeyondStats-f101.zip
+Package ZIP SHA-256: 2d226080af4e9c7a72ec39f182901fc98e5c5129176953c4cdc9e66977ac2d9f

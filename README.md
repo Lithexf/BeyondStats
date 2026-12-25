@@ -49,7 +49,7 @@ v1.4.5.
 
 ## Install & update
 
-1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f97.zip`**, or GitHub Releases) and extract it.
+1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f101.zip`**, or GitHub Releases) and extract it.
 2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
    and `icons/` into your reader's existing `applications/` folder.
 3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
@@ -74,7 +74,7 @@ and open BeyondStats once after a reboot to start tracking manually.
 ## Versioning
 
 Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
-**BeyondStats-f97** was built from commit 97 (`Fork + 97`). On your reader,
+**BeyondStats-f101** was built from commit 101 (`Fork + 101`). On your reader,
 the app always appears simply as **BeyondStats**.
 
 ## Project layout
@@ -98,7 +98,7 @@ BeyondStats
 +-- docs/                      BUILDING, HANDOVER, KOREADER, repomix-output.xml, screenshots
 +-- audit/                     audit reports & remediation plans
 \-- to_install/                prebuilt bundles
-    +-- live/                  <-- latest ready-to-install bundle (BeyondStats-f97)
+    +-- live/                  <-- latest ready-to-install bundle (BeyondStats-f101)
     \-- archive/               older builds & original upstream v1.4.5
 ```
 
