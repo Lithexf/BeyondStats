@@ -42,17 +42,26 @@ v1.4.5.
   for EPUB, FB2, and CBZ books, displays real book covers, and reads completion
   status directly from your PocketBook library without altering it.
 - **Battery-friendly:** Event-driven background tracking sleeps completely with
-  zero wakeups when no book is open or after 5 minutes of inactivity/lock, and
-  pauses UI timers while backgrounded.
-- **Offline-first & private:** All reading data stays on your reader. When
-  Wi-Fi is on, BeyondStats optionally checks GitHub for a newer release and
-  shows a closeable popup if one is available (can be turned off in Settings).
+  zero wakeups when no book is open or while the device is locked/suspended,
+  detects buffered page turns during active reading without touching flash,
+  ends sessions cleanly after 5 minutes of inactivity, and pauses UI timers
+  while backgrounded.
+- **Offline-first & private (zero telemetry):** All reading data stays strictly
+  on your reader. The main BeyondStats build does **not** track, log, or store
+  any telemetry, diagnostics, or usage analytics. When Wi-Fi is on, BeyondStats
+  optionally checks GitHub for a newer release and shows a closeable popup if
+  one is available (can be turned off in Settings).
+- **Separate test-only logger variant:** This repository also contains a
+  completely isolated, test-only diagnostic logger build (`syslog/` and
+  `to_install/to_syslog/`) used solely for local on-device battery and
+  performance debugging. It is never part of the main BeyondStats build in
+  `to_install/live/` and is not meant for normal everyday use.
 - **Bilingual:** Supports German and English automatically based on your
   reader's language.
 
 ## Install & update
 
-1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f101.zip`**, or GitHub Releases) and extract it.
+1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f106.zip`**, or GitHub Releases) and extract it.
 2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
    and `icons/` into your reader's existing `applications/` folder.
 3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
@@ -77,7 +86,7 @@ and open BeyondStats once after a reboot to start tracking manually.
 ## Versioning
 
 Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
-**BeyondStats-f101** was built from commit 101 (`Fork + 101`). On your reader,
+**BeyondStats-f106** was built from commit 106 (`Fork + 106`). On your reader,
 the app always appears simply as **BeyondStats**.
 
 ## Project layout
@@ -100,8 +109,10 @@ BeyondStats
 +-- vendor/                    bundled SQLite & miniz
 +-- docs/                      BUILDING, HANDOVER, KOREADER, repomix-output.xml, screenshots
 +-- audit/                     audit reports & remediation plans
++-- syslog/                    separate, test-only diagnostic logger variant (not in main build)
 \-- to_install/                prebuilt bundles
-    +-- live/                  <-- latest ready-to-install bundle (BeyondStats-f101)
+    +-- live/                  <-- latest ready-to-install main bundle (BeyondStats-f106, zero telemetry)
+    +-- to_syslog/             separate test-only diagnostic logger bundle
     \-- archive/               older builds & original upstream v1.4.5
 ```
 

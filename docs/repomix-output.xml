@@ -883,6 +883,24 @@ fail:
 }
 </file>
 
+<file path="src/paths.c">
+#include "daemon.h"
+
+#include <stdlib.h>
+
+const char *stats_db_path(void)
+{
+    const char *path = getenv("BEYONDSTATS_DB");
+    return (path && *path) ? path : STATS_DB;
+}
+
+const char *explorer_db_path(void)
+{
+    const char *path = getenv("BEYONDSTATS_EXPLORER_DB");
+    return (path && *path) ? path : EXPLORER_DB;
+}
+</file>
+
 <file path="tools/check_hardfp_symbols.sh">
 #!/bin/sh
 # Every #pragma weak symbol used by InkView must exist in the hardfp link stub,
@@ -1183,24 +1201,6 @@ int bs_parse_date_strict(const char *value, size_t length,
                          int *year, int *month, int *day);
 
 #endif
-</file>
-
-<file path="src/paths.c">
-#include "daemon.h"
-
-#include <stdlib.h>
-
-const char *stats_db_path(void)
-{
-    const char *path = getenv("BEYONDSTATS_DB");
-    return (path && *path) ? path : STATS_DB;
-}
-
-const char *explorer_db_path(void)
-{
-    const char *path = getenv("BEYONDSTATS_EXPLORER_DB");
-    return (path && *path) ? path : EXPLORER_DB;
-}
 </file>
 
 <file path="test/test_file_handler_config.c">
@@ -1612,67 +1612,6 @@ def main(outdir, header_path=None):
 if __name__ == "__main__":
     main(sys.argv[1] if len(sys.argv) > 1 else ".",
          sys.argv[2] if len(sys.argv) > 2 else None)
-</file>
-
-<file path="repomix.config.json">
-{
-  "$schema": "https://repomix.com/schemas/latest/schema.json",
-  "input": {
-    "maxFileSize": 52428800
-  },
-  "output": {
-    "filePath": "docs/repomix-output.xml",
-    "style": "xml",
-    "parsableStyle": false,
-    "fileSummary": true,
-    "directoryStructure": true,
-    "files": true,
-    "removeComments": false,
-    "removeEmptyLines": false,
-    "compress": false,
-    "topFilesLength": 10,
-    "showLineNumbers": false,
-    "copyToClipboard": false,
-    "git": {
-      "sortByChanges": true,
-      "sortByChangesMaxCommits": 100
-    }
-  },
-  "include": [],
-  "ignore": {
-    "useGitignore": true,
-    "useDefaultPatterns": true,
-    "customPatterns": [
-      "vendor/**",
-      "to_install/**",
-      "third_party/**",
-      "build*/**",
-      "audit/**",
-      "syslog/**",
-      "docs/archive/**",
-      "docs/images/**",
-      "docs/repomix-output.*",
-      "src/app_icons_data.h",
-      "qt/qml/*.bmp"
-    ]
-  },
-  "security": {
-    "enableSecurityCheck": true
-  }
-}
-</file>
-
-<file path="docs/README.md">
-# Documentation
-
-- [BUILDING.md](BUILDING.md) — toolchain, cross-builds, packaging, tests.
-- [HANDOVER.md](HANDOVER.md) — architecture, verification history, operations.
-- [KOREADER.md](KOREADER.md) — coexistence notes for KOReader setups.
-- [repomix-output.xml](repomix-output.xml) — Repomix summed codebase snapshot (regenerate with `repomix`).
-- [images/](images/) — README screenshots.
-- [../audit/](../audit/) — forensic audit reports, resolution plans and notes.
-- [../syslog/README.md](../syslog/README.md) — isolated diagnostic JSONL telemetry variant for on-device battery/performance testing (kept separate from `src/` and `to_install/live/`).
-- [../FORK_CHANGES.md](../FORK_CHANGES.md) — short fork-vs-upstream changelog.
 </file>
 
 <file path="packaging/INSTALL.txt">
@@ -2886,7 +2825,8 @@ typedef struct {
     int64_t cur_budget_used; /* page-budget seconds assigned to earlier day rows */
     int cur_row_moved;       /* pages moved since, as distance -- back counts too */
     int cur_pages_last;      /* last cpage seen, to measure that distance */
-    int64_t cur_row_start; /* start_time of the row we currently write to */
+    int64_t cur_row_start;   /* start_time of the row we currently write to */
+    int64_t cur_activity_ts; /* latest wall-clock reading activity timestamp */
     int session_broken;      /* 1 after an idle/sleep break (> PRESENCE_GAP_SECONDS) */
     int has_last_book;
     pb_state last_book;      /* cached last upserted book metadata to avoid idle writes */
@@ -2909,6 +2849,13 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present);
  * would lose the in-memory presence counter (book switch, daemon exit). Safe
  * to call when no session is active. */
 void tracker_flush(tracker *t, int64_t present, int64_t end_time);
+/* Records verified reader CPU page-turn activity while eink-reader buffers
+ * explorer-3.db writes in RAM until book close. Keeps the page-time budget in
+ * sync with active reading, checkpoints periodically (>= 60 s) with zero idle
+ * writes, and starts a fresh session row if resuming after a >5 min break.
+ * Returns 2 if persisted to DB, 1 if noted in memory, 0 if no active book,
+ * or -1 on SQLite error. */
+int tracker_note_activity(tracker *t, int64_t present, int64_t wall_now);
 /* Flushes and ends the current session after a long idle/sleep gap while the
  * reader stayed open, so subsequent reading starts a new session row. */
 void tracker_break_session(tracker *t, int64_t present);
@@ -3500,6 +3447,54 @@ qmldir text eol=lf
 *.zip binary
 </file>
 
+<file path="repomix.config.json">
+{
+  "$schema": "https://repomix.com/schemas/latest/schema.json",
+  "input": {
+    "maxFileSize": 52428800
+  },
+  "output": {
+    "filePath": "docs/repomix-output.xml",
+    "style": "xml",
+    "parsableStyle": false,
+    "fileSummary": true,
+    "directoryStructure": true,
+    "files": true,
+    "removeComments": false,
+    "removeEmptyLines": false,
+    "compress": false,
+    "topFilesLength": 10,
+    "showLineNumbers": false,
+    "copyToClipboard": false,
+    "git": {
+      "sortByChanges": true,
+      "sortByChangesMaxCommits": 100
+    }
+  },
+  "include": [],
+  "ignore": {
+    "useGitignore": true,
+    "useDefaultPatterns": true,
+    "customPatterns": [
+      "vendor/**",
+      "to_install/**",
+      "third_party/**",
+      "build*/**",
+      "audit/**",
+      "syslog/**",
+      "docs/archive/**",
+      "docs/images/**",
+      "docs/repomix-output.*",
+      "src/app_icons_data.h",
+      "qt/qml/*.bmp"
+    ]
+  },
+  "security": {
+    "enableSecurityCheck": true
+  }
+}
+</file>
+
 <file path="docs/KOREADER.md">
 # Experimental KOReader support
 
@@ -3569,6 +3564,19 @@ statistics be imported read-only from
 such as `/tmp/.current` should be reused where sufficient. An optional KOReader
 plugin is only justified for live progress, close, and completion events that
 cannot be obtained safely otherwise; it must never modify `explorer-3.db`.
+</file>
+
+<file path="docs/README.md">
+# Documentation
+
+- [BUILDING.md](BUILDING.md) — toolchain, cross-builds, packaging, tests.
+- [HANDOVER.md](HANDOVER.md) — architecture, verification history, operations.
+- [KOREADER.md](KOREADER.md) — coexistence notes for KOReader setups.
+- [repomix-output.xml](repomix-output.xml) — Repomix summed codebase snapshot (regenerate with `repomix`).
+- [images/](images/) — README screenshots.
+- [../audit/](../audit/) — forensic audit reports, resolution plans and notes.
+- [../syslog/README.md](../syslog/README.md) — isolated diagnostic JSONL telemetry variant for on-device battery/performance testing (kept separate from `src/` and `to_install/live/`).
+- [../FORK_CHANGES.md](../FORK_CHANGES.md) — short fork-vs-upstream changelog.
 </file>
 
 <file path="qt/qml/StreakTab.qml">
@@ -4295,394 +4303,6 @@ void bs_fuzz_cover_parsers(const unsigned char *data, size_t length);
 #endif
 </file>
 
-<file path="test/test_daemon.c">
-#define _GNU_SOURCE
-#include "daemon.h"
-#include "tracker.h"
-
-#include <assert.h>
-#include <errno.h>
-#include <signal.h>
-#include <sqlite3.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <time.h>
-#include <unistd.h>
-
-#define TEST_DIR "/tmp/bs_daemon_test"
-#define PROC_DIR TEST_DIR "/proc"
-#define STATS_DB_TEST TEST_DIR "/stats.db"
-#define EXPLORER_DB_TEST TEST_DIR "/explorer.db"
-#define MOCK_READER_PID 99999
-
-static void write_cmdline_args(pid_t pid, const char *arg0, const char *arg1)
-{
-    char directory[128];
-    char path[160];
-    snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
-    assert(mkdir(directory, 0755) == 0 || errno == EEXIST);
-    snprintf(path, sizeof(path), "%s/cmdline", directory);
-    FILE *file = fopen(path, "wb");
-    assert(file != NULL);
-    assert(fwrite(arg0, 1, strlen(arg0) + 1, file) == strlen(arg0) + 1);
-    if (arg1)
-        assert(fwrite(arg1, 1, strlen(arg1) + 1, file) == strlen(arg1) + 1);
-    assert(fclose(file) == 0);
-}
-
-static void write_exe_link(pid_t pid, const char *target)
-{
-    char directory[128];
-    char path[160];
-    snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
-    assert(mkdir(directory, 0755) == 0 || errno == EEXIST);
-    snprintf(path, sizeof(path), "%s/exe", directory);
-    unlink(path);
-    assert(symlink(target, path) == 0);
-}
-
-static void remove_cmdline(pid_t pid)
-{
-    char directory[128];
-    char path[160];
-    snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
-    snprintf(path, sizeof(path), "%s/cmdline", directory);
-    unlink(path);
-    snprintf(path, sizeof(path), "%s/exe", directory);
-    unlink(path);
-    rmdir(directory);
-}
-
-static double elapsed(const struct timespec *start, const struct timespec *end)
-{
-    return (double)(end->tv_sec - start->tv_sec)
-        + (double)(end->tv_nsec - start->tv_nsec) / 1000000000.0;
-}
-
-static void sql_exec(sqlite3 *db, const char *sql)
-{
-    char *err = NULL;
-    if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
-        fprintf(stderr, "FAIL sql: %s\n%s\n", err ? err : "?", sql);
-        sqlite3_free(err);
-        exit(1);
-    }
-}
-
-static long sql_q1(const char *db_path, const char *sql)
-{
-    sqlite3 *db = NULL;
-    assert(sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK);
-    sqlite3_busy_timeout(db, 1000);
-    sqlite3_stmt *st = NULL;
-    long val = -999;
-    assert(sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK);
-    if (sqlite3_step(st) == SQLITE_ROW)
-        val = (long)sqlite3_column_int64(st, 0);
-    sqlite3_finalize(st);
-    sqlite3_close(db);
-    return val;
-}
-
-static pid_t spawn_daemon(const char *exe)
-{
-    pid_t child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        execl(exe, exe, "--daemon", (char *)NULL);
-        _exit(127);
-    }
-    write_cmdline_args(child, "/mnt/ext1/applications/beyondstats/beyondstats-inkview-softfp",
-                       "--daemon");
-    return child;
-}
-
-static void wait_for_pidfile(void)
-{
-    for (int i = 0; i < 200 && access(PIDFILE, F_OK) != 0; ++i)
-        usleep(10 * 1000);
-    assert(access(PIDFILE, F_OK) == 0);
-}
-
-static int read_pidfile_val(void)
-{
-    FILE *f = fopen(PIDFILE, "r");
-    if (!f)
-        return 0;
-    int pid = 0;
-    if (fscanf(f, "%d", &pid) != 1)
-        pid = 0;
-    fclose(f);
-    return pid;
-}
-
-int main(int argc, char **argv)
-{
-    if (argc == 2 && strcmp(argv[1], "--daemon") == 0)
-        return run_daemon();
-
-    mkdir(TEST_DIR, 0755);
-    mkdir(PROC_DIR, 0755);
-    unlink(PIDFILE);
-    unlink(LEGACY_PIDFILE);
-    unlink(STATS_DB_TEST);
-    unlink(STATS_DB_TEST "-wal");
-    unlink(STATS_DB_TEST "-shm");
-    unlink(EXPLORER_DB_TEST);
-    remove_cmdline(MOCK_READER_PID);
-
-    /* Empty env variables must fall back to compiled defaults (AUD-039). */
-    assert(setenv("BEYONDSTATS_DB", "", 1) == 0);
-    assert(setenv("BEYONDSTATS_EXPLORER_DB", "", 1) == 0);
-    assert(strcmp(stats_db_path(), STATS_DB) == 0);
-    assert(strcmp(explorer_db_path(), EXPLORER_DB) == 0);
-
-    /* Unrelated process with --daemon arg must NOT be matched or killed. */
-    {
-        pid_t dummy = fork();
-        assert(dummy >= 0);
-        if (dummy == 0) {
-            sleep(30);
-            _exit(0);
-        }
-        write_cmdline_args(dummy, "/usr/bin/other-service", "--daemon");
-        FILE *pf = fopen(PIDFILE, "wb");
-        assert(pf != NULL);
-        fprintf(pf, "%d\n", (int)dummy);
-        assert(fclose(pf) == 0);
-
-        assert(stop_daemon() == 0);
-        assert(kill(dummy, 0) == 0); /* Still alive: not mistaken for beyondstats */
-        kill(dummy, SIGKILL);
-        waitpid(dummy, NULL, 0);
-        remove_cmdline(dummy);
-    }
-
-    FILE *explorer = fopen(EXPLORER_DB_TEST, "wb");
-    assert(explorer != NULL && fclose(explorer) == 0);
-    assert(setenv("BEYONDSTATS_DB", STATS_DB_TEST, 1) == 0);
-    assert(setenv("BEYONDSTATS_EXPLORER_DB", EXPLORER_DB_TEST, 1) == 0);
-    unsetenv("BEYONDSTATS_POLL_SECONDS");
-
-    /* Test 1: Singleton lock + fast SIGTERM (< 1.0 s) across repeated cycles. */
-    for (int cycle = 0; cycle < 3; ++cycle) {
-        pid_t child = spawn_daemon(argv[0]);
-        wait_for_pidfile();
-        usleep(150 * 1000); /* Let the daemon block in poll(). */
-        assert(read_pidfile_val() == (int)child);
-
-        if (cycle == 0) {
-            /* Concurrent second daemon must exit 0 immediately without replacing PIDFILE. */
-            pid_t dup = fork();
-            assert(dup >= 0);
-            if (dup == 0) {
-                execl(argv[0], argv[0], "--daemon", (char *)NULL);
-                _exit(127);
-            }
-            int dup_status = 0;
-            assert(waitpid(dup, &dup_status, 0) == dup);
-            assert(WIFEXITED(dup_status) && WEXITSTATUS(dup_status) == 0);
-            assert(kill(child, 0) == 0);
-            assert(read_pidfile_val() == (int)child);
-        }
-
-        struct timespec start, end;
-        assert(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
-        int stopped = stop_daemon();
-        assert(clock_gettime(CLOCK_MONOTONIC, &end) == 0);
-        if (stopped != 0)
-            kill(child, SIGKILL);
-
-        int status = 0;
-        assert(waitpid(child, &status, 0) == child);
-        remove_cmdline(child);
-        assert(stopped == 0);
-        assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-        assert(elapsed(&start, &end) < 1.0);
-        assert(access(PIDFILE, F_OK) != 0);
-    }
-
-    /* Test 2: Reader-close flush & zero phantom time while eink-reader is closed. */
-    unlink(STATS_DB_TEST);
-    unlink(STATS_DB_TEST "-wal");
-    unlink(STATS_DB_TEST "-shm");
-    unlink(EXPLORER_DB_TEST);
-    {
-        sqlite3 *exp = NULL;
-        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
-        sql_exec(exp,
-                 "CREATE TABLE books_impl (id INTEGER PRIMARY KEY, title TEXT, author TEXT);"
-                 "CREATE TABLE files (book_id INTEGER, storageid INTEGER, fast_hash BLOB);"
-                 "CREATE TABLE books_settings (bookid INTEGER, profileid INTEGER,"
-                 " position TEXT, position_ts INTEGER, cpage INTEGER, npage INTEGER,"
-                 " opentime INTEGER, completed INTEGER, completed_ts INTEGER);");
-        long t0 = (long)time(NULL) - 10;
-        char sql[512];
-        snprintf(sql, sizeof sql,
-                 "INSERT INTO books_impl VALUES (7,'DaemonBook','Author');"
-                 "INSERT INTO files VALUES (7,1,x'aabb');"
-                 "INSERT INTO books_settings VALUES (7,1,'p',%ld,10,300,%ld,0,0);",
-                 t0, t0);
-        sql_exec(exp, sql);
-        sqlite3_close(exp);
-    }
-
-    assert(setenv("BEYONDSTATS_POLL_SECONDS", "1", 1) == 0);
-    write_cmdline_args(MOCK_READER_PID, "/ebrmain/bin/eink-reader.app",
-                       "/mnt/ext1/books/demo.epub");
-
-    pid_t child = spawn_daemon(argv[0]);
-    wait_for_pidfile();
-
-    /* Let the daemon observe the open book while eink-reader is active. */
-    usleep(2200 * 1000);
-    /* Simulate closing eink-reader.app -> daemon must flush immediately and
-     * stop accumulating present while the reader is closed. */
-    remove_cmdline(MOCK_READER_PID);
-    usleep(1600 * 1000);
-
-    long flushed = sql_q1(STATS_DB_TEST,
-                          "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-                          " WHERE book_id=7");
-    assert(flushed >= 1);
-
-    /* Wait 2.5 s more with reader closed: zero phantom time may be added. */
-    usleep(2500 * 1000);
-    assert(stop_daemon() == 0);
-    int status = 0;
-    assert(waitpid(child, &status, 0) == child);
-    remove_cmdline(child);
-    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-
-    long after_closed = sql_q1(STATS_DB_TEST,
-                               "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-                               " WHERE book_id=7");
-    assert(after_closed == flushed);
-
-    /* Test 3 (AUD-306): Upgraded-daemon handoff when existing daemon's
-     * /proc/<pid>/exe points to an older release path. */
-    {
-        pid_t old_daemon = spawn_daemon(argv[0]);
-        wait_for_pidfile();
-        usleep(150 * 1000);
-        assert(read_pidfile_val() == (int)old_daemon);
-        write_exe_link(old_daemon,
-                       "/mnt/ext1/applications/beyondstats/releases/f75/beyondstats-inkview-softfp");
-
-        pid_t new_daemon = spawn_daemon(argv[0]);
-        /* Wait for old_daemon to exit gracefully on SIGTERM from new_daemon. */
-        int old_status = 0;
-        assert(waitpid(old_daemon, &old_status, 0) == old_daemon);
-        assert(WIFEXITED(old_status) && WEXITSTATUS(old_status) == 0);
-        remove_cmdline(old_daemon);
-
-        /* Wait until PIDFILE reflects new_daemon's PID. */
-        for (int i = 0; i < 200 && read_pidfile_val() != (int)new_daemon; ++i)
-            usleep(10 * 1000);
-        assert(read_pidfile_val() == (int)new_daemon);
-        assert(kill(new_daemon, 0) == 0);
-
-        /* Cleanly stop the upgraded daemon. */
-        assert(stop_daemon() == 0);
-        int new_status = 0;
-        assert(waitpid(new_daemon, &new_status, 0) == new_daemon);
-        remove_cmdline(new_daemon);
-        assert(WIFEXITED(new_status) && WEXITSTATUS(new_status) == 0);
-        assert(access(PIDFILE, F_OK) != 0);
-    }
-
-    /* Test 4: Idle/lock auto-break (0 idle seconds credited, -shm ignored,
-     * infinite sleep after idle timeout, instant wake on next real DB write). */
-    unlink(STATS_DB_TEST);
-    unlink(STATS_DB_TEST "-wal");
-    unlink(STATS_DB_TEST "-shm");
-    unlink(EXPLORER_DB_TEST);
-    unlink(EXPLORER_DB_TEST "-shm");
-    {
-        sqlite3 *exp = NULL;
-        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
-        sql_exec(exp,
-                 "CREATE TABLE books_impl (id INTEGER PRIMARY KEY, title TEXT, author TEXT);"
-                 "CREATE TABLE files (book_id INTEGER, storageid INTEGER, fast_hash BLOB);"
-                 "CREATE TABLE books_settings (bookid INTEGER, profileid INTEGER,"
-                 " position TEXT, position_ts INTEGER, cpage INTEGER, npage INTEGER,"
-                 " opentime INTEGER, completed INTEGER, completed_ts INTEGER);");
-        long t0 = (long)time(NULL) - 700;
-        char sql[512];
-        snprintf(sql, sizeof sql,
-                 "INSERT INTO books_impl VALUES (8,'SleepBook','Author');"
-                 "INSERT INTO files VALUES (8,1,x'ccdd');"
-                 "INSERT INTO books_settings VALUES (8,1,'p',%ld,10,300,%ld,0,0);",
-                 t0, t0);
-        sql_exec(exp, sql);
-        sqlite3_close(exp);
-
-        assert(setenv("BEYONDSTATS_POLL_SECONDS", "1", 1) == 0);
-        assert(setenv("BEYONDSTATS_IDLE_SECONDS", "2", 1) == 0);
-        write_cmdline_args(MOCK_READER_PID, "/ebrmain/bin/eink-reader.app",
-                           "/mnt/ext1/books/sleep.epub");
-
-        pid_t d = spawn_daemon(argv[0]);
-        wait_for_pidfile();
-        usleep(500 * 1000); /* Initial observation of book 8 */
-
-        /* Spam -shm writes (simulating WAL shm touches): must be ignored and
-         * must NOT prevent the 2 s idle/lock timeout from firing. */
-        for (int i = 0; i < 6; ++i) {
-            FILE *shm = fopen(EXPLORER_DB_TEST "-shm", "wb");
-            assert(shm != NULL);
-            fputc('a' + i, shm);
-            assert(fclose(shm) == 0);
-            usleep(200 * 1000);
-        }
-        /* Wait past the 2 s idle timeout -> daemon breaks session with 0 idle
-         * seconds and drops into infinite sleep (poll timeout = -1). */
-        usleep(1800 * 1000);
-        assert(sql_q1(STATS_DB_TEST,
-                      "SELECT COUNT(*) FROM sessions WHERE book_id=8") == 1);
-        assert(sql_q1(STATS_DB_TEST,
-                      "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-                      " WHERE book_id=8") == 0);
-
-        /* Now simulate a real page turn while daemon is in infinite sleep:
-         * inotify must wake it and start a 2nd distinct session row. */
-        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
-        snprintf(sql, sizeof sql,
-                 "UPDATE books_settings SET position_ts=%ld, cpage=11 WHERE bookid=8;",
-                 t0 + 600);
-        sql_exec(exp, sql);
-        sqlite3_close(exp);
-
-        /* Wait for DEBOUNCE_SECONDS (2 s) + commit. */
-        long rows = 0;
-        for (int i = 0; i < 40; ++i) {
-            rows = sql_q1(STATS_DB_TEST,
-                          "SELECT COUNT(*) FROM sessions WHERE book_id=8");
-            if (rows >= 2)
-                break;
-            usleep(150 * 1000);
-        }
-        assert(rows == 2);
-
-        remove_cmdline(MOCK_READER_PID);
-        assert(stop_daemon() == 0);
-        int st = 0;
-        assert(waitpid(d, &st, 0) == d);
-        remove_cmdline(d);
-        assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
-        unsetenv("BEYONDSTATS_IDLE_SECONDS");
-        unlink(EXPLORER_DB_TEST "-shm");
-    }
-
-    puts("all daemon tests ok");
-    return 0;
-}
-</file>
-
 <file path="packaging/BeyondStats.app">
 #!/bin/sh
 set -eu
@@ -5375,6 +4995,505 @@ int stats_book_span_dates(sqlite3 *db, int64_t bookid,
 #endif
 </file>
 
+<file path="test/test_daemon.c">
+#define _GNU_SOURCE
+#include "daemon.h"
+#include "tracker.h"
+
+#include <assert.h>
+#include <errno.h>
+#include <signal.h>
+#include <sqlite3.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#define TEST_DIR "/tmp/bs_daemon_test"
+#define PROC_DIR TEST_DIR "/proc"
+#define STATS_DB_TEST TEST_DIR "/stats.db"
+#define EXPLORER_DB_TEST TEST_DIR "/explorer.db"
+#define MOCK_READER_PID 99999
+
+static void write_cmdline_args(pid_t pid, const char *arg0, const char *arg1)
+{
+    char directory[128];
+    char path[160];
+    snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
+    assert(mkdir(directory, 0755) == 0 || errno == EEXIST);
+    snprintf(path, sizeof(path), "%s/cmdline", directory);
+    FILE *file = fopen(path, "wb");
+    assert(file != NULL);
+    assert(fwrite(arg0, 1, strlen(arg0) + 1, file) == strlen(arg0) + 1);
+    if (arg1)
+        assert(fwrite(arg1, 1, strlen(arg1) + 1, file) == strlen(arg1) + 1);
+    assert(fclose(file) == 0);
+}
+
+static void write_exe_link(pid_t pid, const char *target)
+{
+    char directory[128];
+    char path[160];
+    snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
+    assert(mkdir(directory, 0755) == 0 || errno == EEXIST);
+    snprintf(path, sizeof(path), "%s/exe", directory);
+    unlink(path);
+    assert(symlink(target, path) == 0);
+}
+
+static void write_proc_stat(pid_t pid, unsigned long utime, unsigned long stime)
+{
+    char directory[128];
+    char path[160];
+    snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
+    assert(mkdir(directory, 0755) == 0 || errno == EEXIST);
+    snprintf(path, sizeof(path), "%s/stat", directory);
+    FILE *file = fopen(path, "wb");
+    assert(file != NULL);
+    fprintf(file, "%d (eink-reader.app) S 1 1 1 0 -1 4194304 10 0 0 0 %lu %lu 0 0 20 0 1 0 100\n",
+            (int)pid, utime, stime);
+    assert(fclose(file) == 0);
+}
+
+static void remove_cmdline(pid_t pid)
+{
+    char directory[128];
+    char path[160];
+    snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
+    snprintf(path, sizeof(path), "%s/cmdline", directory);
+    unlink(path);
+    snprintf(path, sizeof(path), "%s/stat", directory);
+    unlink(path);
+    snprintf(path, sizeof(path), "%s/exe", directory);
+    unlink(path);
+    rmdir(directory);
+}
+
+static double elapsed(const struct timespec *start, const struct timespec *end)
+{
+    return (double)(end->tv_sec - start->tv_sec)
+        + (double)(end->tv_nsec - start->tv_nsec) / 1000000000.0;
+}
+
+static void sql_exec(sqlite3 *db, const char *sql)
+{
+    char *err = NULL;
+    if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
+        fprintf(stderr, "FAIL sql: %s\n%s\n", err ? err : "?", sql);
+        sqlite3_free(err);
+        exit(1);
+    }
+}
+
+static long sql_q1(const char *db_path, const char *sql)
+{
+    sqlite3 *db = NULL;
+    assert(sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK);
+    sqlite3_busy_timeout(db, 1000);
+    sqlite3_stmt *st = NULL;
+    long val = -999;
+    assert(sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK);
+    if (sqlite3_step(st) == SQLITE_ROW)
+        val = (long)sqlite3_column_int64(st, 0);
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+    return val;
+}
+
+static pid_t spawn_daemon(const char *exe)
+{
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        execl(exe, exe, "--daemon", (char *)NULL);
+        _exit(127);
+    }
+    write_cmdline_args(child, "/mnt/ext1/applications/beyondstats/beyondstats-inkview-softfp",
+                       "--daemon");
+    return child;
+}
+
+static void wait_for_pidfile(void)
+{
+    for (int i = 0; i < 200 && access(PIDFILE, F_OK) != 0; ++i)
+        usleep(10 * 1000);
+    assert(access(PIDFILE, F_OK) == 0);
+}
+
+static int read_pidfile_val(void)
+{
+    FILE *f = fopen(PIDFILE, "r");
+    if (!f)
+        return 0;
+    int pid = 0;
+    if (fscanf(f, "%d", &pid) != 1)
+        pid = 0;
+    fclose(f);
+    return pid;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 && strcmp(argv[1], "--daemon") == 0)
+        return run_daemon();
+
+    mkdir(TEST_DIR, 0755);
+    mkdir(PROC_DIR, 0755);
+    unlink(PIDFILE);
+    unlink(LEGACY_PIDFILE);
+    unlink(STATS_DB_TEST);
+    unlink(STATS_DB_TEST "-wal");
+    unlink(STATS_DB_TEST "-shm");
+    unlink(EXPLORER_DB_TEST);
+    remove_cmdline(MOCK_READER_PID);
+
+    /* Empty env variables must fall back to compiled defaults (AUD-039). */
+    assert(setenv("BEYONDSTATS_DB", "", 1) == 0);
+    assert(setenv("BEYONDSTATS_EXPLORER_DB", "", 1) == 0);
+    assert(strcmp(stats_db_path(), STATS_DB) == 0);
+    assert(strcmp(explorer_db_path(), EXPLORER_DB) == 0);
+
+    /* Unrelated process with --daemon arg must NOT be matched or killed. */
+    {
+        pid_t dummy = fork();
+        assert(dummy >= 0);
+        if (dummy == 0) {
+            sleep(30);
+            _exit(0);
+        }
+        write_cmdline_args(dummy, "/usr/bin/other-service", "--daemon");
+        FILE *pf = fopen(PIDFILE, "wb");
+        assert(pf != NULL);
+        fprintf(pf, "%d\n", (int)dummy);
+        assert(fclose(pf) == 0);
+
+        assert(stop_daemon() == 0);
+        assert(kill(dummy, 0) == 0); /* Still alive: not mistaken for beyondstats */
+        kill(dummy, SIGKILL);
+        waitpid(dummy, NULL, 0);
+        remove_cmdline(dummy);
+    }
+
+    FILE *explorer = fopen(EXPLORER_DB_TEST, "wb");
+    assert(explorer != NULL && fclose(explorer) == 0);
+    assert(setenv("BEYONDSTATS_DB", STATS_DB_TEST, 1) == 0);
+    assert(setenv("BEYONDSTATS_EXPLORER_DB", EXPLORER_DB_TEST, 1) == 0);
+    unsetenv("BEYONDSTATS_POLL_SECONDS");
+
+    /* Test 1: Singleton lock + fast SIGTERM (< 1.0 s) across repeated cycles. */
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        pid_t child = spawn_daemon(argv[0]);
+        wait_for_pidfile();
+        usleep(150 * 1000); /* Let the daemon block in poll(). */
+        assert(read_pidfile_val() == (int)child);
+
+        if (cycle == 0) {
+            /* Concurrent second daemon must exit 0 immediately without replacing PIDFILE. */
+            pid_t dup = fork();
+            assert(dup >= 0);
+            if (dup == 0) {
+                execl(argv[0], argv[0], "--daemon", (char *)NULL);
+                _exit(127);
+            }
+            int dup_status = 0;
+            assert(waitpid(dup, &dup_status, 0) == dup);
+            assert(WIFEXITED(dup_status) && WEXITSTATUS(dup_status) == 0);
+            assert(kill(child, 0) == 0);
+            assert(read_pidfile_val() == (int)child);
+        }
+
+        struct timespec start, end;
+        assert(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
+        int stopped = stop_daemon();
+        assert(clock_gettime(CLOCK_MONOTONIC, &end) == 0);
+        if (stopped != 0)
+            kill(child, SIGKILL);
+
+        int status = 0;
+        assert(waitpid(child, &status, 0) == child);
+        remove_cmdline(child);
+        assert(stopped == 0);
+        assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        assert(elapsed(&start, &end) < 1.0);
+        assert(access(PIDFILE, F_OK) != 0);
+    }
+
+    /* Test 2: Reader-close flush & zero phantom time while eink-reader is closed. */
+    unlink(STATS_DB_TEST);
+    unlink(STATS_DB_TEST "-wal");
+    unlink(STATS_DB_TEST "-shm");
+    unlink(EXPLORER_DB_TEST);
+    {
+        sqlite3 *exp = NULL;
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        sql_exec(exp,
+                 "CREATE TABLE books_impl (id INTEGER PRIMARY KEY, title TEXT, author TEXT);"
+                 "CREATE TABLE files (book_id INTEGER, storageid INTEGER, fast_hash BLOB);"
+                 "CREATE TABLE books_settings (bookid INTEGER, profileid INTEGER,"
+                 " position TEXT, position_ts INTEGER, cpage INTEGER, npage INTEGER,"
+                 " opentime INTEGER, completed INTEGER, completed_ts INTEGER);");
+        long t0 = (long)time(NULL) - 10;
+        char sql[512];
+        snprintf(sql, sizeof sql,
+                 "INSERT INTO books_impl VALUES (7,'DaemonBook','Author');"
+                 "INSERT INTO files VALUES (7,1,x'aabb');"
+                 "INSERT INTO books_settings VALUES (7,1,'p',%ld,10,300,%ld,0,0);",
+                 t0, t0);
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+    }
+
+    assert(setenv("BEYONDSTATS_POLL_SECONDS", "1", 1) == 0);
+    write_cmdline_args(MOCK_READER_PID, "/ebrmain/bin/eink-reader.app",
+                       "/mnt/ext1/books/demo.epub");
+
+    pid_t child = spawn_daemon(argv[0]);
+    wait_for_pidfile();
+
+    /* Let the daemon observe the open book while eink-reader is active. */
+    usleep(2200 * 1000);
+    /* Simulate closing eink-reader.app -> daemon must flush immediately and
+     * stop accumulating present while the reader is closed. */
+    remove_cmdline(MOCK_READER_PID);
+    usleep(1600 * 1000);
+
+    long flushed = sql_q1(STATS_DB_TEST,
+                          "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+                          " WHERE book_id=7");
+    assert(flushed >= 1);
+
+    /* Wait 2.5 s more with reader closed: zero phantom time may be added. */
+    usleep(2500 * 1000);
+    assert(stop_daemon() == 0);
+    int status = 0;
+    assert(waitpid(child, &status, 0) == child);
+    remove_cmdline(child);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+
+    long after_closed = sql_q1(STATS_DB_TEST,
+                               "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+                               " WHERE book_id=7");
+    assert(after_closed == flushed);
+
+    /* Test 3 (AUD-306): Upgraded-daemon handoff when existing daemon's
+     * /proc/<pid>/exe points to an older release path. */
+    {
+        pid_t old_daemon = spawn_daemon(argv[0]);
+        wait_for_pidfile();
+        usleep(150 * 1000);
+        assert(read_pidfile_val() == (int)old_daemon);
+        write_exe_link(old_daemon,
+                       "/mnt/ext1/applications/beyondstats/releases/f75/beyondstats-inkview-softfp");
+
+        pid_t new_daemon = spawn_daemon(argv[0]);
+        /* Wait for old_daemon to exit gracefully on SIGTERM from new_daemon. */
+        int old_status = 0;
+        assert(waitpid(old_daemon, &old_status, 0) == old_daemon);
+        assert(WIFEXITED(old_status) && WEXITSTATUS(old_status) == 0);
+        remove_cmdline(old_daemon);
+
+        /* Wait until PIDFILE reflects new_daemon's PID. */
+        for (int i = 0; i < 200 && read_pidfile_val() != (int)new_daemon; ++i)
+            usleep(10 * 1000);
+        assert(read_pidfile_val() == (int)new_daemon);
+        assert(kill(new_daemon, 0) == 0);
+
+        /* Cleanly stop the upgraded daemon. */
+        assert(stop_daemon() == 0);
+        int new_status = 0;
+        assert(waitpid(new_daemon, &new_status, 0) == new_daemon);
+        remove_cmdline(new_daemon);
+        assert(WIFEXITED(new_status) && WEXITSTATUS(new_status) == 0);
+        assert(access(PIDFILE, F_OK) != 0);
+    }
+
+    /* Test 4: Idle/lock auto-break (0 idle seconds credited, -shm ignored,
+     * infinite sleep after idle timeout, instant wake on next real DB write). */
+    unlink(STATS_DB_TEST);
+    unlink(STATS_DB_TEST "-wal");
+    unlink(STATS_DB_TEST "-shm");
+    unlink(EXPLORER_DB_TEST);
+    unlink(EXPLORER_DB_TEST "-shm");
+    {
+        sqlite3 *exp = NULL;
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        sql_exec(exp,
+                 "CREATE TABLE books_impl (id INTEGER PRIMARY KEY, title TEXT, author TEXT);"
+                 "CREATE TABLE files (book_id INTEGER, storageid INTEGER, fast_hash BLOB);"
+                 "CREATE TABLE books_settings (bookid INTEGER, profileid INTEGER,"
+                 " position TEXT, position_ts INTEGER, cpage INTEGER, npage INTEGER,"
+                 " opentime INTEGER, completed INTEGER, completed_ts INTEGER);");
+        long t0 = (long)time(NULL) - 700;
+        char sql[512];
+        snprintf(sql, sizeof sql,
+                 "INSERT INTO books_impl VALUES (8,'SleepBook','Author');"
+                 "INSERT INTO files VALUES (8,1,x'ccdd');"
+                 "INSERT INTO books_settings VALUES (8,1,'p',%ld,10,300,%ld,0,0);",
+                 t0, t0);
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+
+        assert(setenv("BEYONDSTATS_POLL_SECONDS", "1", 1) == 0);
+        assert(setenv("BEYONDSTATS_IDLE_SECONDS", "2", 1) == 0);
+        write_cmdline_args(MOCK_READER_PID, "/ebrmain/bin/eink-reader.app",
+                           "/mnt/ext1/books/sleep.epub");
+
+        pid_t d = spawn_daemon(argv[0]);
+        wait_for_pidfile();
+        usleep(500 * 1000); /* Initial observation of book 8 */
+
+        /* Spam -shm writes (simulating WAL shm touches): must be ignored and
+         * must NOT prevent the 2 s idle/lock timeout from firing. */
+        for (int i = 0; i < 6; ++i) {
+            FILE *shm = fopen(EXPLORER_DB_TEST "-shm", "wb");
+            assert(shm != NULL);
+            fputc('a' + i, shm);
+            assert(fclose(shm) == 0);
+            usleep(200 * 1000);
+        }
+        /* Wait past the 2 s idle timeout -> daemon breaks session with 0 idle
+         * seconds and drops into infinite sleep (poll timeout = -1). */
+        usleep(1800 * 1000);
+        assert(sql_q1(STATS_DB_TEST,
+                      "SELECT COUNT(*) FROM sessions WHERE book_id=8") == 1);
+        assert(sql_q1(STATS_DB_TEST,
+                      "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+                      " WHERE book_id=8") == 0);
+
+        /* Now simulate a real page turn while daemon is in infinite sleep:
+         * inotify must wake it and start a 2nd distinct session row. */
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        snprintf(sql, sizeof sql,
+                 "UPDATE books_settings SET position_ts=%ld, cpage=11 WHERE bookid=8;",
+                 t0 + 600);
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+
+        /* Wait for DEBOUNCE_SECONDS (2 s) + commit. */
+        long rows = 0;
+        for (int i = 0; i < 40; ++i) {
+            rows = sql_q1(STATS_DB_TEST,
+                          "SELECT COUNT(*) FROM sessions WHERE book_id=8");
+            if (rows >= 2)
+                break;
+            usleep(150 * 1000);
+        }
+        assert(rows == 2);
+
+        remove_cmdline(MOCK_READER_PID);
+        assert(stop_daemon() == 0);
+        int st = 0;
+        assert(waitpid(d, &st, 0) == d);
+        remove_cmdline(d);
+        assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+        unsetenv("BEYONDSTATS_IDLE_SECONDS");
+        unlink(EXPLORER_DB_TEST "-shm");
+    }
+
+    /* Test 5: Buffered reading (PB619 eink-reader) tracked via /proc/<pid>/stat
+     * CPU ticks with ZERO explorer-3.db writes during reading, clean idle break
+     * when CPU stops ticking, and buffered resume when CPU ticks again. */
+    unlink(STATS_DB_TEST);
+    unlink(STATS_DB_TEST "-wal");
+    unlink(STATS_DB_TEST "-shm");
+    unlink(EXPLORER_DB_TEST);
+    {
+        sqlite3 *exp = NULL;
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        sql_exec(exp,
+                 "CREATE TABLE books_impl (id INTEGER PRIMARY KEY, title TEXT, author TEXT);"
+                 "CREATE TABLE files (book_id INTEGER, storageid INTEGER, fast_hash BLOB);"
+                 "CREATE TABLE books_settings (bookid INTEGER, profileid INTEGER,"
+                 " position TEXT, position_ts INTEGER, cpage INTEGER, npage INTEGER,"
+                 " opentime INTEGER, completed INTEGER, completed_ts INTEGER);");
+        long t0 = (long)time(NULL) - 10;
+        char sql[512];
+        snprintf(sql, sizeof sql,
+                 "INSERT INTO books_impl VALUES (9,'BufferedPB619','Author');"
+                 "INSERT INTO files VALUES (9,1,x'eeff');"
+                 "INSERT INTO books_settings VALUES (9,1,'p',%ld,71,300,%ld,0,0);",
+                 t0, t0);
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+
+        assert(setenv("BEYONDSTATS_POLL_SECONDS", "1", 1) == 0);
+        assert(setenv("BEYONDSTATS_IDLE_SECONDS", "3", 1) == 0);
+        write_cmdline_args(MOCK_READER_PID, "/ebrmain/bin/eink-reader.app",
+                           "/mnt/ext1/books/danmachi.epub");
+        unsigned long cpu = 100;
+        write_proc_stat(MOCK_READER_PID, cpu, 10);
+
+        pid_t d = spawn_daemon(argv[0]);
+        wait_for_pidfile();
+        usleep(400 * 1000); /* Initial observation of book 9 */
+
+        /* Actively turn pages for 4.2 s (> 3 s idle_secs!) WITHOUT writing
+         * explorer.db: reader CPU ticks keep the session alive and accumulate time. */
+        for (int i = 0; i < 4; ++i) {
+            usleep(1050 * 1000);
+            cpu += 15;
+            write_proc_stat(MOCK_READER_PID, cpu, 10);
+        }
+        usleep(400 * 1000);
+
+        /* Now sit idle (flat CPU) past the 3 s idle timeout -> daemon flushes
+         * the active reading time and breaks the session with 0 idle time added. */
+        usleep(3600 * 1000);
+        long rows_after_break = sql_q1(STATS_DB_TEST,
+                                       "SELECT COUNT(*) FROM sessions WHERE book_id=9");
+        long active_after_break = sql_q1(STATS_DB_TEST,
+                                         "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+                                         " WHERE book_id=9");
+        assert(rows_after_break == 1);
+        assert(active_after_break >= 3 && active_after_break <= 6);
+
+        /* Resume turning pages while explorer.db is STILL untouched -> daemon
+         * starts a 2nd session row via buffered resume. */
+        cpu += 20;
+        write_proc_stat(MOCK_READER_PID, cpu, 10);
+        long rows_after_resume = 0;
+        for (int i = 0; i < 30; ++i) {
+            rows_after_resume = sql_q1(STATS_DB_TEST,
+                                       "SELECT COUNT(*) FROM sessions WHERE book_id=9");
+            if (rows_after_resume >= 2)
+                break;
+            usleep(150 * 1000);
+        }
+        assert(rows_after_resume == 2);
+
+        /* Simulate eink-reader flushing cpage=76 on exit. */
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        snprintf(sql, sizeof sql,
+                 "UPDATE books_settings SET position_ts=%ld, cpage=76 WHERE bookid=9;",
+                 (long)time(NULL));
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+        usleep(400 * 1000);
+        remove_cmdline(MOCK_READER_PID);
+        usleep(2600 * 1000);
+
+        long final_page = sql_q1(STATS_DB_TEST,
+                                 "SELECT pages_end FROM sessions WHERE book_id=9"
+                                 " ORDER BY start_time DESC LIMIT 1");
+        assert(final_page == 76);
+
+        assert(stop_daemon() == 0);
+        int st = 0;
+        assert(waitpid(d, &st, 0) == d);
+        remove_cmdline(d);
+        assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+        unsetenv("BEYONDSTATS_IDLE_SECONDS");
+    }
+
+    puts("all daemon tests ok");
+    return 0;
+}
+</file>
+
 <file path="test/test_icons.c">
 #include "app_icons.h"
 #include "app_icons_data.h"
@@ -5627,6 +5746,162 @@ int main(void)
     puts("all icon installer tests ok");
     return 0;
 }
+</file>
+
+<file path="test/test_launcher.sh">
+#!/bin/sh
+set -eu
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/beyondstats-launcher.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+release="$tmp/applications/beyondstats/releases/v1"
+calls="$tmp/calls"
+mkdir -p "$release" "$tmp/system/pbreadstats"
+printf 'legacy-db\n' > "$tmp/system/pbreadstats/betterstats.db"
+printf 'legacy-wal\n' > "$tmp/system/pbreadstats/betterstats.db-wal"
+printf 'v1\n' > "$tmp/applications/beyondstats/current"
+cp packaging/BeyondStats.app "$tmp/applications/BeyondStats.app"
+chmod +x "$tmp/applications/BeyondStats.app"
+
+for name in beyondstats-inkview-softfp beyondstats-inkview-hardfp; do
+    label=${name##*-}
+    sed "s/@LABEL@/$label/" > "$release/$name" <<'SCRIPT'
+#!/bin/sh
+printf '%s:%s\n' '@LABEL@' "${1:-}" >> "$BEYONDSTATS_TEST_CALLS"
+SCRIPT
+    chmod +x "$release/$name"
+done
+cat > "$release/beyondstats-qt-softfp" <<'SCRIPT'
+#!/bin/sh
+printf 'qt\n' >> "$BEYONDSTATS_TEST_CALLS"
+if [ "${BEYONDSTATS_QT_TEST:-fail}" = ready ]; then
+    : > "$BEYONDSTATS_READY_FILE"
+    exit 0
+fi
+exit 127
+SCRIPT
+chmod +x "$release/beyondstats-qt-softfp"
+printf 'version=v1\n' > "$release/manifest"
+
+run_launcher() {
+    status=0
+    BEYONDSTATS_INSTALL_ROOT="$tmp" BEYONDSTATS_TEST_CALLS="$calls" \
+        sh "$tmp/applications/BeyondStats.app" "$@" || status=$?
+    sleep 1
+    return "$status"
+}
+
+: > "$calls"
+BEYONDSTATS_QT_TEST=ready run_launcher
+grep -q '^qt$' "$calls"
+grep -q '^softfp:$' "$calls" && { echo "unexpected softfp fallback" >&2; exit 1; }
+[ -f "$tmp/system/beyondstats/beyondstats.db" ]
+[ ! -e "$tmp/system/pbreadstats" ]
+grep -q '^legacy-db$' "$tmp/system/beyondstats/beyondstats.db"
+
+: > "$calls"
+BEYONDSTATS_QT_TEST=fail run_launcher
+grep -q '^qt$' "$calls"
+grep -q '^softfp:$' "$calls"
+
+: > "$calls"
+mkdir -p "$tmp/loaders/lib"
+: > "$tmp/loaders/lib/ld-linux-armhf.so.3"
+BEYONDSTATS_ABI=auto BEYONDSTATS_LOADER_ROOT="$tmp/loaders" run_launcher
+grep -q '^hardfp:$' "$calls"
+grep -q '^qt$' "$calls" && { echo "Qt ran on hardfp" >&2; exit 1; }
+
+: > "$calls"
+BEYONDSTATS_ABI=hardfp run_launcher --daemon
+grep -q '^hardfp:--daemon$' "$calls"
+
+# Verify app.log rotation at >= 256 KiB
+dd if=/dev/zero of="$tmp/system/beyondstats/app.log" bs=1024 count=260 2>/dev/null
+BEYONDSTATS_QT_TEST=ready run_launcher
+[ -f "$tmp/system/beyondstats/app.log.old" ]
+[ ! -f "$tmp/system/beyondstats/app.log" ]
+
+printf '../escape\n' > "$tmp/applications/beyondstats/current"
+if run_launcher; then
+    echo "invalid release pointer was accepted" >&2
+    exit 1
+fi
+
+printf '..\n' > "$tmp/applications/beyondstats/current"
+if run_launcher; then
+    echo "dot release pointer was accepted" >&2
+    exit 1
+fi
+
+# Crash-loop guard: two failed Qt starts within five minutes skip Qt on the
+# next launch; a successful Qt start after the window clears the counter.
+printf 'v1\n' > "$tmp/applications/beyondstats/current"
+rm -f "$tmp/system/beyondstats/qt-not-ready"
+: > "$calls"
+BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=1000 run_launcher
+grep -q '^qt$' "$calls"
+grep -q '^softfp:$' "$calls"
+[ -f "$tmp/system/beyondstats/qt-not-ready" ]
+
+: > "$calls"
+BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=1100 run_launcher
+grep -q '^qt$' "$calls"
+grep -q '^softfp:$' "$calls"
+[ "$(cat "$tmp/system/beyondstats/qt-not-ready")" = "2 1100" ]
+
+: > "$calls"
+BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=1200 run_launcher
+grep -q '^qt$' "$calls" && { echo "Qt did not skip during crash-loop guard" >&2; exit 1; }
+grep -q '^softfp:$' "$calls"
+
+: > "$calls"
+BEYONDSTATS_QT_TEST=ready BEYONDSTATS_NOW=2001 run_launcher
+grep -q '^qt$' "$calls"
+grep -q '^softfp:$' "$calls" && { echo "unexpected softfp fallback after recovery" >&2; exit 1; }
+[ ! -f "$tmp/system/beyondstats/qt-not-ready" ]
+
+: > "$calls"
+BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=2100 run_launcher
+grep -q '^qt$' "$calls"
+
+# Interrupted first launch left an empty new directory: recover the legacy DB,
+# its WAL/SHM files, and cover cache without overwriting existing BeyondStats DBs.
+rm -rf "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
+mkdir -p "$tmp/system/beyondstats" "$tmp/system/pbreadstats/covers"
+printf 'legacy-db\n' > "$tmp/system/pbreadstats/betterstats.db"
+printf 'legacy-wal\n' > "$tmp/system/pbreadstats/betterstats.db-wal"
+printf 'legacy-shm\n' > "$tmp/system/pbreadstats/betterstats.db-shm"
+printf 'cover-bytes\n' > "$tmp/system/pbreadstats/covers/abc.png"
+: > "$calls"
+BEYONDSTATS_QT_TEST=ready run_launcher
+grep -q '^legacy-db$' "$tmp/system/beyondstats/beyondstats.db"
+test -f "$tmp/system/beyondstats/beyondstats.db-wal"
+test -f "$tmp/system/beyondstats/beyondstats.db-shm"
+test -f "$tmp/system/beyondstats/covers/abc.png"
+test ! -e "$tmp/system/pbreadstats/betterstats.db"
+
+# Existing beyondstats.db (TRUNCATE mode, no -wal/-shm) must NEVER inherit
+# orphaned legacy betterstats.db-wal/-shm sidecars.
+rm -rf "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
+mkdir -p "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
+printf 'new-db\n' > "$tmp/system/beyondstats/beyondstats.db"
+printf 'stale-legacy-db\n' > "$tmp/system/pbreadstats/betterstats.db"
+printf 'stale-legacy-wal\n' > "$tmp/system/pbreadstats/betterstats.db-wal"
+printf 'stale-legacy-shm\n' > "$tmp/system/pbreadstats/betterstats.db-shm"
+: > "$calls"
+BEYONDSTATS_QT_TEST=ready run_launcher
+grep -q '^new-db$' "$tmp/system/beyondstats/beyondstats.db"
+test ! -e "$tmp/system/beyondstats/beyondstats.db-wal"
+test ! -e "$tmp/system/beyondstats/beyondstats.db-shm"
+
+# Fresh install with failing Qt creates $stats_dir and records crash-loop guard.
+rm -rf "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
+: > "$calls"
+BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=3000 run_launcher
+test -f "$tmp/system/beyondstats/qt-not-ready"
+[ "$(cat "$tmp/system/beyondstats/qt-not-ready")" = "1 3000" ]
+
+echo "all launcher tests ok"
 </file>
 
 <file path="test/test_stats_model.c">
@@ -6389,6 +6664,278 @@ int main(void)
 }
 </file>
 
+<file path="test/test_updater.c">
+#define _DEFAULT_SOURCE
+#define _POSIX_C_SOURCE 200809L
+
+#include "updater.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define TEST_REPO "Lithexf/BeyondStats"
+
+static int network_state = 2;
+static int failures_remaining;
+static int download_count;
+static int disconnect_count;
+static int silent_connect_count;
+static int prompt_connect_count;
+static int silent_result;
+static const char *mock_release_json =
+    "{\"tag_name\":\"beyondstats-f66\",\"draft\":false,\"prerelease\":false}";
+
+int GetNetState(void)
+{
+    return network_state;
+}
+
+int NetDisconnect(void)
+{
+    ++disconnect_count;
+    network_state = 0;
+    return 0;
+}
+
+int NetConnectSilent(const char *name)
+{
+    assert(name == NULL);
+    ++silent_connect_count;
+    if (silent_result == 0)
+        network_state = 2;
+    return silent_result;
+}
+
+int NetConnect2(const char *name, int flags)
+{
+    assert(name == NULL);
+    assert(flags == 0);
+    ++prompt_connect_count;
+    return -1;
+}
+
+int NetConnect(const char *name)
+{
+    assert(name == NULL);
+    ++prompt_connect_count;
+    return -1;
+}
+
+void *QuickDownloadExt3(const char *url, int *size, int timeout,
+                        char *cookie, char *post, int *error)
+{
+    assert(cookie == NULL);
+    assert(post == NULL);
+    ++download_count;
+    *error = 0;
+    if (failures_remaining > 0) {
+        --failures_remaining;
+        *size = 0;
+        return NULL;
+    }
+    /* Update checker must ONLY query the GitHub releases/latest metadata endpoint. */
+    assert(strstr(url, "releases/latest") != NULL);
+    assert(strstr(url, TEST_REPO) != NULL);
+    assert(timeout == 10);
+    *size = (int)strlen(mock_release_json);
+    char *data = malloc((size_t)*size);
+    assert(data != NULL);
+    memcpy(data, mock_release_json, (size_t)*size);
+    return data;
+}
+
+static void write_current(const char *version)
+{
+    FILE *current = fopen(
+        "/tmp/bs_update_install/applications/beyondstats/current", "w");
+    assert(current != NULL);
+    assert(fprintf(current, "%s\n", version) > 0);
+    assert(fclose(current) == 0);
+}
+
+int main(void)
+{
+    /* Classic semver comparison */
+    assert(bs_update_version_compare("v1.2.3", "v1.2.4") < 0);
+    assert(bs_update_version_compare("v2.0.0", "v1.99.99") > 0);
+    assert(bs_update_version_compare("v1.2.3", "v1.2.3") == 0);
+    assert(bs_update_version_compare("v1.2.8-era-test", "v1.2.8") < 0);
+    assert(bs_update_version_compare("v1.3.0-dirty", "v1.3.0") < 0);
+    assert(bs_update_version_compare("v2.0.0-dirty", "v1.2.4") > 0);
+    assert(bs_update_version_compare("v1.2.4", "v2.0.0-dirty") < 0);
+    assert(bs_update_version_compare("v1.2.4-dirty", "v1.2.4") < 0);
+    assert(bs_update_version_compare("v1.2.4", "v1.2.4-dirty") > 0);
+
+    /* Fork release naming: fX, beyondstats-fX, and v1.5.x-fork.N */
+    assert(bs_update_version_compare("v1.4.5", "f65") < 0);
+    assert(bs_update_version_compare("v1.5.4-fork.54", "v1.5.6-fork.59") < 0);
+    assert(bs_update_version_compare("v1.5.6-fork.59", "f65") < 0);
+    assert(bs_update_version_compare("f65", "beyondstats-f66") < 0);
+    assert(bs_update_version_compare("f66", "beyondstats-f66") == 0);
+    assert(bs_update_version_compare("f99", "f100") < 0);
+    assert(bs_update_version_compare("beyondstats-f100", "f99") > 0);
+    assert(bs_update_version_compare("f66", "f65") > 0);
+    assert(bs_update_version_compare("f90", "v2.0.0") < 0);
+    assert(bs_update_version_compare("v2.0.0", "f90") > 0);
+    assert(bs_update_version_compare("beyondstats-f90", "v2.1.0") < 0);
+    assert(bs_update_version_compare("v2.1.0", "beyondstats-f90") > 0);
+
+    /* Parse valid fork and classic tags */
+    bs_update_info info = {0};
+    assert(bs_update_parse_release(
+        "{\"tag_name\":\"f65\",\"draft\":false,\"prerelease\":false}", &info) == 0);
+    assert(strcmp(info.latest_version, "f65") == 0);
+
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_parse_release(
+        "{\"tag_name\":\"beyondstats-f66\",\"draft\":false,\"prerelease\":false}",
+        &info) == 0);
+    assert(strcmp(info.latest_version, "beyondstats-f66") == 0);
+
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_parse_release(
+        "{\"tag_name\":\"v1.5.6-fork.59\",\"draft\":false,\"prerelease\":false}",
+        &info) == 0);
+    assert(strcmp(info.latest_version, "v1.5.6-fork.59") == 0);
+
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_parse_release(
+        "{\"tag_name\":\"v1.1.0\",\"draft\":false,\"prerelease\":false}", &info) == 0);
+    assert(strcmp(info.latest_version, "v1.1.0") == 0);
+
+    /* Current repo VERSION must always be accepted as a valid tag */
+    {
+        FILE *vf = fopen("VERSION", "r");
+        assert(vf != NULL);
+        char ver[64] = {0};
+        assert(fgets(ver, sizeof(ver), vf) != NULL);
+        fclose(vf);
+        ver[strcspn(ver, "\r\n")] = '\0';
+        char json[256];
+        snprintf(json, sizeof(json),
+                 "{\"tag_name\":\"%s\",\"draft\":false,\"prerelease\":false}", ver);
+        memset(&info, 0, sizeof(info));
+        assert(bs_update_parse_release(json, &info) == 0);
+        assert(strcmp(info.latest_version, ver) == 0);
+    }
+
+    /* Reject drafts, prereleases, string booleans, invalid tags, malformed JSON */
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_parse_release(
+        "{\"tag_name\":\"f66\",\"draft\":true,\"prerelease\":false}", &info)
+        == BS_UPDATE_ERR_RESPONSE);
+
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_parse_release(
+        "{\"tag_name\":\"f66\",\"draft\":false,\"prerelease\":true}", &info)
+        == BS_UPDATE_ERR_RESPONSE);
+
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_parse_release(
+        "{\"tag_name\":\"f66\",\"draft\":\"false\",\"prerelease\":false}", &info)
+        == BS_UPDATE_ERR_RESPONSE);
+
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_parse_release(
+        "{\"tag_name\":\"../evil\",\"draft\":false,\"prerelease\":false}", &info)
+        == BS_UPDATE_ERR_RESPONSE);
+
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_parse_release(
+        "{\"tag_name\":\"not-a-version\",\"draft\":false,\"prerelease\":false}", &info)
+        == BS_UPDATE_ERR_RESPONSE);
+
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_parse_release("{broken json", &info) == BS_UPDATE_ERR_RESPONSE);
+
+    mkdir("/tmp/bs_update_test", 0755);
+    unlink("/tmp/bs_update_test/updates-disabled");
+    assert(bs_update_auto_enabled());
+    assert(bs_update_set_auto_enabled(0) == 0);
+    assert(!bs_update_auto_enabled());
+    assert(bs_update_set_auto_enabled(1) == 0);
+    assert(bs_update_auto_enabled());
+
+    /* Runtime kill-switch: no network check when BEYONDSTATS_OTA=off */
+    setenv("BEYONDSTATS_OTA", "off", 1);
+    assert(!bs_update_auto_enabled());
+    int download_before_kill = download_count;
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE)
+           == BS_UPDATE_ERR_UNSUPPORTED);
+    assert(download_count == download_before_kill);
+    assert(strstr(info.detail, "BEYONDSTATS_OTA") != NULL);
+    unsetenv("BEYONDSTATS_OTA");
+    assert(bs_update_auto_enabled());
+
+    setenv("BEYONDSTATS_INSTALL_ROOT", "/tmp/bs_update_install", 1);
+    mkdir("/tmp/bs_update_install", 0755);
+    mkdir("/tmp/bs_update_install/applications", 0755);
+    mkdir("/tmp/bs_update_install/applications/beyondstats", 0755);
+    write_current("f65");
+
+    /* Download error fails cleanly without dropping Wi-Fi (no NetDisconnect) */
+    failures_remaining = 1;
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE) == BS_UPDATE_ERR_DOWNLOAD);
+    assert(download_count == 1);
+    assert(disconnect_count == 0);
+    assert(silent_connect_count == 0);
+
+    /* Successful check detects beyondstats-f66 > f65 */
+    failures_remaining = 0;
+    download_count = 0;
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE) == BS_UPDATE_AVAILABLE);
+    assert(download_count == 1);
+    assert(disconnect_count == 0);
+    assert(strcmp(info.latest_version, "beyondstats-f66") == 0);
+
+    /* Up-to-date when current is f66 and latest tag is beyondstats-f66 */
+    write_current("f66");
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE) == BS_UPDATE_CURRENT);
+
+    /* Upgrade detection from v1.5.6-fork.59 -> beyondstats-f66 */
+    write_current("v1.5.6-fork.59");
+    network_state = 0;
+    download_count = 0;
+    disconnect_count = 0;
+    silent_connect_count = 0;
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_check(&info, BS_UPDATE_CONNECT_SILENT) == BS_UPDATE_AVAILABLE);
+    assert(download_count == 1);
+    assert(disconnect_count == 0);
+    assert(silent_connect_count == 1);
+    assert(prompt_connect_count == 0);
+
+    /* No Wi-Fi available -> silent check returns BS_UPDATE_ERR_NETWORK without prompt */
+    network_state = 0;
+    download_count = 0;
+    silent_connect_count = 0;
+    silent_result = -1;
+    memset(&info, 0, sizeof(info));
+    assert(bs_update_check(&info, BS_UPDATE_CONNECT_SILENT) == BS_UPDATE_ERR_NETWORK);
+    assert(download_count == 0);
+    assert(silent_connect_count == 1);
+    assert(prompt_connect_count == 0);
+
+    /* bs_update_read_current() must clear stale current_version on error */
+    write_current("../bad");
+    memset(&info, 0, sizeof(info));
+    strcpy(info.current_version, "stale-ver");
+    assert(bs_update_read_current(&info) == BS_UPDATE_ERR_INSTALL);
+    assert(info.current_version[0] == '\0');
+
+    puts("all updater tests ok");
+    return 0;
+}
+</file>
+
 <file path="qt/qml/OverviewTab.qml">
 import QtQuick
 import com.pocketbook.controls
@@ -6913,431 +7460,485 @@ private:
 };
 </file>
 
-<file path="test/test_launcher.sh">
-#!/bin/sh
-set -eu
-
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/beyondstats-launcher.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-release="$tmp/applications/beyondstats/releases/v1"
-calls="$tmp/calls"
-mkdir -p "$release" "$tmp/system/pbreadstats"
-printf 'legacy-db\n' > "$tmp/system/pbreadstats/betterstats.db"
-printf 'legacy-wal\n' > "$tmp/system/pbreadstats/betterstats.db-wal"
-printf 'v1\n' > "$tmp/applications/beyondstats/current"
-cp packaging/BeyondStats.app "$tmp/applications/BeyondStats.app"
-chmod +x "$tmp/applications/BeyondStats.app"
-
-for name in beyondstats-inkview-softfp beyondstats-inkview-hardfp; do
-    label=${name##*-}
-    sed "s/@LABEL@/$label/" > "$release/$name" <<'SCRIPT'
-#!/bin/sh
-printf '%s:%s\n' '@LABEL@' "${1:-}" >> "$BEYONDSTATS_TEST_CALLS"
-SCRIPT
-    chmod +x "$release/$name"
-done
-cat > "$release/beyondstats-qt-softfp" <<'SCRIPT'
-#!/bin/sh
-printf 'qt\n' >> "$BEYONDSTATS_TEST_CALLS"
-if [ "${BEYONDSTATS_QT_TEST:-fail}" = ready ]; then
-    : > "$BEYONDSTATS_READY_FILE"
-    exit 0
-fi
-exit 127
-SCRIPT
-chmod +x "$release/beyondstats-qt-softfp"
-printf 'version=v1\n' > "$release/manifest"
-
-run_launcher() {
-    status=0
-    BEYONDSTATS_INSTALL_ROOT="$tmp" BEYONDSTATS_TEST_CALLS="$calls" \
-        sh "$tmp/applications/BeyondStats.app" "$@" || status=$?
-    sleep 1
-    return "$status"
-}
-
-: > "$calls"
-BEYONDSTATS_QT_TEST=ready run_launcher
-grep -q '^qt$' "$calls"
-grep -q '^softfp:$' "$calls" && { echo "unexpected softfp fallback" >&2; exit 1; }
-[ -f "$tmp/system/beyondstats/beyondstats.db" ]
-[ ! -e "$tmp/system/pbreadstats" ]
-grep -q '^legacy-db$' "$tmp/system/beyondstats/beyondstats.db"
-
-: > "$calls"
-BEYONDSTATS_QT_TEST=fail run_launcher
-grep -q '^qt$' "$calls"
-grep -q '^softfp:$' "$calls"
-
-: > "$calls"
-mkdir -p "$tmp/loaders/lib"
-: > "$tmp/loaders/lib/ld-linux-armhf.so.3"
-BEYONDSTATS_ABI=auto BEYONDSTATS_LOADER_ROOT="$tmp/loaders" run_launcher
-grep -q '^hardfp:$' "$calls"
-grep -q '^qt$' "$calls" && { echo "Qt ran on hardfp" >&2; exit 1; }
-
-: > "$calls"
-BEYONDSTATS_ABI=hardfp run_launcher --daemon
-grep -q '^hardfp:--daemon$' "$calls"
-
-# Verify app.log rotation at >= 256 KiB
-dd if=/dev/zero of="$tmp/system/beyondstats/app.log" bs=1024 count=260 2>/dev/null
-BEYONDSTATS_QT_TEST=ready run_launcher
-[ -f "$tmp/system/beyondstats/app.log.old" ]
-[ ! -f "$tmp/system/beyondstats/app.log" ]
-
-printf '../escape\n' > "$tmp/applications/beyondstats/current"
-if run_launcher; then
-    echo "invalid release pointer was accepted" >&2
-    exit 1
-fi
-
-printf '..\n' > "$tmp/applications/beyondstats/current"
-if run_launcher; then
-    echo "dot release pointer was accepted" >&2
-    exit 1
-fi
-
-# Crash-loop guard: two failed Qt starts within five minutes skip Qt on the
-# next launch; a successful Qt start after the window clears the counter.
-printf 'v1\n' > "$tmp/applications/beyondstats/current"
-rm -f "$tmp/system/beyondstats/qt-not-ready"
-: > "$calls"
-BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=1000 run_launcher
-grep -q '^qt$' "$calls"
-grep -q '^softfp:$' "$calls"
-[ -f "$tmp/system/beyondstats/qt-not-ready" ]
-
-: > "$calls"
-BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=1100 run_launcher
-grep -q '^qt$' "$calls"
-grep -q '^softfp:$' "$calls"
-[ "$(cat "$tmp/system/beyondstats/qt-not-ready")" = "2 1100" ]
-
-: > "$calls"
-BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=1200 run_launcher
-grep -q '^qt$' "$calls" && { echo "Qt did not skip during crash-loop guard" >&2; exit 1; }
-grep -q '^softfp:$' "$calls"
-
-: > "$calls"
-BEYONDSTATS_QT_TEST=ready BEYONDSTATS_NOW=2001 run_launcher
-grep -q '^qt$' "$calls"
-grep -q '^softfp:$' "$calls" && { echo "unexpected softfp fallback after recovery" >&2; exit 1; }
-[ ! -f "$tmp/system/beyondstats/qt-not-ready" ]
-
-: > "$calls"
-BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=2100 run_launcher
-grep -q '^qt$' "$calls"
-
-# Interrupted first launch left an empty new directory: recover the legacy DB,
-# its WAL/SHM files, and cover cache without overwriting existing BeyondStats DBs.
-rm -rf "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
-mkdir -p "$tmp/system/beyondstats" "$tmp/system/pbreadstats/covers"
-printf 'legacy-db\n' > "$tmp/system/pbreadstats/betterstats.db"
-printf 'legacy-wal\n' > "$tmp/system/pbreadstats/betterstats.db-wal"
-printf 'legacy-shm\n' > "$tmp/system/pbreadstats/betterstats.db-shm"
-printf 'cover-bytes\n' > "$tmp/system/pbreadstats/covers/abc.png"
-: > "$calls"
-BEYONDSTATS_QT_TEST=ready run_launcher
-grep -q '^legacy-db$' "$tmp/system/beyondstats/beyondstats.db"
-test -f "$tmp/system/beyondstats/beyondstats.db-wal"
-test -f "$tmp/system/beyondstats/beyondstats.db-shm"
-test -f "$tmp/system/beyondstats/covers/abc.png"
-test ! -e "$tmp/system/pbreadstats/betterstats.db"
-
-# Existing beyondstats.db (TRUNCATE mode, no -wal/-shm) must NEVER inherit
-# orphaned legacy betterstats.db-wal/-shm sidecars.
-rm -rf "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
-mkdir -p "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
-printf 'new-db\n' > "$tmp/system/beyondstats/beyondstats.db"
-printf 'stale-legacy-db\n' > "$tmp/system/pbreadstats/betterstats.db"
-printf 'stale-legacy-wal\n' > "$tmp/system/pbreadstats/betterstats.db-wal"
-printf 'stale-legacy-shm\n' > "$tmp/system/pbreadstats/betterstats.db-shm"
-: > "$calls"
-BEYONDSTATS_QT_TEST=ready run_launcher
-grep -q '^new-db$' "$tmp/system/beyondstats/beyondstats.db"
-test ! -e "$tmp/system/beyondstats/beyondstats.db-wal"
-test ! -e "$tmp/system/beyondstats/beyondstats.db-shm"
-
-# Fresh install with failing Qt creates $stats_dir and records crash-loop guard.
-rm -rf "$tmp/system/beyondstats" "$tmp/system/pbreadstats"
-: > "$calls"
-BEYONDSTATS_QT_TEST=fail BEYONDSTATS_NOW=3000 run_launcher
-test -f "$tmp/system/beyondstats/qt-not-ready"
-[ "$(cat "$tmp/system/beyondstats/qt-not-ready")" = "1 3000" ]
-
-echo "all launcher tests ok"
-</file>
-
-<file path="test/test_updater.c">
+<file path="src/updater.c">
 #define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 
 #include "updater.h"
 
-#include <assert.h>
+#include "bs_validate.h"
+#include "daemon.h"
+#include "sqlite3.h"
+
+#include <ctype.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
-#define TEST_REPO "Lithexf/BeyondStats"
+#ifndef BEYONDSTATS_INSTALL_ROOT
+#define BEYONDSTATS_INSTALL_ROOT "/mnt/ext1"
+#endif
 
-static int network_state = 2;
-static int failures_remaining;
-static int download_count;
-static int disconnect_count;
-static int silent_connect_count;
-static int prompt_connect_count;
-static int silent_result;
-static const char *mock_release_json =
-    "{\"tag_name\":\"beyondstats-f66\",\"draft\":false,\"prerelease\":false}";
+#ifndef BEYONDSTATS_GITHUB_REPO
+#define BEYONDSTATS_GITHUB_REPO "Lithexf/BeyondStats"
+#endif
 
-int GetNetState(void)
+#define API_URL \
+    "https://api.github.com/repos/" BEYONDSTATS_GITHUB_REPO "/releases/latest"
+
+#define MAX_JSON_BYTES     (1024 * 1024)
+#define MAX_LOG_BYTES      (256 * 1024)
+#define CHECK_TIMEOUT_SECS 10
+
+static const char *install_root(void)
 {
-    return network_state;
+    const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
+    return root && *root ? root : BEYONDSTATS_INSTALL_ROOT;
 }
 
-int NetDisconnect(void)
+static int path_join(char *out, size_t size, const char *a, const char *b)
 {
-    ++disconnect_count;
-    network_state = 0;
+    if (!out || !size || !a || !b) {
+        if (out && size)
+            out[0] = '\0';
+        return 0;
+    }
+    const size_t a_size = strlen(a);
+    const size_t b_size = strlen(b);
+    if (a_size >= size || b_size >= size - a_size - 1) {
+        out[0] = '\0';
+        return 0;
+    }
+    memcpy(out, a, a_size);
+    out[a_size] = '/';
+    memcpy(out + a_size + 1, b, b_size + 1);
+    return 1;
+}
+
+static int make_dir(const char *path)
+{
+    return path && *path && (mkdir(path, 0755) == 0 || errno == EEXIST);
+}
+
+static void update_log(const char *format, ...)
+{
+    char path[1024];
+    if (!path_join(path, sizeof(path), STATS_DIR, "app.log"))
+        return;
+    struct stat st;
+    if (stat(path, &st) == 0 && st.st_size >= (off_t)MAX_LOG_BYTES) {
+        char old_path[1024];
+        if (path_join(old_path, sizeof(old_path), STATS_DIR, "app.log.old"))
+            rename(path, old_path);
+    }
+    FILE *file = fopen(path, "a");
+    if (!file)
+        return;
+    time_t now = time(NULL);
+    struct tm local;
+    char stamp[32] = "0000-00-00 00:00:00";
+    if (localtime_r(&now, &local) != NULL)
+        strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
+    fprintf(file, "%s BeyondStats update-check: ", stamp);
+    va_list args;
+    va_start(args, format);
+    vfprintf(file, format, args);
+    va_end(args);
+    fputc('\n', file);
+    fclose(file);
+}
+
+static int fail(bs_update_info *info, int error, const char *format, ...)
+{
+    info->error = error;
+    va_list args;
+    va_start(args, format);
+    vsnprintf(info->detail, sizeof(info->detail), format, args);
+    va_end(args);
+    update_log("error %d: %s", error, info->detail);
+    return error;
+}
+
+static int safe_name(const char *value)
+{
+    return value && bs_valid_release_name(value, strlen(value));
+}
+
+static int parse_positive_int(const char *p, int *out)
+{
+    if (!p || !isdigit((unsigned char)*p))
+        return 0;
+    int value = 0;
+    while (*p) {
+        if (!isdigit((unsigned char)*p))
+            return 0;
+        int digit = *p++ - '0';
+        if (value > (INT_MAX - digit) / 10)
+            return 0;
+        value = value * 10 + digit;
+    }
+    if (value <= 0)
+        return 0;
+    if (out)
+        *out = value;
+    return 1;
+}
+
+static int parse_version_parts(const char *value, int out[3],
+                               const char **suffix_out)
+{
+    const unsigned char *p = (const unsigned char *)value;
+    if (!p)
+        return 0;
+    if (*p == 'v' || *p == 'V')
+        ++p;
+    for (int i = 0; i < 3; ++i) {
+        if (!isdigit(*p))
+            return 0;
+        int number = 0;
+        while (isdigit(*p)) {
+            int digit = *p++ - '0';
+            if (number > (INT_MAX - digit) / 10)
+                return 0;
+            number = number * 10 + digit;
+        }
+        out[i] = number;
+        if (i < 2 && *p++ != '.')
+            return 0;
+    }
+    if (*p == '\0') {
+        if (suffix_out)
+            *suffix_out = NULL;
+        return 1;
+    }
+    if (*p == '-' && p[1] != '\0') {
+        if (suffix_out)
+            *suffix_out = (const char *)(p + 1);
+        return 1;
+    }
     return 0;
 }
 
-int NetConnectSilent(const char *name)
+/* Recognizes BeyondStats fork build numbers across all fork release styles:
+ * - "f65", "f100"
+ * - "beyondstats-f59", "beyondstats-f66"
+ * - "v1.5.4-fork.54", "v1.5.6-fork.59" */
+static int parse_fork_build_number(const char *value, int *num_out)
 {
-    assert(name == NULL);
-    ++silent_connect_count;
-    if (silent_result == 0)
-        network_state = 2;
-    return silent_result;
+    if (!value || !*value)
+        return 0;
+    if ((value[0] == 'f' || value[0] == 'F')
+        && parse_positive_int(value + 1, num_out))
+        return 1;
+    static const char prefix[] = "beyondstats-";
+    if (strncmp(value, prefix, sizeof(prefix) - 1) == 0) {
+        const char *rest = value + sizeof(prefix) - 1;
+        if ((rest[0] == 'f' || rest[0] == 'F')
+            && parse_positive_int(rest + 1, num_out))
+            return 1;
+    }
+    int parts[3];
+    const char *suffix = NULL;
+    if (parse_version_parts(value, parts, &suffix) && suffix != NULL
+        && strncmp(suffix, "fork.", 5) == 0
+        && parse_positive_int(suffix + 5, num_out))
+        return 1;
+    return 0;
 }
 
-int NetConnect2(const char *name, int flags)
+static int is_supported_release_tag(const char *value)
 {
-    assert(name == NULL);
-    assert(flags == 0);
-    ++prompt_connect_count;
-    return -1;
+    int fork_num = 0;
+    if (parse_fork_build_number(value, &fork_num))
+        return 1;
+    int parts[3];
+    const char *suffix = NULL;
+    return parse_version_parts(value, parts, &suffix) && suffix == NULL;
 }
 
-int NetConnect(const char *name)
+int bs_update_version_compare(const char *a, const char *b)
 {
-    assert(name == NULL);
-    ++prompt_connect_count;
-    return -1;
+    int fa = 0, fb = 0;
+    const int a_fork = parse_fork_build_number(a, &fa);
+    const int b_fork = parse_fork_build_number(b, &fb);
+    if (a_fork && b_fork)
+        return (fa > fb) - (fa < fb);
+
+    int va[3], vb[3];
+    const char *sa = NULL;
+    const char *sb = NULL;
+    const int a_sem = parse_version_parts(a, va, &sa);
+    const int b_sem = parse_version_parts(b, vb, &sb);
+    /* Fork builds (f65, beyondstats-f66) supersede upstream v1.x releases,
+     * while v2.0.0+ semver releases supersede f<N> fork builds. */
+    if (a_fork != b_fork) {
+        if (a_fork && b_sem)
+            return vb[0] < 2 ? 1 : -1;
+        if (b_fork && a_sem)
+            return va[0] < 2 ? -1 : 1;
+        return a_fork ? 1 : -1;
+    }
+    if (!a_sem || !b_sem) {
+        if (a_sem != b_sem)
+            return a_sem ? 1 : -1;
+        return strcmp(a ? a : "", b ? b : "");
+    }
+    for (int i = 0; i < 3; ++i)
+        if (va[i] != vb[i])
+            return va[i] < vb[i] ? -1 : 1;
+    if (!sa && !sb)
+        return 0;
+    if (!sa)
+        return 1;
+    if (!sb)
+        return -1;
+    return strcmp(sa, sb);
 }
 
-void *QuickDownloadExt3(const char *url, int *size, int timeout,
-                        char *cookie, char *post, int *error)
+static int disabled_path(char out[1024])
 {
-    assert(cookie == NULL);
-    assert(post == NULL);
-    ++download_count;
-    *error = 0;
-    if (failures_remaining > 0) {
-        --failures_remaining;
-        *size = 0;
+    return snprintf(out, 1024, "%s/updates-disabled", STATS_DIR) < 1024;
+}
+
+static int ota_disabled_by_env(void)
+{
+    const char *value = getenv("BEYONDSTATS_OTA");
+    return value && strcmp(value, "off") == 0;
+}
+
+int bs_update_auto_enabled(void)
+{
+    if (ota_disabled_by_env())
+        return 0;
+    char path[1024];
+    return disabled_path(path) && access(path, F_OK) != 0;
+}
+
+int bs_update_set_auto_enabled(int enabled)
+{
+    char path[1024];
+    if (!disabled_path(path) || !make_dir(STATS_DIR))
+        return -1;
+    if (enabled)
+        return (unlink(path) == 0 || errno == ENOENT) ? 0 : -1;
+    FILE *file = fopen(path, "w");
+    if (!file)
+        return -1;
+    return fclose(file) == 0 ? 0 : -1;
+}
+
+static void *symbol(const char *name)
+{
+    static void *process;
+    if (!process)
+        process = dlopen(NULL, RTLD_LAZY);
+    return process ? dlsym(process, name) : NULL;
+}
+
+int bs_update_network_connected(void)
+{
+    int (*get_state)(void) = (int (*)(void))symbol("GetNetState");
+    return get_state && get_state() == 2; /* InkView CONNECTED */
+}
+
+int bs_update_connect_prompt(void)
+{
+    if (bs_update_network_connected())
+        return 1;
+    int (*silent)(const char *) =
+        (int (*)(const char *))symbol("NetConnectSilent");
+    if (silent && silent(NULL) == 0)
+        return 1;
+    int (*connect2)(const char *, int) =
+        (int (*)(const char *, int))symbol("NetConnect2");
+    if (connect2 && connect2(NULL, 0) == 0)
+        return 1;
+    int (*connect1)(const char *) =
+        (int (*)(const char *))symbol("NetConnect");
+    if (connect1 && connect1(NULL) == 0)
+        return 1;
+    return 0;
+}
+
+static int start_network(bs_update_info *info, int prompt)
+{
+    int (*silent)(const char *) =
+        (int (*)(const char *))symbol("NetConnectSilent");
+    if (silent && silent(NULL) == 0)
+        return 1;
+    if (!prompt) {
+        fail(info, BS_UPDATE_ERR_NETWORK, "Wi-Fi is not connected");
+        return 0;
+    }
+    int (*connect2)(const char *, int) =
+        (int (*)(const char *, int))symbol("NetConnect2");
+    if (connect2 && connect2(NULL, 0) == 0)
+        return 1;
+    int (*connect1)(const char *) =
+        (int (*)(const char *))symbol("NetConnect");
+    if (connect1 && connect1(NULL) == 0)
+        return 1;
+    fail(info, BS_UPDATE_ERR_NETWORK, "Wi-Fi is not connected");
+    return 0;
+}
+
+static int connect_network(bs_update_info *info, int prompt)
+{
+    return bs_update_network_connected() || start_network(info, prompt);
+}
+
+static char *download_json_mem(bs_update_info *info, const char *url,
+                               int timeout, size_t max_bytes)
+{
+    typedef void *(*quick3_fn)(const char *, int *, int, char *, char *, int *);
+    typedef void *(*quick_fn)(const char *, int *, int);
+    quick3_fn quick3 = (quick3_fn)symbol("QuickDownloadExt3");
+    quick_fn quick = (quick_fn)symbol("QuickDownload");
+    if (!quick3 && !quick) {
+        fail(info, BS_UPDATE_ERR_UNSUPPORTED,
+             "Firmware has no synchronous download function");
         return NULL;
     }
-    /* Update checker must ONLY query the GitHub releases/latest metadata endpoint. */
-    assert(strstr(url, "releases/latest") != NULL);
-    assert(strstr(url, TEST_REPO) != NULL);
-    assert(timeout == 10);
-    *size = (int)strlen(mock_release_json);
-    char *data = malloc((size_t)*size);
-    assert(data != NULL);
-    memcpy(data, mock_release_json, (size_t)*size);
-    return data;
+
+    int size = 0;
+    int net_error = 0;
+    void *data = quick3
+        ? quick3(url, &size, timeout, NULL, NULL, &net_error)
+        : quick(url, &size, timeout);
+    if (!data || size <= 0 || (size_t)size > max_bytes) {
+        free(data);
+        fail(info, BS_UPDATE_ERR_DOWNLOAD,
+             "Release check failed (%d)", net_error);
+        return NULL;
+    }
+    char *json = malloc((size_t)size + 1);
+    if (!json) {
+        free(data);
+        fail(info, BS_UPDATE_ERR_DOWNLOAD, "Out of memory");
+        return NULL;
+    }
+    memcpy(json, data, (size_t)size);
+    json[size] = '\0';
+    free(data);
+    update_log("fetched %d bytes from %s", size, url);
+    return json;
 }
 
-static void write_current(const char *version)
+static int copy_column(char *out, size_t size, sqlite3_stmt *statement, int column)
 {
-    FILE *current = fopen(
-        "/tmp/bs_update_install/applications/beyondstats/current", "w");
-    assert(current != NULL);
-    assert(fprintf(current, "%s\n", version) > 0);
-    assert(fclose(current) == 0);
+    if (sqlite3_column_type(statement, column) != SQLITE_TEXT)
+        return 0;
+    const unsigned char *value = sqlite3_column_text(statement, column);
+    if (!value || strlen((const char *)value) >= size)
+        return 0;
+    strcpy(out, (const char *)value);
+    return 1;
 }
 
-int main(void)
+static int column_equals(sqlite3_stmt *statement, int column, const char *want)
 {
-    /* Classic semver comparison */
-    assert(bs_update_version_compare("v1.2.3", "v1.2.4") < 0);
-    assert(bs_update_version_compare("v2.0.0", "v1.99.99") > 0);
-    assert(bs_update_version_compare("v1.2.3", "v1.2.3") == 0);
-    assert(bs_update_version_compare("v1.2.8-era-test", "v1.2.8") < 0);
-    assert(bs_update_version_compare("v1.3.0-dirty", "v1.3.0") < 0);
-    assert(bs_update_version_compare("v2.0.0-dirty", "v1.2.4") > 0);
-    assert(bs_update_version_compare("v1.2.4", "v2.0.0-dirty") < 0);
-    assert(bs_update_version_compare("v1.2.4-dirty", "v1.2.4") < 0);
-    assert(bs_update_version_compare("v1.2.4", "v1.2.4-dirty") > 0);
+    if (sqlite3_column_type(statement, column) != SQLITE_TEXT)
+        return 0;
+    const unsigned char *value = sqlite3_column_text(statement, column);
+    return value && strcmp((const char *)value, want) == 0;
+}
 
-    /* Fork release naming: fX, beyondstats-fX, and v1.5.x-fork.N */
-    assert(bs_update_version_compare("v1.4.5", "f65") < 0);
-    assert(bs_update_version_compare("v1.5.4-fork.54", "v1.5.6-fork.59") < 0);
-    assert(bs_update_version_compare("v1.5.6-fork.59", "f65") < 0);
-    assert(bs_update_version_compare("f65", "beyondstats-f66") < 0);
-    assert(bs_update_version_compare("f66", "beyondstats-f66") == 0);
-    assert(bs_update_version_compare("f99", "f100") < 0);
-    assert(bs_update_version_compare("beyondstats-f100", "f99") > 0);
-    assert(bs_update_version_compare("f66", "f65") > 0);
-    assert(bs_update_version_compare("f90", "v2.0.0") < 0);
-    assert(bs_update_version_compare("v2.0.0", "f90") > 0);
-    assert(bs_update_version_compare("beyondstats-f90", "v2.1.0") < 0);
-    assert(bs_update_version_compare("v2.1.0", "beyondstats-f90") > 0);
-
-    /* Parse valid fork and classic tags */
-    bs_update_info info = {0};
-    assert(bs_update_parse_release(
-        "{\"tag_name\":\"f65\",\"draft\":false,\"prerelease\":false}", &info) == 0);
-    assert(strcmp(info.latest_version, "f65") == 0);
-
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_parse_release(
-        "{\"tag_name\":\"beyondstats-f66\",\"draft\":false,\"prerelease\":false}",
-        &info) == 0);
-    assert(strcmp(info.latest_version, "beyondstats-f66") == 0);
-
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_parse_release(
-        "{\"tag_name\":\"v1.5.6-fork.59\",\"draft\":false,\"prerelease\":false}",
-        &info) == 0);
-    assert(strcmp(info.latest_version, "v1.5.6-fork.59") == 0);
-
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_parse_release(
-        "{\"tag_name\":\"v1.1.0\",\"draft\":false,\"prerelease\":false}", &info) == 0);
-    assert(strcmp(info.latest_version, "v1.1.0") == 0);
-
-    /* Current repo VERSION must always be accepted as a valid tag */
-    {
-        FILE *vf = fopen("VERSION", "r");
-        assert(vf != NULL);
-        char ver[64] = {0};
-        assert(fgets(ver, sizeof(ver), vf) != NULL);
-        fclose(vf);
-        ver[strcspn(ver, "\r\n")] = '\0';
-        char json[256];
-        snprintf(json, sizeof(json),
-                 "{\"tag_name\":\"%s\",\"draft\":false,\"prerelease\":false}", ver);
-        memset(&info, 0, sizeof(info));
-        assert(bs_update_parse_release(json, &info) == 0);
-        assert(strcmp(info.latest_version, ver) == 0);
+int bs_update_parse_release(const char *json, bs_update_info *info)
+{
+    if (!info)
+        return BS_UPDATE_ERR_RESPONSE;
+    sqlite3 *db = NULL;
+    sqlite3_stmt *statement = NULL;
+    if (!json || sqlite3_open(":memory:", &db) != SQLITE_OK) {
+        sqlite3_close(db);
+        return fail(info, BS_UPDATE_ERR_RESPONSE,
+                    "Could not parse release response");
     }
 
-    /* Reject drafts, prereleases, string booleans, invalid tags, malformed JSON */
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_parse_release(
-        "{\"tag_name\":\"f66\",\"draft\":true,\"prerelease\":false}", &info)
-        == BS_UPDATE_ERR_RESPONSE);
-
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_parse_release(
-        "{\"tag_name\":\"f66\",\"draft\":false,\"prerelease\":true}", &info)
-        == BS_UPDATE_ERR_RESPONSE);
-
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_parse_release(
-        "{\"tag_name\":\"f66\",\"draft\":\"false\",\"prerelease\":false}", &info)
-        == BS_UPDATE_ERR_RESPONSE);
-
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_parse_release(
-        "{\"tag_name\":\"../evil\",\"draft\":false,\"prerelease\":false}", &info)
-        == BS_UPDATE_ERR_RESPONSE);
-
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_parse_release(
-        "{\"tag_name\":\"not-a-version\",\"draft\":false,\"prerelease\":false}", &info)
-        == BS_UPDATE_ERR_RESPONSE);
-
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_parse_release("{broken json", &info) == BS_UPDATE_ERR_RESPONSE);
-
-    mkdir("/tmp/bs_update_test", 0755);
-    unlink("/tmp/bs_update_test/updates-disabled");
-    assert(bs_update_auto_enabled());
-    assert(bs_update_set_auto_enabled(0) == 0);
-    assert(!bs_update_auto_enabled());
-    assert(bs_update_set_auto_enabled(1) == 0);
-    assert(bs_update_auto_enabled());
-
-    /* Runtime kill-switch: no network check when BEYONDSTATS_OTA=off */
-    setenv("BEYONDSTATS_OTA", "off", 1);
-    assert(!bs_update_auto_enabled());
-    int download_before_kill = download_count;
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE)
-           == BS_UPDATE_ERR_UNSUPPORTED);
-    assert(download_count == download_before_kill);
-    assert(strstr(info.detail, "BEYONDSTATS_OTA") != NULL);
-    unsetenv("BEYONDSTATS_OTA");
-    assert(bs_update_auto_enabled());
-
-    setenv("BEYONDSTATS_INSTALL_ROOT", "/tmp/bs_update_install", 1);
-    mkdir("/tmp/bs_update_install", 0755);
-    mkdir("/tmp/bs_update_install/applications", 0755);
-    mkdir("/tmp/bs_update_install/applications/beyondstats", 0755);
-    write_current("f65");
-
-    /* Download error fails cleanly without dropping Wi-Fi (no NetDisconnect) */
-    failures_remaining = 1;
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE) == BS_UPDATE_ERR_DOWNLOAD);
-    assert(download_count == 1);
-    assert(disconnect_count == 0);
-    assert(silent_connect_count == 0);
-
-    /* Successful check detects beyondstats-f66 > f65 */
-    failures_remaining = 0;
-    download_count = 0;
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE) == BS_UPDATE_AVAILABLE);
-    assert(download_count == 1);
-    assert(disconnect_count == 0);
-    assert(strcmp(info.latest_version, "beyondstats-f66") == 0);
-
-    /* Up-to-date when current is f66 and latest tag is beyondstats-f66 */
-    write_current("f66");
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_check(&info, BS_UPDATE_CONNECT_NONE) == BS_UPDATE_CURRENT);
-
-    /* Upgrade detection from v1.5.6-fork.59 -> beyondstats-f66 */
-    write_current("v1.5.6-fork.59");
-    network_state = 0;
-    download_count = 0;
-    disconnect_count = 0;
-    silent_connect_count = 0;
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_check(&info, BS_UPDATE_CONNECT_SILENT) == BS_UPDATE_AVAILABLE);
-    assert(download_count == 1);
-    assert(disconnect_count == 0);
-    assert(silent_connect_count == 1);
-    assert(prompt_connect_count == 0);
-
-    /* No Wi-Fi available -> silent check returns BS_UPDATE_ERR_NETWORK without prompt */
-    network_state = 0;
-    download_count = 0;
-    silent_connect_count = 0;
-    silent_result = -1;
-    memset(&info, 0, sizeof(info));
-    assert(bs_update_check(&info, BS_UPDATE_CONNECT_SILENT) == BS_UPDATE_ERR_NETWORK);
-    assert(download_count == 0);
-    assert(silent_connect_count == 1);
-    assert(prompt_connect_count == 0);
-
-    /* bs_update_read_current() must clear stale current_version on error */
-    write_current("../bad");
-    memset(&info, 0, sizeof(info));
-    strcpy(info.current_version, "stale-ver");
-    assert(bs_update_read_current(&info) == BS_UPDATE_ERR_INSTALL);
-    assert(info.current_version[0] == '\0');
-
-    puts("all updater tests ok");
+    const char *release_sql =
+        "SELECT json_extract(?1,'$.tag_name'),"
+        " json_type(?1,'$.draft'), json_type(?1,'$.prerelease')"
+        " WHERE json_valid(?1)";
+    int ok = sqlite3_prepare_v2(db, release_sql, -1, &statement, NULL) == SQLITE_OK;
+    if (ok) {
+        sqlite3_bind_text(statement, 1, json, -1, SQLITE_STATIC);
+        ok = sqlite3_step(statement) == SQLITE_ROW
+            && copy_column(info->latest_version, sizeof(info->latest_version),
+                           statement, 0)
+            && column_equals(statement, 1, "false")
+            && column_equals(statement, 2, "false")
+            && safe_name(info->latest_version)
+            && is_supported_release_tag(info->latest_version);
+    }
+    sqlite3_finalize(statement);
+    sqlite3_close(db);
+    if (!ok) {
+        info->latest_version[0] = '\0';
+        return fail(info, BS_UPDATE_ERR_RESPONSE,
+                    "Release response has no valid published tag");
+    }
     return 0;
+}
+
+int bs_update_read_current(bs_update_info *info)
+{
+    if (!info)
+        return BS_UPDATE_ERR_INSTALL;
+    info->current_version[0] = '\0';
+    char path[1024];
+    if (!path_join(path, sizeof(path), install_root(),
+                   "applications/beyondstats/current"))
+        return fail(info, BS_UPDATE_ERR_INSTALL, "Current release path too long");
+    FILE *file = fopen(path, "r");
+    if (!file)
+        return fail(info, BS_UPDATE_ERR_INSTALL, "Could not read current release");
+    const int ok = fgets(info->current_version, sizeof(info->current_version), file)
+        != NULL;
+    fclose(file);
+    info->current_version[strcspn(info->current_version, "\r\n")] = '\0';
+    if (!ok || !safe_name(info->current_version)) {
+        info->current_version[0] = '\0';
+        return fail(info, BS_UPDATE_ERR_INSTALL, "Current release name is invalid");
+    }
+    return 0;
+}
+
+int bs_update_check(bs_update_info *info, int connect_mode)
+{
+    memset(info, 0, sizeof(*info));
+    if (ota_disabled_by_env())
+        return fail(info, BS_UPDATE_ERR_UNSUPPORTED,
+                    "Update checks disabled by BEYONDSTATS_OTA=off");
+    if (bs_update_read_current(info) != 0)
+        return info->error;
+    if (connect_mode != BS_UPDATE_CONNECT_NONE
+        && !connect_network(info, connect_mode == BS_UPDATE_CONNECT_PROMPT))
+        return info->error;
+
+    char *json = download_json_mem(info, API_URL, CHECK_TIMEOUT_SECS,
+                                   MAX_JSON_BYTES);
+    if (!json)
+        return info->error;
+    const int parsed = bs_update_parse_release(json, info);
+    free(json);
+    if (parsed != 0)
+        return info->error;
+    info->error = 0;
+    info->detail[0] = '\0';
+    update_log("current %s, latest %s", info->current_version,
+               info->latest_version);
+    return bs_update_version_compare(info->current_version,
+                                     info->latest_version) < 0
+        ? BS_UPDATE_AVAILABLE : BS_UPDATE_CURRENT;
 }
 </file>
 
@@ -7683,6 +8284,7 @@ void tracker_clear_active(tracker *t)
     t->cur_row_moved = 0;
     t->cur_pages_last = 0;
     t->cur_row_start = 0;
+    t->cur_activity_ts = 0;
     t->session_broken = 0;
     t->has_last_book = 0;
 }
@@ -8196,12 +8798,109 @@ void tracker_flush(tracker *t, int64_t present, int64_t end_time)
                   t->cur_pages_last, t->cur_row_moved);
 }
 
+#define ACTIVITY_FLUSH_SECONDS 60
+
+int tracker_note_activity(tracker *t, int64_t present, int64_t wall_now)
+{
+    if (!t || t->cur_book <= 0)
+        return 0;
+
+    const int64_t prev_end = t->cur_activity_ts > t->cur_pos_ts
+        ? t->cur_activity_ts : t->cur_pos_ts;
+    if (wall_now <= 0)
+        wall_now = prev_end;
+
+    if (t->session_broken) {
+        /* Reader stayed open across a > PRESENCE_GAP_SECONDS lock/idle break
+         * and the user resumed turning pages while explorer-3.db is still
+         * buffered in RAM. Start a fresh session row cleanly. */
+        if (wall_now <= prev_end)
+            wall_now = prev_end + 1;
+
+        int64_t first_page = present - t->cur_last_present;
+        if (first_page < 0)
+            first_page = 0;
+        if (first_page > SECONDS_PER_PAGE_CAP)
+            first_page = SECONDS_PER_PAGE_CAP;
+
+        int64_t min_start = prev_end + 1;
+        if (wall_now - prev_end > PRESENCE_GAP_SECONDS)
+            min_start = prev_end + PRESENCE_GAP_SECONDS + 1;
+        const int64_t pos_midnight = local_day_start(wall_now);
+        if (pos_midnight >= 0 && prev_end < pos_midnight
+            && min_start < pos_midnight)
+            min_start = pos_midnight;
+
+        int64_t new_start = wall_now - first_page;
+        if (new_start < min_start)
+            new_start = min_start;
+        if (new_start > wall_now)
+            new_start = wall_now;
+        if (first_page > wall_now - new_start)
+            first_page = wall_now - new_start;
+
+        int64_t row_base = 0;
+        if (insert_session(t, t->cur_book, new_start, wall_now,
+                           t->cur_pages_last, 1) != 0)
+            return -1;
+        if (adopt_row(t, t->cur_book, new_start, &row_base) < 0)
+            return -1;
+
+        tracker saved = *t;
+        t->cur_row_start = new_start;
+        t->cur_row_base = row_base;
+        t->cur_row_present = present - first_page;
+        t->cur_last_present = present - first_page;
+        t->cur_budget_used = 0;
+        t->cur_row_moved = 1;
+        t->cur_pos_ts = wall_now;
+        t->cur_activity_ts = wall_now;
+        t->session_broken = 0;
+
+        if (write_current(t, present, wall_now, t->cur_pages_last,
+                          t->cur_pages_last, 1) != 0) {
+            *t = saved;
+            return -1;
+        }
+        return 2;
+    }
+
+    if (wall_now > t->cur_activity_ts)
+        t->cur_activity_ts = wall_now;
+
+    /* Keep the page-time budget aligned with verified active reading when
+     * eink-reader buffers cpage updates in RAM until exit (or when one ADE
+     * cpage spans several physical e-ink screen turns). */
+    const int64_t needed =
+        (present - t->cur_row_present) + t->cur_budget_used;
+    const int64_t budget = (int64_t)t->cur_row_moved * SECONDS_PER_PAGE_CAP;
+    if (needed > budget && needed / SECONDS_PER_PAGE_CAP < 1000000)
+        t->cur_row_moved = (int)((needed + SECONDS_PER_PAGE_CAP - 1)
+                                 / SECONDS_PER_PAGE_CAP);
+
+    if (present - t->cur_last_present >= ACTIVITY_FLUSH_SECONDS) {
+        const int64_t end_ts = wall_now > t->cur_pos_ts
+            ? wall_now : t->cur_pos_ts;
+        if (write_current(t, present, end_ts, t->cur_pages_last,
+                          t->cur_pages_last, t->cur_row_moved) != 0)
+            return -1;
+        if (end_ts > t->cur_pos_ts)
+            t->cur_pos_ts = end_ts;
+        return 2;
+    }
+    return 1;
+}
+
 void tracker_break_session(tracker *t, int64_t present)
 {
     if (!t || t->cur_book <= 0)
         return;
     if (!t->session_broken) {
-        tracker_flush(t, present, t->cur_pos_ts);
+        const int64_t end_ts = t->cur_activity_ts > t->cur_pos_ts
+            ? t->cur_activity_ts : t->cur_pos_ts;
+        tracker_flush(t, present, end_ts);
+        if (end_ts > t->cur_pos_ts)
+            t->cur_pos_ts = end_ts;
         t->session_broken = 1;
     }
     t->cur_last_present = present;
@@ -8271,7 +8970,8 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
     }
 
     const int fresh = (s->bookid != t->cur_book || s->opentime != t->cur_open);
-    if (!fresh && s->position_ts <= t->cur_pos_ts)
+    if (!fresh && s->position_ts <= t->cur_pos_ts
+        && s->cpage == t->cur_pages_last)
         return 0;
 
     if (fresh) {
@@ -8346,6 +9046,7 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         t->cur_row_moved = 1; /* the page being read counts */
         t->cur_pages_last = s->cpage;
         t->cur_pos_ts = effective_end;
+        t->cur_activity_ts = effective_end;
         t->session_broken = 0;
 
         /* Avoid rewinding end_time or writing unnecessarily when re-adopting an
@@ -8368,11 +9069,13 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         if (first_page > SECONDS_PER_PAGE_CAP)
             first_page = SECONDS_PER_PAGE_CAP;
 
-        int64_t min_start = t->cur_pos_ts + 1;
-        if (s->position_ts - t->cur_pos_ts > PRESENCE_GAP_SECONDS)
-            min_start = t->cur_pos_ts + PRESENCE_GAP_SECONDS + 1;
+        const int64_t prev_end = t->cur_activity_ts > t->cur_pos_ts
+            ? t->cur_activity_ts : t->cur_pos_ts;
+        int64_t min_start = prev_end + 1;
+        if (s->position_ts - prev_end > PRESENCE_GAP_SECONDS)
+            min_start = prev_end + PRESENCE_GAP_SECONDS + 1;
         const int64_t pos_midnight = local_day_start(s->position_ts);
-        if (pos_midnight >= 0 && t->cur_pos_ts < pos_midnight
+        if (pos_midnight >= 0 && prev_end < pos_midnight
             && min_start < pos_midnight)
             min_start = pos_midnight;
 
@@ -8406,6 +9109,7 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         t->cur_row_moved = moved;
         t->cur_pages_last = s->cpage;
         t->cur_pos_ts = s->position_ts;
+        t->cur_activity_ts = s->position_ts;
         t->session_broken = 0;
 
         if (write_current(t, present, s->position_ts, prev_pages,
@@ -8429,490 +9133,11 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
     if (write_current(t, present, s->position_ts, day1_pages_end,
                       s->cpage, new_row_moved) != 0)
         return -1;
-    t->cur_pos_ts = s->position_ts;
+    if (s->position_ts > t->cur_pos_ts)
+        t->cur_pos_ts = s->position_ts;
+    if (s->position_ts > t->cur_activity_ts)
+        t->cur_activity_ts = s->position_ts;
     return 2;
-}
-</file>
-
-<file path="src/updater.c">
-#define _DEFAULT_SOURCE
-#define _POSIX_C_SOURCE 200809L
-
-#include "updater.h"
-
-#include "bs_validate.h"
-#include "daemon.h"
-#include "sqlite3.h"
-
-#include <ctype.h>
-#include <dlfcn.h>
-#include <errno.h>
-#include <limits.h>
-#include <stdarg.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <time.h>
-#include <unistd.h>
-
-#ifndef BEYONDSTATS_INSTALL_ROOT
-#define BEYONDSTATS_INSTALL_ROOT "/mnt/ext1"
-#endif
-
-#ifndef BEYONDSTATS_GITHUB_REPO
-#define BEYONDSTATS_GITHUB_REPO "Lithexf/BeyondStats"
-#endif
-
-#define API_URL \
-    "https://api.github.com/repos/" BEYONDSTATS_GITHUB_REPO "/releases/latest"
-
-#define MAX_JSON_BYTES     (1024 * 1024)
-#define MAX_LOG_BYTES      (256 * 1024)
-#define CHECK_TIMEOUT_SECS 10
-
-static const char *install_root(void)
-{
-    const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
-    return root && *root ? root : BEYONDSTATS_INSTALL_ROOT;
-}
-
-static int path_join(char *out, size_t size, const char *a, const char *b)
-{
-    if (!out || !size || !a || !b) {
-        if (out && size)
-            out[0] = '\0';
-        return 0;
-    }
-    const size_t a_size = strlen(a);
-    const size_t b_size = strlen(b);
-    if (a_size >= size || b_size >= size - a_size - 1) {
-        out[0] = '\0';
-        return 0;
-    }
-    memcpy(out, a, a_size);
-    out[a_size] = '/';
-    memcpy(out + a_size + 1, b, b_size + 1);
-    return 1;
-}
-
-static int make_dir(const char *path)
-{
-    return path && *path && (mkdir(path, 0755) == 0 || errno == EEXIST);
-}
-
-static void update_log(const char *format, ...)
-{
-    char path[1024];
-    if (!path_join(path, sizeof(path), STATS_DIR, "app.log"))
-        return;
-    struct stat st;
-    if (stat(path, &st) == 0 && st.st_size >= (off_t)MAX_LOG_BYTES) {
-        char old_path[1024];
-        if (path_join(old_path, sizeof(old_path), STATS_DIR, "app.log.old"))
-            rename(path, old_path);
-    }
-    FILE *file = fopen(path, "a");
-    if (!file)
-        return;
-    time_t now = time(NULL);
-    struct tm local;
-    char stamp[32] = "0000-00-00 00:00:00";
-    if (localtime_r(&now, &local) != NULL)
-        strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
-    fprintf(file, "%s BeyondStats update-check: ", stamp);
-    va_list args;
-    va_start(args, format);
-    vfprintf(file, format, args);
-    va_end(args);
-    fputc('\n', file);
-    fclose(file);
-}
-
-static int fail(bs_update_info *info, int error, const char *format, ...)
-{
-    info->error = error;
-    va_list args;
-    va_start(args, format);
-    vsnprintf(info->detail, sizeof(info->detail), format, args);
-    va_end(args);
-    update_log("error %d: %s", error, info->detail);
-    return error;
-}
-
-static int safe_name(const char *value)
-{
-    return value && bs_valid_release_name(value, strlen(value));
-}
-
-static int parse_positive_int(const char *p, int *out)
-{
-    if (!p || !isdigit((unsigned char)*p))
-        return 0;
-    int value = 0;
-    while (*p) {
-        if (!isdigit((unsigned char)*p))
-            return 0;
-        int digit = *p++ - '0';
-        if (value > (INT_MAX - digit) / 10)
-            return 0;
-        value = value * 10 + digit;
-    }
-    if (value <= 0)
-        return 0;
-    if (out)
-        *out = value;
-    return 1;
-}
-
-static int parse_version_parts(const char *value, int out[3],
-                               const char **suffix_out)
-{
-    const unsigned char *p = (const unsigned char *)value;
-    if (!p)
-        return 0;
-    if (*p == 'v' || *p == 'V')
-        ++p;
-    for (int i = 0; i < 3; ++i) {
-        if (!isdigit(*p))
-            return 0;
-        int number = 0;
-        while (isdigit(*p)) {
-            int digit = *p++ - '0';
-            if (number > (INT_MAX - digit) / 10)
-                return 0;
-            number = number * 10 + digit;
-        }
-        out[i] = number;
-        if (i < 2 && *p++ != '.')
-            return 0;
-    }
-    if (*p == '\0') {
-        if (suffix_out)
-            *suffix_out = NULL;
-        return 1;
-    }
-    if (*p == '-' && p[1] != '\0') {
-        if (suffix_out)
-            *suffix_out = (const char *)(p + 1);
-        return 1;
-    }
-    return 0;
-}
-
-/* Recognizes BeyondStats fork build numbers across all fork release styles:
- * - "f65", "f100"
- * - "beyondstats-f59", "beyondstats-f66"
- * - "v1.5.4-fork.54", "v1.5.6-fork.59" */
-static int parse_fork_build_number(const char *value, int *num_out)
-{
-    if (!value || !*value)
-        return 0;
-    if ((value[0] == 'f' || value[0] == 'F')
-        && parse_positive_int(value + 1, num_out))
-        return 1;
-    static const char prefix[] = "beyondstats-";
-    if (strncmp(value, prefix, sizeof(prefix) - 1) == 0) {
-        const char *rest = value + sizeof(prefix) - 1;
-        if ((rest[0] == 'f' || rest[0] == 'F')
-            && parse_positive_int(rest + 1, num_out))
-            return 1;
-    }
-    int parts[3];
-    const char *suffix = NULL;
-    if (parse_version_parts(value, parts, &suffix) && suffix != NULL
-        && strncmp(suffix, "fork.", 5) == 0
-        && parse_positive_int(suffix + 5, num_out))
-        return 1;
-    return 0;
-}
-
-static int is_supported_release_tag(const char *value)
-{
-    int fork_num = 0;
-    if (parse_fork_build_number(value, &fork_num))
-        return 1;
-    int parts[3];
-    const char *suffix = NULL;
-    return parse_version_parts(value, parts, &suffix) && suffix == NULL;
-}
-
-int bs_update_version_compare(const char *a, const char *b)
-{
-    int fa = 0, fb = 0;
-    const int a_fork = parse_fork_build_number(a, &fa);
-    const int b_fork = parse_fork_build_number(b, &fb);
-    if (a_fork && b_fork)
-        return (fa > fb) - (fa < fb);
-
-    int va[3], vb[3];
-    const char *sa = NULL;
-    const char *sb = NULL;
-    const int a_sem = parse_version_parts(a, va, &sa);
-    const int b_sem = parse_version_parts(b, vb, &sb);
-    /* Fork builds (f65, beyondstats-f66) supersede upstream v1.x releases,
-     * while v2.0.0+ semver releases supersede f<N> fork builds. */
-    if (a_fork != b_fork) {
-        if (a_fork && b_sem)
-            return vb[0] < 2 ? 1 : -1;
-        if (b_fork && a_sem)
-            return va[0] < 2 ? -1 : 1;
-        return a_fork ? 1 : -1;
-    }
-    if (!a_sem || !b_sem) {
-        if (a_sem != b_sem)
-            return a_sem ? 1 : -1;
-        return strcmp(a ? a : "", b ? b : "");
-    }
-    for (int i = 0; i < 3; ++i)
-        if (va[i] != vb[i])
-            return va[i] < vb[i] ? -1 : 1;
-    if (!sa && !sb)
-        return 0;
-    if (!sa)
-        return 1;
-    if (!sb)
-        return -1;
-    return strcmp(sa, sb);
-}
-
-static int disabled_path(char out[1024])
-{
-    return snprintf(out, 1024, "%s/updates-disabled", STATS_DIR) < 1024;
-}
-
-static int ota_disabled_by_env(void)
-{
-    const char *value = getenv("BEYONDSTATS_OTA");
-    return value && strcmp(value, "off") == 0;
-}
-
-int bs_update_auto_enabled(void)
-{
-    if (ota_disabled_by_env())
-        return 0;
-    char path[1024];
-    return disabled_path(path) && access(path, F_OK) != 0;
-}
-
-int bs_update_set_auto_enabled(int enabled)
-{
-    char path[1024];
-    if (!disabled_path(path) || !make_dir(STATS_DIR))
-        return -1;
-    if (enabled)
-        return (unlink(path) == 0 || errno == ENOENT) ? 0 : -1;
-    FILE *file = fopen(path, "w");
-    if (!file)
-        return -1;
-    return fclose(file) == 0 ? 0 : -1;
-}
-
-static void *symbol(const char *name)
-{
-    static void *process;
-    if (!process)
-        process = dlopen(NULL, RTLD_LAZY);
-    return process ? dlsym(process, name) : NULL;
-}
-
-int bs_update_network_connected(void)
-{
-    int (*get_state)(void) = (int (*)(void))symbol("GetNetState");
-    return get_state && get_state() == 2; /* InkView CONNECTED */
-}
-
-int bs_update_connect_prompt(void)
-{
-    if (bs_update_network_connected())
-        return 1;
-    int (*silent)(const char *) =
-        (int (*)(const char *))symbol("NetConnectSilent");
-    if (silent && silent(NULL) == 0)
-        return 1;
-    int (*connect2)(const char *, int) =
-        (int (*)(const char *, int))symbol("NetConnect2");
-    if (connect2 && connect2(NULL, 0) == 0)
-        return 1;
-    int (*connect1)(const char *) =
-        (int (*)(const char *))symbol("NetConnect");
-    if (connect1 && connect1(NULL) == 0)
-        return 1;
-    return 0;
-}
-
-static int start_network(bs_update_info *info, int prompt)
-{
-    int (*silent)(const char *) =
-        (int (*)(const char *))symbol("NetConnectSilent");
-    if (silent && silent(NULL) == 0)
-        return 1;
-    if (!prompt) {
-        fail(info, BS_UPDATE_ERR_NETWORK, "Wi-Fi is not connected");
-        return 0;
-    }
-    int (*connect2)(const char *, int) =
-        (int (*)(const char *, int))symbol("NetConnect2");
-    if (connect2 && connect2(NULL, 0) == 0)
-        return 1;
-    int (*connect1)(const char *) =
-        (int (*)(const char *))symbol("NetConnect");
-    if (connect1 && connect1(NULL) == 0)
-        return 1;
-    fail(info, BS_UPDATE_ERR_NETWORK, "Wi-Fi is not connected");
-    return 0;
-}
-
-static int connect_network(bs_update_info *info, int prompt)
-{
-    return bs_update_network_connected() || start_network(info, prompt);
-}
-
-static char *download_json_mem(bs_update_info *info, const char *url,
-                               int timeout, size_t max_bytes)
-{
-    typedef void *(*quick3_fn)(const char *, int *, int, char *, char *, int *);
-    typedef void *(*quick_fn)(const char *, int *, int);
-    quick3_fn quick3 = (quick3_fn)symbol("QuickDownloadExt3");
-    quick_fn quick = (quick_fn)symbol("QuickDownload");
-    if (!quick3 && !quick) {
-        fail(info, BS_UPDATE_ERR_UNSUPPORTED,
-             "Firmware has no synchronous download function");
-        return NULL;
-    }
-
-    int size = 0;
-    int net_error = 0;
-    void *data = quick3
-        ? quick3(url, &size, timeout, NULL, NULL, &net_error)
-        : quick(url, &size, timeout);
-    if (!data || size <= 0 || (size_t)size > max_bytes) {
-        free(data);
-        fail(info, BS_UPDATE_ERR_DOWNLOAD,
-             "Release check failed (%d)", net_error);
-        return NULL;
-    }
-    char *json = malloc((size_t)size + 1);
-    if (!json) {
-        free(data);
-        fail(info, BS_UPDATE_ERR_DOWNLOAD, "Out of memory");
-        return NULL;
-    }
-    memcpy(json, data, (size_t)size);
-    json[size] = '\0';
-    free(data);
-    update_log("fetched %d bytes from %s", size, url);
-    return json;
-}
-
-static int copy_column(char *out, size_t size, sqlite3_stmt *statement, int column)
-{
-    if (sqlite3_column_type(statement, column) != SQLITE_TEXT)
-        return 0;
-    const unsigned char *value = sqlite3_column_text(statement, column);
-    if (!value || strlen((const char *)value) >= size)
-        return 0;
-    strcpy(out, (const char *)value);
-    return 1;
-}
-
-static int column_equals(sqlite3_stmt *statement, int column, const char *want)
-{
-    if (sqlite3_column_type(statement, column) != SQLITE_TEXT)
-        return 0;
-    const unsigned char *value = sqlite3_column_text(statement, column);
-    return value && strcmp((const char *)value, want) == 0;
-}
-
-int bs_update_parse_release(const char *json, bs_update_info *info)
-{
-    if (!info)
-        return BS_UPDATE_ERR_RESPONSE;
-    sqlite3 *db = NULL;
-    sqlite3_stmt *statement = NULL;
-    if (!json || sqlite3_open(":memory:", &db) != SQLITE_OK) {
-        sqlite3_close(db);
-        return fail(info, BS_UPDATE_ERR_RESPONSE,
-                    "Could not parse release response");
-    }
-
-    const char *release_sql =
-        "SELECT json_extract(?1,'$.tag_name'),"
-        " json_type(?1,'$.draft'), json_type(?1,'$.prerelease')"
-        " WHERE json_valid(?1)";
-    int ok = sqlite3_prepare_v2(db, release_sql, -1, &statement, NULL) == SQLITE_OK;
-    if (ok) {
-        sqlite3_bind_text(statement, 1, json, -1, SQLITE_STATIC);
-        ok = sqlite3_step(statement) == SQLITE_ROW
-            && copy_column(info->latest_version, sizeof(info->latest_version),
-                           statement, 0)
-            && column_equals(statement, 1, "false")
-            && column_equals(statement, 2, "false")
-            && safe_name(info->latest_version)
-            && is_supported_release_tag(info->latest_version);
-    }
-    sqlite3_finalize(statement);
-    sqlite3_close(db);
-    if (!ok) {
-        info->latest_version[0] = '\0';
-        return fail(info, BS_UPDATE_ERR_RESPONSE,
-                    "Release response has no valid published tag");
-    }
-    return 0;
-}
-
-int bs_update_read_current(bs_update_info *info)
-{
-    if (!info)
-        return BS_UPDATE_ERR_INSTALL;
-    info->current_version[0] = '\0';
-    char path[1024];
-    if (!path_join(path, sizeof(path), install_root(),
-                   "applications/beyondstats/current"))
-        return fail(info, BS_UPDATE_ERR_INSTALL, "Current release path too long");
-    FILE *file = fopen(path, "r");
-    if (!file)
-        return fail(info, BS_UPDATE_ERR_INSTALL, "Could not read current release");
-    const int ok = fgets(info->current_version, sizeof(info->current_version), file)
-        != NULL;
-    fclose(file);
-    info->current_version[strcspn(info->current_version, "\r\n")] = '\0';
-    if (!ok || !safe_name(info->current_version)) {
-        info->current_version[0] = '\0';
-        return fail(info, BS_UPDATE_ERR_INSTALL, "Current release name is invalid");
-    }
-    return 0;
-}
-
-int bs_update_check(bs_update_info *info, int connect_mode)
-{
-    memset(info, 0, sizeof(*info));
-    if (ota_disabled_by_env())
-        return fail(info, BS_UPDATE_ERR_UNSUPPORTED,
-                    "Update checks disabled by BEYONDSTATS_OTA=off");
-    if (bs_update_read_current(info) != 0)
-        return info->error;
-    if (connect_mode != BS_UPDATE_CONNECT_NONE
-        && !connect_network(info, connect_mode == BS_UPDATE_CONNECT_PROMPT))
-        return info->error;
-
-    char *json = download_json_mem(info, API_URL, CHECK_TIMEOUT_SECS,
-                                   MAX_JSON_BYTES);
-    if (!json)
-        return info->error;
-    const int parsed = bs_update_parse_release(json, info);
-    free(json);
-    if (parsed != 0)
-        return info->error;
-    info->error = 0;
-    info->detail[0] = '\0';
-    update_log("current %s, latest %s", info->current_version,
-               info->latest_version);
-    return bs_update_version_compare(info->current_version,
-                                     info->latest_version) < 0
-        ? BS_UPDATE_AVAILABLE : BS_UPDATE_CURRENT;
 }
 </file>
 
@@ -9237,6 +9462,397 @@ int main(void)
 }
 </file>
 
+<file path="src/stats_db.c">
+#include "stats_db.h"
+#include "db_util.h"
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+static double q_double(sqlite3 *db, const char *sql)
+{
+    sqlite3_stmt *st = NULL;
+    double v = 0;
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK &&
+        sqlite3_step(st) == SQLITE_ROW)
+        v = sqlite3_column_double(st, 0);
+    sqlite3_finalize(st);
+    return v;
+}
+
+/* Shared logical-session rule used by overall and per-book aggregates.
+ * bookid == 0 means all books. Consecutive positive rows for the same book
+ * separated by <= SESSION_MERGE_GAP_SECONDS (covering midnight splits and
+ * brief exits such as checking stats or Home) merge into one logical session;
+ * recovered and zero-second rows are excluded. */
+static int logical_session_stats(sqlite3 *db, int64_t bookid,
+                                 int *positive_count, int *long_count,
+                                 double *avg_long_minutes)
+{
+    if (positive_count)
+        *positive_count = 0;
+    if (long_count)
+        *long_count = 0;
+    if (avg_long_minutes)
+        *avg_long_minutes = 0.0;
+    sqlite3_stmt *st = NULL;
+    const char *sql =
+        "WITH ordered AS ("
+        "  SELECT book_id, start_time, end_time, active_seconds,"
+        "    MAX(end_time) OVER ("
+        "      PARTITION BY book_id ORDER BY start_time"
+        "      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING"
+        "    ) AS prev_end"
+        "  FROM sessions"
+        "  WHERE recovered = 0 AND active_seconds > 0"
+        "    AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
+        "    AND (?1 = 0 OR book_id = ?1)"
+        "),"
+        "flagged AS ("
+        "  SELECT book_id, start_time, active_seconds,"
+        "    CASE WHEN prev_end IS NOT NULL"
+        "      AND start_time <= prev_end + ?3"
+        "    THEN 0 ELSE 1 END AS is_new"
+        "  FROM ordered"
+        "),"
+        "grouped AS ("
+        "  SELECT book_id, active_seconds,"
+        "    SUM(is_new) OVER ("
+        "      PARTITION BY book_id ORDER BY start_time"
+        "      ROWS UNBOUNDED PRECEDING"
+        "    ) AS grp"
+        "  FROM flagged"
+        "),"
+        "logical_sessions AS ("
+        "  SELECT book_id, SUM(active_seconds) AS active_seconds"
+        "  FROM grouped"
+        "  GROUP BY book_id, grp"
+        ")"
+        "SELECT"
+        " IFNULL(SUM(CASE WHEN active_seconds > 0 THEN 1 ELSE 0 END),0),"
+        " IFNULL(SUM(CASE WHEN active_seconds >= ?2 THEN 1 ELSE 0 END),0),"
+        " IFNULL(AVG(CASE WHEN active_seconds >= ?2 THEN active_seconds END)/60.0,0.0)"
+        " FROM logical_sessions";
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
+        sqlite3_finalize(st);
+        return -1;
+    }
+    sqlite3_bind_int64(st, 1, bookid);
+    sqlite3_bind_int(st, 2, MIN_SESSION_SECONDS);
+    sqlite3_bind_int(st, 3, SESSION_MERGE_GAP_SECONDS);
+    int rc = -1;
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        if (positive_count)
+            *positive_count = sqlite3_column_int(st, 0);
+        if (long_count)
+            *long_count = sqlite3_column_int(st, 1);
+        if (avg_long_minutes)
+            *avg_long_minutes = sqlite3_column_double(st, 2);
+        rc = 0;
+    }
+    sqlite3_finalize(st);
+    return rc;
+}
+
+int stats_overall(sqlite3 *db, overall_stats *o)
+{
+    if (!o)
+        return -1;
+    memset(o, 0, sizeof(*o));
+    if (!db)
+        return -1;
+    o->total_hours = q_double(db,
+        "SELECT SUM(active_seconds)/3600.0 FROM sessions"
+        " WHERE recovered = 0"
+        " AND date(end_time,'unixepoch','localtime') <= date('now','localtime')");
+    /* recovered = 1 is a wall-clock estimate, not measured reading: exclude it
+     * and future-dated rows from totals and derived metrics.
+     * Re-merge rows within SESSION_MERGE_GAP_SECONDS (midnight splits and brief
+     * interruptions), then count only sessions >= MIN_SESSION_SECONDS (>= 1 min)
+     * so accidental or brief book opens do not distort session_count / avg. */
+    logical_session_stats(db, 0, NULL, &o->session_count,
+                          &o->avg_session_min);
+    double mins = q_double(db,
+        "SELECT SUM(s.active_seconds)/60.0 FROM sessions s"
+        " JOIN books b ON b.book_id=s.book_id"
+        " WHERE s.pages_start IS NOT NULL AND s.pages_end IS NOT NULL"
+        " AND b.npage > 0 AND s.active_seconds > 0 AND s.recovered = 0"
+        " AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')");
+    double pages = q_double(db,
+        "SELECT SUM(s.pages_end - s.pages_start) FROM sessions s"
+        " JOIN books b ON b.book_id=s.book_id"
+        " WHERE s.pages_start IS NOT NULL AND s.pages_end > s.pages_start"
+        " AND b.npage > 0 AND s.active_seconds > 0 AND s.recovered = 0"
+        " AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')");
+    if (mins > 0)
+        o->pages_per_min = pages / mins;
+    o->today_secs = (int)q_double(db,
+        "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+        " WHERE recovered = 0"
+        " AND date(end_time,'unixepoch','localtime') = date('now','localtime')");
+
+    /* Streak: consecutive reading days up to today (or yesterday). */
+    sqlite3_stmt *st = NULL;
+    const char *sql =
+        "SELECT date(end_time,'unixepoch','localtime') d FROM sessions"
+        " WHERE recovered = 0"
+        " AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
+        " GROUP BY d HAVING SUM(active_seconds) >= 60 ORDER BY d DESC";
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
+        /* Compare noon to noon: "now" would let a day-before-yesterday entry
+         * still look like a 1.5-day gap shortly after midnight. */
+        time_t now = time(NULL);
+        struct tm tnow;
+        if (localtime_r(&now, &tnow) != NULL) {
+            tnow.tm_hour = 12;
+            tnow.tm_min = 0;
+            tnow.tm_sec = 0;
+            tnow.tm_isdst = -1;
+            int streak = 0;
+            time_t expect = mktime(&tnow);
+            while (expect != (time_t)-1 && sqlite3_step(st) == SQLITE_ROW) {
+                const char *d = (const char *)sqlite3_column_text(st, 0);
+                struct tm tm;
+                int year, month, mday;
+                if (!bs_parse_date(d, &year, &month, &mday))
+                    break;
+                memset(&tm, 0, sizeof(tm));
+                tm.tm_year = year - 1900;
+                tm.tm_mon = month - 1;
+                tm.tm_mday = mday;
+                tm.tm_hour = 12;
+                tm.tm_isdst = -1;
+                time_t day = mktime(&tm);
+                if (day == (time_t)-1)
+                    break;
+                double diff = difftime(expect, day) / 86400.0;
+                if (streak == 0 && diff < -0.4)
+                    continue; /* guard against clock skew into the future */
+                if (streak == 0 && diff > 1.6)
+                    break; /* read neither today nor yesterday -> streak 0 */
+                if (streak > 0 && (diff < 0.4 || diff > 1.6))
+                    break;
+                streak++;
+                expect = day;
+            }
+            o->streak_days = streak;
+        }
+    }
+    sqlite3_finalize(st);
+    return 0;
+}
+
+void stats_book_progress(sqlite3 *db, int64_t bookid, int64_t *secs,
+                         double *pages_per_min, int *tracked_pages)
+{
+    if (secs)
+        *secs = 0;
+    if (pages_per_min)
+        *pages_per_min = 0;
+    if (tracked_pages)
+        *tracked_pages = 0;
+    if (!db)
+        return;
+    sqlite3_stmt *st = NULL;
+    const char *sql =
+        "SELECT IFNULL(SUM(CASE WHEN s.recovered = 0"
+        "   AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')"
+        "   THEN s.active_seconds ELSE 0 END),0),"
+        " IFNULL(SUM(CASE WHEN s.pages_start IS NOT NULL"
+        "   AND s.pages_end > s.pages_start AND s.active_seconds > 0"
+        "   AND s.recovered = 0 AND b.npage > 0"
+        "   AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')"
+        "   THEN s.pages_end - s.pages_start END),0),"
+        " IFNULL(SUM(CASE WHEN s.pages_start IS NOT NULL"
+        "   AND s.pages_end IS NOT NULL AND s.recovered = 0 AND b.npage > 0"
+        "   AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')"
+        "   THEN s.active_seconds END),0)"
+        " FROM sessions s LEFT JOIN books b ON b.book_id=s.book_id"
+        " WHERE s.book_id = ?1";
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int64(st, 1, bookid);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            if (secs)
+                *secs = sqlite3_column_int64(st, 0);
+            double pages = sqlite3_column_double(st, 1);
+            double s = sqlite3_column_double(st, 2);
+            if (tracked_pages)
+                *tracked_pages = (int)pages;
+            if (s > 0 && pages_per_min)
+                *pages_per_min = pages / (s / 60.0);
+        }
+    }
+    sqlite3_finalize(st);
+}
+
+int stats_book_activity(sqlite3 *db, int64_t bookid, int *today_seconds,
+                        int *reading_days, int *session_count,
+                        double *avg_session_min)
+{
+    if (today_seconds)
+        *today_seconds = 0;
+    if (reading_days)
+        *reading_days = 0;
+    if (session_count)
+        *session_count = 0;
+    if (avg_session_min)
+        *avg_session_min = 0.0;
+    if (!db || bookid <= 0)
+        return -1;
+    sqlite3_stmt *st = NULL;
+    const char *sql =
+        "SELECT"
+        " IFNULL(SUM(CASE WHEN recovered=0"
+        "   AND date(end_time,'unixepoch','localtime')"
+        "       = date('now','localtime') THEN active_seconds ELSE 0 END),0),"
+        " COUNT(DISTINCT CASE WHEN active_seconds>0 AND recovered=0"
+        "   AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
+        "   THEN date(end_time,'unixepoch','localtime') END)"
+        " FROM sessions WHERE book_id=?1";
+    int ok = 0;
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int64(st, 1, bookid);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            int today = sqlite3_column_int(st, 0);
+            if (today_seconds)
+                *today_seconds = today > 0 ? today : 0;
+            if (reading_days)
+                *reading_days = sqlite3_column_int(st, 1);
+            ok = 1;
+        }
+    }
+    sqlite3_finalize(st);
+    int qualifying = 0;
+    double average = 0.0;
+    if (logical_session_stats(db, bookid, NULL, &qualifying, &average) != 0)
+        return -1;
+    if (session_count)
+        *session_count = qualifying;
+    if (avg_session_min)
+        *avg_session_min = average;
+    return ok ? 0 : -1;
+}
+
+int stats_book_span_dates(sqlite3 *db, int64_t bookid,
+                          char first_date[11], char last_date[11])
+{
+    if (first_date)
+        first_date[0] = '\0';
+    if (last_date)
+        last_date[0] = '\0';
+    if (!db || bookid <= 0)
+        return -1;
+    sqlite3_stmt *st = NULL;
+    const char *sql =
+        "SELECT"
+        " MIN(date(start_time,'unixepoch','localtime')),"
+        " MAX(date(end_time,'unixepoch','localtime'))"
+        " FROM sessions"
+        " WHERE book_id=?1 AND active_seconds>0 AND recovered=0"
+        "   AND date(end_time,'unixepoch','localtime') <= date('now','localtime')";
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
+        sqlite3_finalize(st);
+        return -1;
+    }
+    sqlite3_bind_int64(st, 1, bookid);
+    int rc = 0;
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        const char *first = (const char *)sqlite3_column_text(st, 0);
+        const char *last = (const char *)sqlite3_column_text(st, 1);
+        if (first && *first && last && *last) {
+            if (first_date)
+                snprintf(first_date, 11, "%s", first);
+            if (last_date)
+                snprintf(last_date, 11, "%s", last);
+            rc = 1;
+        }
+    } else {
+        rc = -1;
+    }
+    sqlite3_finalize(st);
+    return rc;
+}
+</file>
+
+<file path="CMakeLists.txt">
+cmake_minimum_required(VERSION 3.21)
+project(beyondstats CXX C)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options(-Wall -Wextra)
+endif()
+
+add_subdirectory(third_party/pocketbook-sdk-qt6)
+
+pocketbook_add_app(BeyondStats
+  SOURCES
+    qt/src/main.cpp
+    qt/src/inkview_bridge.cpp
+    qt/src/stats_bridge.cpp
+    qt/src/installer.cpp
+    src/tracker.c
+    src/stats_db.c
+    src/stats_model.c
+    src/daemon.c
+    src/paths.c
+    src/file_handler_config.c
+    src/autostart.c
+    src/app_icons.c
+    src/updater.c
+    src/bs_validate.c
+    vendor/sqlite3.c
+    vendor/miniz.c
+  QRC qt/qml/beyondstats.qrc
+)
+
+set_target_properties(BeyondStats PROPERTIES
+  OUTPUT_NAME "beyondstats-qt-softfp"
+  SUFFIX ""
+)
+
+target_include_directories(BeyondStats PRIVATE vendor src qt/src)
+target_compile_definitions(BeyondStats PRIVATE
+  SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
+  )
+target_link_libraries(BeyondStats PRIVATE m pthread dl)
+
+# Qt-free fallback and daemon. The default builder produces the classic
+# PocketBook softfp ABI; the hardfp target builds the same source list separately.
+add_executable(BeyondStatsInkView
+  inkview/main.c
+  src/tracker.c
+  src/stats_db.c
+  src/stats_model.c
+  src/daemon.c
+  src/paths.c
+  src/file_handler_config.c
+  src/autostart.c
+  src/app_icons.c
+  src/updater.c
+  src/bs_validate.c
+  vendor/sqlite3.c
+  vendor/miniz.c
+)
+set_target_properties(BeyondStatsInkView PROPERTIES
+  OUTPUT_NAME "beyondstats-inkview-softfp"
+  SUFFIX ""
+)
+target_include_directories(BeyondStatsInkView PRIVATE vendor src)
+target_compile_definitions(BeyondStatsInkView PRIVATE
+  SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
+  )
+target_link_libraries(BeyondStatsInkView PRIVATE PocketBook::InkView m pthread dl)
+
+# Keep warnings actionable: third-party amalgamations are not project code.
+set_source_files_properties(vendor/sqlite3.c vendor/miniz.c
+  PROPERTIES COMPILE_OPTIONS "-w")
+</file>
+
 <file path="src/daemon.c">
 #define _GNU_SOURCE
 #include "daemon.h"
@@ -9467,6 +10083,42 @@ static int open_reader_pidfd(int pid)
     (void)pid;
     return -1;
 #endif
+}
+
+#define ACTIVE_SAMPLE_SECONDS 1
+#define READER_ACTIVITY_JIFFIES 2
+
+/* Read total CPU ticks (utime + stime, in clock jiffies) consumed by pid from
+ * PROC_ROOT/<pid>/stat. Returns 0 on success, -1 if unavailable. Used to
+ * detect active page turns while eink-reader buffers explorer-3.db in RAM
+ * until book close, with zero SQLite opens and zero flash I/O. */
+static int read_reader_cpu_jiffies(int pid, uint64_t *out)
+{
+    if (pid <= 0 || !out)
+        return -1;
+    char path[128];
+    int n = snprintf(path, sizeof(path), PROC_ROOT "/%d/stat", pid);
+    if (n <= 0 || (size_t)n >= sizeof(path))
+        return -1;
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return -1;
+    char buf[512];
+    size_t got = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    if (got == 0)
+        return -1;
+    buf[got] = '\0';
+    char *rparen = strrchr(buf, ')');
+    if (!rparen)
+        return -1;
+    unsigned long long utime = 0, stime = 0;
+    if (sscanf(rparen + 1,
+               " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %llu %llu",
+               &utime, &stime) != 2)
+        return -1;
+    *out = (uint64_t)utime + (uint64_t)stime;
+    return 0;
 }
 
 typedef struct {
@@ -9958,6 +10610,7 @@ int run_daemon(void)
     const int poll_secs = configured_poll_seconds(&poll_override);
     const int64_t idle_secs = configured_idle_seconds();
     int64_t last_activity_mono = 0;
+    int64_t prev_loop_mono = 0;
     int64_t present = 0;
     int was_active = 0;
     int cached_reader_pid = 0;
@@ -9966,12 +10619,19 @@ int run_daemon(void)
     int has_db_sig = 0;
     db_fingerprint last_db_sig;
     memset(&last_db_sig, 0, sizeof(last_db_sig));
+    int has_reader_cpu = 0;
+    uint64_t last_reader_cpu = 0;
 
     while (running) {
         if (wfd < 0)
             wfd = watch_library(t.explorer_path);
 
         const int64_t mono_now = presence_clock_seconds();
+        const int64_t loop_boot_delta =
+            (prev_loop_mono > 0 && mono_now > prev_loop_mono)
+                ? (mono_now - prev_loop_mono)
+                : 0;
+        prev_loop_mono = mono_now;
         const int reader_pid = reader_process_pid(&cached_reader_pid);
         const int active = (reader_pid > 0);
 
@@ -9981,11 +10641,24 @@ int run_daemon(void)
                 pidfd = -1;
             }
             pidfd_pid = reader_pid;
+            has_reader_cpu = 0;
+            last_reader_cpu = 0;
             if (reader_pid > 0)
                 pidfd = open_reader_pidfd(reader_pid);
         }
 
         if (active) {
+            uint64_t cur_reader_cpu = 0;
+            const int cpu_ok =
+                (read_reader_cpu_jiffies(reader_pid, &cur_reader_cpu) == 0);
+            uint64_t cpu_delta = 0;
+            if (cpu_ok) {
+                if (has_reader_cpu && cur_reader_cpu >= last_reader_cpu)
+                    cpu_delta = cur_reader_cpu - last_reader_cpu;
+                last_reader_cpu = cur_reader_cpu;
+                has_reader_cpu = 1;
+            }
+
             db_fingerprint cur_sig;
             read_db_fingerprint(t.explorer_path, &cur_sig);
             const int db_changed =
@@ -10005,13 +10678,16 @@ int run_daemon(void)
                             : 0;
                     if (was_active && last_activity_mono > 0
                         && gap >= idle_secs) {
-                        /* >= 5 min without a page turn (locked or untouched):
+                        /* >= 5 min without activity (locked or untouched):
                          * end the previous session with 0 idle seconds added,
                          * then let the new page turn start a fresh session. */
                         tracker_break_session(&t, present);
                         int obs = tracker_observe(&t, &s, present);
                         if (obs > 0)
                             last_activity_mono = mono_now;
+                        else
+                            last_activity_mono =
+                                (loop_boot_delta >= 30) ? mono_now : 0;
                     } else {
                         const int64_t candidate =
                             present + (gap > 0 ? gap : 0);
@@ -10024,6 +10700,8 @@ int run_daemon(void)
                                    && (mono_now - last_activity_mono)
                                           >= idle_secs) {
                             tracker_break_session(&t, present);
+                            last_activity_mono =
+                                (loop_boot_delta >= 30) ? mono_now : 0;
                         }
                     }
                 }
@@ -10033,15 +10711,51 @@ int run_daemon(void)
                         last_activity_mono = mono_now;
                 }
             } else {
-                /* DB unchanged: zero SQLite opens, zero flash I/O. */
+                /* DB unchanged: zero SQLite opens, zero flash I/O. Track
+                 * buffered eink-reader page turns via its RAM /proc stat CPU
+                 * ticks so active reading counts even when explorer-3.db is
+                 * only flushed when the book closes. */
                 if (!was_active) {
                     was_active = 1;
                     last_activity_mono = mono_now;
-                } else if (!t.session_broken && last_activity_mono > 0
-                           && (mono_now - last_activity_mono) >= idle_secs) {
-                    /* 5 min of no page turns (locked or left open): close
-                     * the session cleanly and drop into infinite sleep. */
-                    tracker_break_session(&t, present);
+                } else {
+                    const int64_t gap =
+                        (last_activity_mono > 0 && mono_now > last_activity_mono)
+                            ? (mono_now - last_activity_mono)
+                            : 0;
+                    if (!t.session_broken) {
+                        if (last_activity_mono > 0 && gap >= idle_secs) {
+                            tracker_break_session(&t, present);
+                            last_activity_mono =
+                                (loop_boot_delta >= 30) ? mono_now : 0;
+                        } else if (t.cur_book > 0
+                                   && cpu_delta >= READER_ACTIVITY_JIFFIES
+                                   && last_activity_mono > 0 && gap > 0) {
+                            present += gap;
+                            last_activity_mono = mono_now;
+                            (void)tracker_note_activity(&t, present,
+                                                        (int64_t)time(NULL));
+                        }
+                    } else {
+                        if (loop_boot_delta >= 30) {
+                            /* Woke from suspend while book stayed open: set
+                             * wake anchor, wait for real page-turn CPU work. */
+                            last_activity_mono = mono_now;
+                        } else if (last_activity_mono > 0 && gap >= idle_secs) {
+                            last_activity_mono = 0;
+                        } else if (t.cur_book > 0
+                                   && cpu_delta >= READER_ACTIVITY_JIFFIES) {
+                            const int64_t credited =
+                                (last_activity_mono > 0 && gap > 0
+                                 && gap < idle_secs)
+                                    ? gap
+                                    : 0;
+                            present += credited;
+                            last_activity_mono = mono_now;
+                            (void)tracker_note_activity(&t, present,
+                                                        (int64_t)time(NULL));
+                        }
+                    }
                 }
             }
         } else {
@@ -10068,6 +10782,8 @@ int run_daemon(void)
             }
             last_activity_mono = 0;
             has_db_sig = 0;
+            has_reader_cpu = 0;
+            last_reader_cpu = 0;
         }
 
         if (!running)
@@ -10076,10 +10792,16 @@ int run_daemon(void)
         int timeout_ms;
         if (wfd < 0) {
             timeout_ms = poll_secs * 1000;
-        } else if (!was_active || t.session_broken) {
-            /* No book open, or idle/locked >= 5 min: sleep indefinitely with
-             * zero periodic wakeups until the firmware writes the DB. */
+        } else if (!was_active || (t.session_broken && !has_reader_cpu)) {
+            /* No book open (or idle/locked >= 5 min without proc stat): sleep
+             * indefinitely with zero periodic wakeups until a DB write. */
             timeout_ms = -1;
+        } else if (has_reader_cpu) {
+            /* Book is open: wait 1 s of AWAKE CLOCK_MONOTONIC time. During CPU
+             * deep sleep / lock screen CLOCK_MONOTONIC freezes (zero wakeups
+             * overnight); during active reading it wakes after ~1 page turn to
+             * sample eink-reader CPU ticks without touching flash or SQLite. */
+            timeout_ms = ACTIVE_SAMPLE_SECONDS * 1000;
         } else {
             int64_t elapsed = (last_activity_mono > 0
                                && mono_now > last_activity_mono)
@@ -10122,397 +10844,6 @@ int run_daemon(void)
     close(pid_fd);
     return 0;
 }
-</file>
-
-<file path="src/stats_db.c">
-#include "stats_db.h"
-#include "db_util.h"
-#include <stdio.h>
-#include <string.h>
-#include <time.h>
-
-static double q_double(sqlite3 *db, const char *sql)
-{
-    sqlite3_stmt *st = NULL;
-    double v = 0;
-    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK &&
-        sqlite3_step(st) == SQLITE_ROW)
-        v = sqlite3_column_double(st, 0);
-    sqlite3_finalize(st);
-    return v;
-}
-
-/* Shared logical-session rule used by overall and per-book aggregates.
- * bookid == 0 means all books. Consecutive positive rows for the same book
- * separated by <= SESSION_MERGE_GAP_SECONDS (covering midnight splits and
- * brief exits such as checking stats or Home) merge into one logical session;
- * recovered and zero-second rows are excluded. */
-static int logical_session_stats(sqlite3 *db, int64_t bookid,
-                                 int *positive_count, int *long_count,
-                                 double *avg_long_minutes)
-{
-    if (positive_count)
-        *positive_count = 0;
-    if (long_count)
-        *long_count = 0;
-    if (avg_long_minutes)
-        *avg_long_minutes = 0.0;
-    sqlite3_stmt *st = NULL;
-    const char *sql =
-        "WITH ordered AS ("
-        "  SELECT book_id, start_time, end_time, active_seconds,"
-        "    MAX(end_time) OVER ("
-        "      PARTITION BY book_id ORDER BY start_time"
-        "      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING"
-        "    ) AS prev_end"
-        "  FROM sessions"
-        "  WHERE recovered = 0 AND active_seconds > 0"
-        "    AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
-        "    AND (?1 = 0 OR book_id = ?1)"
-        "),"
-        "flagged AS ("
-        "  SELECT book_id, start_time, active_seconds,"
-        "    CASE WHEN prev_end IS NOT NULL"
-        "      AND start_time <= prev_end + ?3"
-        "    THEN 0 ELSE 1 END AS is_new"
-        "  FROM ordered"
-        "),"
-        "grouped AS ("
-        "  SELECT book_id, active_seconds,"
-        "    SUM(is_new) OVER ("
-        "      PARTITION BY book_id ORDER BY start_time"
-        "      ROWS UNBOUNDED PRECEDING"
-        "    ) AS grp"
-        "  FROM flagged"
-        "),"
-        "logical_sessions AS ("
-        "  SELECT book_id, SUM(active_seconds) AS active_seconds"
-        "  FROM grouped"
-        "  GROUP BY book_id, grp"
-        ")"
-        "SELECT"
-        " IFNULL(SUM(CASE WHEN active_seconds > 0 THEN 1 ELSE 0 END),0),"
-        " IFNULL(SUM(CASE WHEN active_seconds >= ?2 THEN 1 ELSE 0 END),0),"
-        " IFNULL(AVG(CASE WHEN active_seconds >= ?2 THEN active_seconds END)/60.0,0.0)"
-        " FROM logical_sessions";
-    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
-        sqlite3_finalize(st);
-        return -1;
-    }
-    sqlite3_bind_int64(st, 1, bookid);
-    sqlite3_bind_int(st, 2, MIN_SESSION_SECONDS);
-    sqlite3_bind_int(st, 3, SESSION_MERGE_GAP_SECONDS);
-    int rc = -1;
-    if (sqlite3_step(st) == SQLITE_ROW) {
-        if (positive_count)
-            *positive_count = sqlite3_column_int(st, 0);
-        if (long_count)
-            *long_count = sqlite3_column_int(st, 1);
-        if (avg_long_minutes)
-            *avg_long_minutes = sqlite3_column_double(st, 2);
-        rc = 0;
-    }
-    sqlite3_finalize(st);
-    return rc;
-}
-
-int stats_overall(sqlite3 *db, overall_stats *o)
-{
-    if (!o)
-        return -1;
-    memset(o, 0, sizeof(*o));
-    if (!db)
-        return -1;
-    o->total_hours = q_double(db,
-        "SELECT SUM(active_seconds)/3600.0 FROM sessions"
-        " WHERE recovered = 0"
-        " AND date(end_time,'unixepoch','localtime') <= date('now','localtime')");
-    /* recovered = 1 is a wall-clock estimate, not measured reading: exclude it
-     * and future-dated rows from totals and derived metrics.
-     * Re-merge rows within SESSION_MERGE_GAP_SECONDS (midnight splits and brief
-     * interruptions), then count only sessions >= MIN_SESSION_SECONDS (>= 1 min)
-     * so accidental or brief book opens do not distort session_count / avg. */
-    logical_session_stats(db, 0, NULL, &o->session_count,
-                          &o->avg_session_min);
-    double mins = q_double(db,
-        "SELECT SUM(s.active_seconds)/60.0 FROM sessions s"
-        " JOIN books b ON b.book_id=s.book_id"
-        " WHERE s.pages_start IS NOT NULL AND s.pages_end IS NOT NULL"
-        " AND b.npage > 0 AND s.active_seconds > 0 AND s.recovered = 0"
-        " AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')");
-    double pages = q_double(db,
-        "SELECT SUM(s.pages_end - s.pages_start) FROM sessions s"
-        " JOIN books b ON b.book_id=s.book_id"
-        " WHERE s.pages_start IS NOT NULL AND s.pages_end > s.pages_start"
-        " AND b.npage > 0 AND s.active_seconds > 0 AND s.recovered = 0"
-        " AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')");
-    if (mins > 0)
-        o->pages_per_min = pages / mins;
-    o->today_secs = (int)q_double(db,
-        "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-        " WHERE recovered = 0"
-        " AND date(end_time,'unixepoch','localtime') = date('now','localtime')");
-
-    /* Streak: consecutive reading days up to today (or yesterday). */
-    sqlite3_stmt *st = NULL;
-    const char *sql =
-        "SELECT date(end_time,'unixepoch','localtime') d FROM sessions"
-        " WHERE recovered = 0"
-        " AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
-        " GROUP BY d HAVING SUM(active_seconds) >= 60 ORDER BY d DESC";
-    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
-        /* Compare noon to noon: "now" would let a day-before-yesterday entry
-         * still look like a 1.5-day gap shortly after midnight. */
-        time_t now = time(NULL);
-        struct tm tnow;
-        if (localtime_r(&now, &tnow) != NULL) {
-            tnow.tm_hour = 12;
-            tnow.tm_min = 0;
-            tnow.tm_sec = 0;
-            tnow.tm_isdst = -1;
-            int streak = 0;
-            time_t expect = mktime(&tnow);
-            while (expect != (time_t)-1 && sqlite3_step(st) == SQLITE_ROW) {
-                const char *d = (const char *)sqlite3_column_text(st, 0);
-                struct tm tm;
-                int year, month, mday;
-                if (!bs_parse_date(d, &year, &month, &mday))
-                    break;
-                memset(&tm, 0, sizeof(tm));
-                tm.tm_year = year - 1900;
-                tm.tm_mon = month - 1;
-                tm.tm_mday = mday;
-                tm.tm_hour = 12;
-                tm.tm_isdst = -1;
-                time_t day = mktime(&tm);
-                if (day == (time_t)-1)
-                    break;
-                double diff = difftime(expect, day) / 86400.0;
-                if (streak == 0 && diff < -0.4)
-                    continue; /* guard against clock skew into the future */
-                if (streak == 0 && diff > 1.6)
-                    break; /* read neither today nor yesterday -> streak 0 */
-                if (streak > 0 && (diff < 0.4 || diff > 1.6))
-                    break;
-                streak++;
-                expect = day;
-            }
-            o->streak_days = streak;
-        }
-    }
-    sqlite3_finalize(st);
-    return 0;
-}
-
-void stats_book_progress(sqlite3 *db, int64_t bookid, int64_t *secs,
-                         double *pages_per_min, int *tracked_pages)
-{
-    if (secs)
-        *secs = 0;
-    if (pages_per_min)
-        *pages_per_min = 0;
-    if (tracked_pages)
-        *tracked_pages = 0;
-    if (!db)
-        return;
-    sqlite3_stmt *st = NULL;
-    const char *sql =
-        "SELECT IFNULL(SUM(CASE WHEN s.recovered = 0"
-        "   AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')"
-        "   THEN s.active_seconds ELSE 0 END),0),"
-        " IFNULL(SUM(CASE WHEN s.pages_start IS NOT NULL"
-        "   AND s.pages_end > s.pages_start AND s.active_seconds > 0"
-        "   AND s.recovered = 0 AND b.npage > 0"
-        "   AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')"
-        "   THEN s.pages_end - s.pages_start END),0),"
-        " IFNULL(SUM(CASE WHEN s.pages_start IS NOT NULL"
-        "   AND s.pages_end IS NOT NULL AND s.recovered = 0 AND b.npage > 0"
-        "   AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')"
-        "   THEN s.active_seconds END),0)"
-        " FROM sessions s LEFT JOIN books b ON b.book_id=s.book_id"
-        " WHERE s.book_id = ?1";
-    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
-        sqlite3_bind_int64(st, 1, bookid);
-        if (sqlite3_step(st) == SQLITE_ROW) {
-            if (secs)
-                *secs = sqlite3_column_int64(st, 0);
-            double pages = sqlite3_column_double(st, 1);
-            double s = sqlite3_column_double(st, 2);
-            if (tracked_pages)
-                *tracked_pages = (int)pages;
-            if (s > 0 && pages_per_min)
-                *pages_per_min = pages / (s / 60.0);
-        }
-    }
-    sqlite3_finalize(st);
-}
-
-int stats_book_activity(sqlite3 *db, int64_t bookid, int *today_seconds,
-                        int *reading_days, int *session_count,
-                        double *avg_session_min)
-{
-    if (today_seconds)
-        *today_seconds = 0;
-    if (reading_days)
-        *reading_days = 0;
-    if (session_count)
-        *session_count = 0;
-    if (avg_session_min)
-        *avg_session_min = 0.0;
-    if (!db || bookid <= 0)
-        return -1;
-    sqlite3_stmt *st = NULL;
-    const char *sql =
-        "SELECT"
-        " IFNULL(SUM(CASE WHEN recovered=0"
-        "   AND date(end_time,'unixepoch','localtime')"
-        "       = date('now','localtime') THEN active_seconds ELSE 0 END),0),"
-        " COUNT(DISTINCT CASE WHEN active_seconds>0 AND recovered=0"
-        "   AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
-        "   THEN date(end_time,'unixepoch','localtime') END)"
-        " FROM sessions WHERE book_id=?1";
-    int ok = 0;
-    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
-        sqlite3_bind_int64(st, 1, bookid);
-        if (sqlite3_step(st) == SQLITE_ROW) {
-            int today = sqlite3_column_int(st, 0);
-            if (today_seconds)
-                *today_seconds = today > 0 ? today : 0;
-            if (reading_days)
-                *reading_days = sqlite3_column_int(st, 1);
-            ok = 1;
-        }
-    }
-    sqlite3_finalize(st);
-    int qualifying = 0;
-    double average = 0.0;
-    if (logical_session_stats(db, bookid, NULL, &qualifying, &average) != 0)
-        return -1;
-    if (session_count)
-        *session_count = qualifying;
-    if (avg_session_min)
-        *avg_session_min = average;
-    return ok ? 0 : -1;
-}
-
-int stats_book_span_dates(sqlite3 *db, int64_t bookid,
-                          char first_date[11], char last_date[11])
-{
-    if (first_date)
-        first_date[0] = '\0';
-    if (last_date)
-        last_date[0] = '\0';
-    if (!db || bookid <= 0)
-        return -1;
-    sqlite3_stmt *st = NULL;
-    const char *sql =
-        "SELECT"
-        " MIN(date(start_time,'unixepoch','localtime')),"
-        " MAX(date(end_time,'unixepoch','localtime'))"
-        " FROM sessions"
-        " WHERE book_id=?1 AND active_seconds>0 AND recovered=0"
-        "   AND date(end_time,'unixepoch','localtime') <= date('now','localtime')";
-    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
-        sqlite3_finalize(st);
-        return -1;
-    }
-    sqlite3_bind_int64(st, 1, bookid);
-    int rc = 0;
-    if (sqlite3_step(st) == SQLITE_ROW) {
-        const char *first = (const char *)sqlite3_column_text(st, 0);
-        const char *last = (const char *)sqlite3_column_text(st, 1);
-        if (first && *first && last && *last) {
-            if (first_date)
-                snprintf(first_date, 11, "%s", first);
-            if (last_date)
-                snprintf(last_date, 11, "%s", last);
-            rc = 1;
-        }
-    } else {
-        rc = -1;
-    }
-    sqlite3_finalize(st);
-    return rc;
-}
-</file>
-
-<file path="CMakeLists.txt">
-cmake_minimum_required(VERSION 3.21)
-project(beyondstats CXX C)
-
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_C_STANDARD 11)
-set(CMAKE_C_STANDARD_REQUIRED ON)
-
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  add_compile_options(-Wall -Wextra)
-endif()
-
-add_subdirectory(third_party/pocketbook-sdk-qt6)
-
-pocketbook_add_app(BeyondStats
-  SOURCES
-    qt/src/main.cpp
-    qt/src/inkview_bridge.cpp
-    qt/src/stats_bridge.cpp
-    qt/src/installer.cpp
-    src/tracker.c
-    src/stats_db.c
-    src/stats_model.c
-    src/daemon.c
-    src/paths.c
-    src/file_handler_config.c
-    src/autostart.c
-    src/app_icons.c
-    src/updater.c
-    src/bs_validate.c
-    vendor/sqlite3.c
-    vendor/miniz.c
-  QRC qt/qml/beyondstats.qrc
-)
-
-set_target_properties(BeyondStats PROPERTIES
-  OUTPUT_NAME "beyondstats-qt-softfp"
-  SUFFIX ""
-)
-
-target_include_directories(BeyondStats PRIVATE vendor src qt/src)
-target_compile_definitions(BeyondStats PRIVATE
-  SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
-  )
-target_link_libraries(BeyondStats PRIVATE m pthread dl)
-
-# Qt-free fallback and daemon. The default builder produces the classic
-# PocketBook softfp ABI; the hardfp target builds the same source list separately.
-add_executable(BeyondStatsInkView
-  inkview/main.c
-  src/tracker.c
-  src/stats_db.c
-  src/stats_model.c
-  src/daemon.c
-  src/paths.c
-  src/file_handler_config.c
-  src/autostart.c
-  src/app_icons.c
-  src/updater.c
-  src/bs_validate.c
-  vendor/sqlite3.c
-  vendor/miniz.c
-)
-set_target_properties(BeyondStatsInkView PROPERTIES
-  OUTPUT_NAME "beyondstats-inkview-softfp"
-  SUFFIX ""
-)
-target_include_directories(BeyondStatsInkView PRIVATE vendor src)
-target_compile_definitions(BeyondStatsInkView PRIVATE
-  SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
-  )
-target_link_libraries(BeyondStatsInkView PRIVATE PocketBook::InkView m pthread dl)
-
-# Keep warnings actionable: third-party amalgamations are not project code.
-set_source_files_properties(vendor/sqlite3.c vendor/miniz.c
-  PROPERTIES COMPILE_OPTIONS "-w")
 </file>
 
 <file path="test/test_tracker.c">
@@ -11433,6 +11764,79 @@ int main(void)
                            " WHERE book_id=91 AND start_time=2000000") == 2000300);
         assert(q1(t.stats, "SELECT active_seconds FROM sessions"
                            " WHERE book_id=91 AND start_time=2000000") == 300);
+    }
+
+    /* Buffered reading (PB619 eink-reader): 35 min of active reading with ZERO
+     * explorer-3.db writes until exit, followed by a buffered overnight lock
+     * break and buffered Day-2 resume while eink-reader stays open. */
+    {
+        ex(t.stats, "DELETE FROM sessions WHERE book_id=92;"
+                    "DELETE FROM books WHERE book_id=92");
+        tracker_clear_active(&t);
+        int64_t t0 = mk_local(2024, 7, 1, 17, 12, 0);
+        pb_state bf;
+        memset(&bf, 0, sizeof bf);
+        bf.bookid = 92; bf.opentime = t0; bf.position_ts = t0;
+        bf.cpage = 71; bf.npage = 300;
+        snprintf(bf.title, sizeof bf.title, "BufferedBook");
+        assert(tracker_observe(&t, &bf, 0) == 1);
+
+        /* 35 min (2100 s) of active page turns in 21 x 100 s steps, ZERO DB flushes. */
+        int64_t p = 0;
+        for (int i = 1; i <= 21; ++i) {
+            p += 100;
+            assert(tracker_note_activity(&t, p, t0 + p) >= 1);
+        }
+        /* Exit book -> explorer-3.db flushes cpage 71 -> 76 (5 ADE pages). */
+        bf.cpage = 76;
+        bf.position_ts = t0 + 2100;
+        assert(tracker_observe(&t, &bf, 2100) == 2);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=92 AND start_time=(SELECT MIN(start_time)"
+                           " FROM sessions WHERE book_id=92)") == 2100);
+        assert(q1(t.stats, "SELECT pages_start FROM sessions WHERE book_id=92") == 71);
+        assert(q1(t.stats, "SELECT pages_end FROM sessions WHERE book_id=92") == 76);
+
+        /* New open -> read 25 min buffered -> lock overnight (NO DB flush) ->
+         * unlock next morning and read 20 min buffered -> exit (cpage=80). */
+        ex(t.stats, "DELETE FROM sessions WHERE book_id=92");
+        tracker_clear_active(&t);
+        int64_t d1 = mk_local(2024, 7, 2, 21, 0, 0);
+        bf.opentime = d1; bf.position_ts = d1; bf.cpage = 76;
+        assert(tracker_observe(&t, &bf, 0) == 1);
+        p = 0;
+        for (int i = 1; i <= 15; ++i) {
+            p += 100;
+            assert(tracker_note_activity(&t, p, d1 + p) >= 1);
+        }
+        /* User turns one final page 40 s later (< 60 s checkpoint) and locks! */
+        p += 40;
+        assert(tracker_note_activity(&t, p, d1 + p) == 1);
+        tracker_break_session(&t, p);
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=92") == 1);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions WHERE book_id=92") == 1540);
+        assert(q1(t.stats, "SELECT end_time FROM sessions WHERE book_id=92") == d1 + 1540);
+
+        /* Day 2 morning: resume reading WITHOUT closing book or flushing DB. */
+        int64_t d2 = mk_local(2024, 7, 3, 9, 0, 0);
+        p += 80;
+        assert(tracker_note_activity(&t, p, d2 + 80) == 2);
+        for (int i = 1; i <= 11; ++i) {
+            p += 100;
+            assert(tracker_note_activity(&t, p, d2 + 80 + (int64_t)i * 100) >= 1);
+        }
+        /* User exits book -> explorer-3.db flushes cpage=80 with slightly
+         * earlier position_ts (d2 + 1179 < d2 + 1180) -> cpage must still land! */
+        bf.cpage = 80;
+        bf.position_ts = d2 + 1179;
+        assert(tracker_observe(&t, &bf, p) == 2);
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=92") == 2);
+        assert(q1(t.stats, "SELECT SUM(active_seconds) FROM sessions WHERE book_id=92")
+               == 1540 + 1180);
+        assert(q1(t.stats, "SELECT pages_end FROM sessions WHERE book_id=92"
+                           " ORDER BY start_time DESC LIMIT 1") == 80);
+        assert(q1(t.stats, "SELECT end_time FROM sessions WHERE book_id=92"
+                           " ORDER BY start_time DESC LIMIT 1") == d2 + 1180);
     }
 
     tracker_close(&t);
@@ -12985,8 +13389,223 @@ references/
 community/
 </file>
 
-<file path="VERSION">
-f101
+<file path="Makefile">
+CC       ?= cc
+CFLAGS   ?= -O2 -Wall -Wextra -std=gnu11
+BUILD    ?= build
+VENDOR_BUILD ?= build
+RUN_BUILD = $(if $(filter /%,$(BUILD)),$(BUILD),./$(BUILD))
+ASAN_BUILD ?= build-asan
+
+# Cross-compiler image with the on-device Qt 6.8.2 headers and InkView stubs.
+QT_IMG   := ghcr.io/fstanis/pocketbook-sdk-qt6-builder@sha256:1878e90fd4c9b8e736cd49b61f79cbd6fba354f6c12686a3a7c35696f2e2eb06
+SDK_COMMIT := 754e436c7c24b4e2695154e2efffbf7447b4130e
+HARD_FP_IMG := beyondstats-hardfp-builder
+INKVIEW_INCLUDE := third_party/pocketbook-sdk-qt6/sdk/SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local/include
+INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c \
+	  src/daemon.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
+	  src/bs_validate.c \
+	  vendor/sqlite3.c vendor/miniz.c
+PACKAGE_VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
+PACKAGE_ROOT := build-package/BeyondStats
+PACKAGE_RELEASE := $(PACKAGE_ROOT)/applications/beyondstats/releases/$(PACKAGE_VERSION)
+# Device mount point for the dev deploy target (override via `make deploy DEVICE=...`).
+DEVICE   ?= /Volumes/PB710
+
+UNAME_S := $(shell uname -s 2>/dev/null || echo Linux)
+ifeq ($(UNAME_S),Darwin)
+TEST_EXPORT_LDFLAGS := -Wl,-export_dynamic
+TEST_DL_LIBS :=
+TEST_DAEMON_INOTIFY_INC := -Itest/include
+else
+TEST_EXPORT_LDFLAGS := -rdynamic
+TEST_DL_LIBS := -ldl
+TEST_DAEMON_INOTIFY_INC :=
+endif
+TEST_SQLITE_LIBS := -lpthread -lm
+
+# ---- One-time setup: fetch the PocketBook Qt6 SDK (sparse, ~2 MB) ----
+# Clones fstanis/pocketbook-sdk-qt6 at a pinned commit and its SDK submodule,
+# checking out only the four files the build needs (inkview.h, hwconfig.h and two stub libs).
+sdk:
+	@if [ ! -d third_party/pocketbook-sdk-qt6 ]; then \
+	  git init third_party/pocketbook-sdk-qt6 && \
+	  git -C third_party/pocketbook-sdk-qt6 remote add origin \
+	    https://github.com/fstanis/pocketbook-sdk-qt6; \
+	fi
+	git -C third_party/pocketbook-sdk-qt6 fetch --depth 1 origin $(SDK_COMMIT)
+	git -C third_party/pocketbook-sdk-qt6 checkout --force FETCH_HEAD
+	cd third_party/pocketbook-sdk-qt6 && \
+	  git submodule update --init --depth 1 --filter=blob:none sdk && \
+	  git -C sdk sparse-checkout set \
+	    SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local
+
+$(VENDOR_BUILD)/sqlite3.o: vendor/sqlite3.c
+	mkdir -p $(VENDOR_BUILD)
+	$(CC) -O2 -std=gnu11 -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	  -c vendor/sqlite3.c -o $@
+
+$(VENDOR_BUILD)/miniz.o: vendor/miniz.c
+	mkdir -p $(VENDOR_BUILD)
+	$(CC) -O2 -std=gnu11 -c vendor/miniz.c -o $@
+
+# ---- Host tests: tracker session logic (no device needed) ----
+test: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_tracker test/test_tracker.c \
+	  src/tracker.c src/stats_db.c src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	$(RUN_BUILD)/test_tracker
+	$(CC) $(CFLAGS) $(TEST_DAEMON_INOTIFY_INC) -Isrc -Ivendor \
+	  -DSTATS_DIR='"/tmp/bs_daemon_test"' \
+	  -DPIDFILE='"/tmp/bs_daemon_test/daemon.pid"' \
+	  -DLEGACY_PIDFILE='"/tmp/bs_daemon_test/legacy.pid"' \
+	  -DPROC_ROOT='"/tmp/bs_daemon_test/proc"' \
+	  -o $(BUILD)/test_daemon test/test_daemon.c src/daemon.c src/tracker.c src/paths.c \
+	  src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	$(RUN_BUILD)/test_daemon
+	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_file_handler_config \
+	  test/test_file_handler_config.c src/file_handler_config.c
+	$(RUN_BUILD)/test_file_handler_config
+	$(CC) $(CFLAGS) -Isrc \
+	  -DSTATS_DIR='"/tmp/bs_autostart_test/stats"' \
+	  -DSYSTEM_EXTENSIONS='"/tmp/bs_autostart_test/config/system-extensions.cfg"' \
+	  -DUSER_EXTENSIONS='"/tmp/bs_autostart_test/config/extensions.cfg"' \
+	  -DEXTENSIONS_BACKUP='"/tmp/bs_autostart_test/config/extensions.cfg.backup"' \
+	  -DHANDLER_DIR='"/tmp/bs_autostart_test/bin"' \
+	  -o $(BUILD)/test_autostart test/test_autostart.c \
+	  src/autostart.c src/file_handler_config.c
+	$(RUN_BUILD)/test_autostart
+	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_validate \
+	  test/test_validate.c src/bs_validate.c
+	$(RUN_BUILD)/test_validate
+	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_icons \
+	  test/test_icons.c src/app_icons.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	$(RUN_BUILD)/test_icons
+	$(CC) $(CFLAGS) -Isrc -Ivendor -DSTATS_DIR='"/tmp/bs_model_cache"' \
+	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
+	  -o $(BUILD)/test_consistency test/test_consistency.c \
+	  src/stats_model.c src/tracker.c src/stats_db.c src/bs_validate.c \
+	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	$(RUN_BUILD)/test_consistency
+	$(CC) $(CFLAGS) -DSTATS_DIR='"/tmp/bs_model_cache"' \
+	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
+	  -Isrc -Ivendor -o $(BUILD)/test_stats_model \
+	  test/test_stats_model.c src/stats_model.c src/tracker.c src/stats_db.c \
+	  src/bs_validate.c \
+	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	$(RUN_BUILD)/test_stats_model
+	$(CC) $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
+	  -Isrc -Ivendor -o $(BUILD)/test_updater \
+	  test/test_updater.c src/updater.c src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o \
+	  $(TEST_SQLITE_LIBS) $(TEST_DL_LIBS)
+	$(RUN_BUILD)/test_updater
+	sh test/test_launcher.sh
+
+# Host tests with ASan/UBSan. Project sources are warnings-as-errors; the
+# vendored SQLite/miniz objects stay uninstrumented for speed.
+test-asan:
+	$(MAKE) test BUILD=$(ASAN_BUILD) \
+	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
+
+# Short deterministic mutation smoke for validators, config, and cover parsers.
+fuzz-smoke: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DBEYONDSTATS_FUZZ_HOOKS -Isrc -Ivendor -o $(BUILD)/fuzz_smoke \
+	  test/fuzz/fuzz_smoke.c src/bs_validate.c src/file_handler_config.c \
+	  src/stats_model.c src/tracker.c src/stats_db.c \
+	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	$(RUN_BUILD)/fuzz_smoke
+
+# Full local quality gate (tripwires, host tests, ASan/UBSan, fuzz smoke, shell syntax).
+check:
+	sh tools/check.sh
+	sh -n packaging/BeyondStats.app test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh
+	@if command -v shellcheck >/dev/null 2>&1; then \
+	  shellcheck packaging/BeyondStats.app test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh; \
+	fi
+	$(MAKE) test
+	$(MAKE) test-asan
+	$(MAKE) fuzz-smoke
+	$(MAKE) fuzz-smoke BUILD=$(ASAN_BUILD) \
+	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
+
+# ---- Build the app (single ELF, links the device's Qt at runtime) ----
+qt:
+	docker run --rm -v "$(CURDIR):/src" -w /src $(QT_IMG) bash -c '\
+	  cmake -B build-qt -DCMAKE_TOOLCHAIN_FILE=/src/third_party/pocketbook-sdk-qt6/cmake/pocketbook.toolchain.cmake \
+	  && cmake --build build-qt -j8'
+	@echo "Built build-qt/beyondstats-qt-softfp and build-qt/beyondstats-inkview-softfp"
+
+# ---- Qt-free InkView build for hard-float PocketBooks (PB1030/RK3566) ----
+hardfp:
+	sh tools/check_hardfp_symbols.sh
+	docker build -q -t $(HARD_FP_IMG) -f tools/Dockerfile.hardfp .
+	mkdir -p build-hardfp
+	docker run --rm -v "$(CURDIR):/src" -w /src $(HARD_FP_IMG) sh -c '\
+	  arm-linux-gnueabihf-gcc -fPIC -shared -Wl,-soname,libinkview.so \
+	    inkview/hardfp_stubs.c -o build-hardfp/libinkview.so \
+	  && arm-linux-gnueabihf-gcc $(CFLAGS) -DPLATFORM_FC \
+	    -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	    -march=armv7-a -mfpu=neon -mfloat-abi=hard \
+	    -I$(INKVIEW_INCLUDE) -Isrc -Ivendor $(INKVIEW_SOURCES) \
+	    -Lbuild-hardfp -Wl,--no-as-needed -linkview -Wl,--as-needed \
+	    -lm -lpthread -ldl -o build-hardfp/beyondstats-inkview-hardfp'
+	@echo "Built build-hardfp/beyondstats-inkview-hardfp"
+
+# ---- Installable bundle: launcher + one atomic release directory ----
+package: qt hardfp
+	@test -x packaging/BeyondStats.app || { \
+	  echo "packaging/BeyondStats.app is missing or not executable" >&2; exit 1; }
+	@case "$(PACKAGE_VERSION)" in \
+	  [A-Za-z0-9]*) case "$(PACKAGE_VERSION)" in \
+	    *[!A-Za-z0-9._-]*|*..*) echo "Invalid PACKAGE_VERSION: $(PACKAGE_VERSION)" >&2; exit 1;; \
+	  esac;; \
+	  *) echo "Invalid PACKAGE_VERSION: $(PACKAGE_VERSION)" >&2; exit 1;; \
+	esac
+	rm -rf "$(PACKAGE_ROOT)"
+	rm -f "build-package/BeyondStats-$(PACKAGE_VERSION).zip"
+	mkdir -p "$(PACKAGE_RELEASE)"
+	cp packaging/BeyondStats.app "$(PACKAGE_ROOT)/applications/BeyondStats.app"
+	mkdir -p "$(PACKAGE_ROOT)/applications/icons"
+	cp qt/qml/beyondstats.bmp qt/qml/beyondstats_f.bmp \
+	  "$(PACKAGE_ROOT)/applications/icons/"
+	cp build-qt/beyondstats-qt-softfp build-qt/beyondstats-inkview-softfp \
+	  build-hardfp/beyondstats-inkview-hardfp "$(PACKAGE_RELEASE)/"
+	chmod +x "$(PACKAGE_ROOT)/applications/BeyondStats.app" "$(PACKAGE_RELEASE)"/*
+	printf '%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_ROOT)/applications/beyondstats/current"
+	printf 'version=%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_RELEASE)/manifest"
+	cd "$(PACKAGE_RELEASE)" && { \
+	  set -e; \
+	  if command -v sha256sum >/dev/null 2>&1; then H="sha256sum"; else H="shasum -a 256"; fi; \
+	  $$H beyondstats-qt-softfp beyondstats-inkview-softfp beyondstats-inkview-hardfp manifest > SHA256SUMS; \
+	  printf '%s  BeyondStats.app\n' "$$($$H ../../../BeyondStats.app | awk '{print $$1}')" > SCRIPTS.SHA256; \
+	}
+	cp packaging/INSTALL.txt "$(PACKAGE_ROOT)/INSTALL.txt"
+	cd "$(PACKAGE_ROOT)" && zip -qr "../BeyondStats-$(PACKAGE_VERSION).zip" INSTALL.txt applications
+	@echo "Built build-package/BeyondStats-$(PACKAGE_VERSION).zip"
+
+# ---- Dev deploy to a USB-mounted reader ----
+deploy: package
+	cp "$(PACKAGE_ROOT)/applications/BeyondStats.app" "$(DEVICE)/applications/BeyondStats.app"
+	mkdir -p "$(DEVICE)/applications/beyondstats/releases"
+	mkdir -p "$(DEVICE)/applications/icons"
+	cp qt/qml/beyondstats.bmp qt/qml/beyondstats_f.bmp \
+	  "$(DEVICE)/applications/icons/"
+	cp -R "$(PACKAGE_ROOT)/applications/beyondstats/releases/$(PACKAGE_VERSION)" \
+	  "$(DEVICE)/applications/beyondstats/releases/"
+	cp "$(PACKAGE_ROOT)/applications/beyondstats/current" \
+	  "$(DEVICE)/applications/beyondstats/current"
+	rm -f "$(DEVICE)/applications/._BeyondStats.app"
+	sync
+
+# ---- Regenerate the launcher icons (needs Pillow) ----
+icons:
+	python3 tools/make_icon.py qt/qml src/app_icons_data.h
+
+clean:
+	rm -rf build build-asan build-qt build-hardfp build-package
+
+.PHONY: sdk test test-asan fuzz-smoke check qt hardfp package deploy icons clean
 </file>
 
 <file path="inkview/main.c">
@@ -15591,223 +16210,8 @@ int main(int argc, char **argv)
 }
 </file>
 
-<file path="Makefile">
-CC       ?= cc
-CFLAGS   ?= -O2 -Wall -Wextra -std=gnu11
-BUILD    ?= build
-VENDOR_BUILD ?= build
-RUN_BUILD = $(if $(filter /%,$(BUILD)),$(BUILD),./$(BUILD))
-ASAN_BUILD ?= build-asan
-
-# Cross-compiler image with the on-device Qt 6.8.2 headers and InkView stubs.
-QT_IMG   := ghcr.io/fstanis/pocketbook-sdk-qt6-builder@sha256:1878e90fd4c9b8e736cd49b61f79cbd6fba354f6c12686a3a7c35696f2e2eb06
-SDK_COMMIT := 754e436c7c24b4e2695154e2efffbf7447b4130e
-HARD_FP_IMG := beyondstats-hardfp-builder
-INKVIEW_INCLUDE := third_party/pocketbook-sdk-qt6/sdk/SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local/include
-INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c \
-	  src/daemon.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
-	  src/bs_validate.c \
-	  vendor/sqlite3.c vendor/miniz.c
-PACKAGE_VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
-PACKAGE_ROOT := build-package/BeyondStats
-PACKAGE_RELEASE := $(PACKAGE_ROOT)/applications/beyondstats/releases/$(PACKAGE_VERSION)
-# Device mount point for the dev deploy target (override via `make deploy DEVICE=...`).
-DEVICE   ?= /Volumes/PB710
-
-UNAME_S := $(shell uname -s 2>/dev/null || echo Linux)
-ifeq ($(UNAME_S),Darwin)
-TEST_EXPORT_LDFLAGS := -Wl,-export_dynamic
-TEST_DL_LIBS :=
-TEST_DAEMON_INOTIFY_INC := -Itest/include
-else
-TEST_EXPORT_LDFLAGS := -rdynamic
-TEST_DL_LIBS := -ldl
-TEST_DAEMON_INOTIFY_INC :=
-endif
-TEST_SQLITE_LIBS := -lpthread -lm
-
-# ---- One-time setup: fetch the PocketBook Qt6 SDK (sparse, ~2 MB) ----
-# Clones fstanis/pocketbook-sdk-qt6 at a pinned commit and its SDK submodule,
-# checking out only the four files the build needs (inkview.h, hwconfig.h and two stub libs).
-sdk:
-	@if [ ! -d third_party/pocketbook-sdk-qt6 ]; then \
-	  git init third_party/pocketbook-sdk-qt6 && \
-	  git -C third_party/pocketbook-sdk-qt6 remote add origin \
-	    https://github.com/fstanis/pocketbook-sdk-qt6; \
-	fi
-	git -C third_party/pocketbook-sdk-qt6 fetch --depth 1 origin $(SDK_COMMIT)
-	git -C third_party/pocketbook-sdk-qt6 checkout --force FETCH_HEAD
-	cd third_party/pocketbook-sdk-qt6 && \
-	  git submodule update --init --depth 1 --filter=blob:none sdk && \
-	  git -C sdk sparse-checkout set \
-	    SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local
-
-$(VENDOR_BUILD)/sqlite3.o: vendor/sqlite3.c
-	mkdir -p $(VENDOR_BUILD)
-	$(CC) -O2 -std=gnu11 -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
-	  -c vendor/sqlite3.c -o $@
-
-$(VENDOR_BUILD)/miniz.o: vendor/miniz.c
-	mkdir -p $(VENDOR_BUILD)
-	$(CC) -O2 -std=gnu11 -c vendor/miniz.c -o $@
-
-# ---- Host tests: tracker session logic (no device needed) ----
-test: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o
-	mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_tracker test/test_tracker.c \
-	  src/tracker.c src/stats_db.c src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
-	$(RUN_BUILD)/test_tracker
-	$(CC) $(CFLAGS) $(TEST_DAEMON_INOTIFY_INC) -Isrc -Ivendor \
-	  -DSTATS_DIR='"/tmp/bs_daemon_test"' \
-	  -DPIDFILE='"/tmp/bs_daemon_test/daemon.pid"' \
-	  -DLEGACY_PIDFILE='"/tmp/bs_daemon_test/legacy.pid"' \
-	  -DPROC_ROOT='"/tmp/bs_daemon_test/proc"' \
-	  -o $(BUILD)/test_daemon test/test_daemon.c src/daemon.c src/tracker.c src/paths.c \
-	  src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
-	$(RUN_BUILD)/test_daemon
-	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_file_handler_config \
-	  test/test_file_handler_config.c src/file_handler_config.c
-	$(RUN_BUILD)/test_file_handler_config
-	$(CC) $(CFLAGS) -Isrc \
-	  -DSTATS_DIR='"/tmp/bs_autostart_test/stats"' \
-	  -DSYSTEM_EXTENSIONS='"/tmp/bs_autostart_test/config/system-extensions.cfg"' \
-	  -DUSER_EXTENSIONS='"/tmp/bs_autostart_test/config/extensions.cfg"' \
-	  -DEXTENSIONS_BACKUP='"/tmp/bs_autostart_test/config/extensions.cfg.backup"' \
-	  -DHANDLER_DIR='"/tmp/bs_autostart_test/bin"' \
-	  -o $(BUILD)/test_autostart test/test_autostart.c \
-	  src/autostart.c src/file_handler_config.c
-	$(RUN_BUILD)/test_autostart
-	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_validate \
-	  test/test_validate.c src/bs_validate.c
-	$(RUN_BUILD)/test_validate
-	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_icons \
-	  test/test_icons.c src/app_icons.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
-	$(RUN_BUILD)/test_icons
-	$(CC) $(CFLAGS) -Isrc -Ivendor -DSTATS_DIR='"/tmp/bs_model_cache"' \
-	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
-	  -o $(BUILD)/test_consistency test/test_consistency.c \
-	  src/stats_model.c src/tracker.c src/stats_db.c src/bs_validate.c \
-	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
-	$(RUN_BUILD)/test_consistency
-	$(CC) $(CFLAGS) -DSTATS_DIR='"/tmp/bs_model_cache"' \
-	  -DCOVER_DIR='"/tmp/bs_model_firmware_covers"' \
-	  -Isrc -Ivendor -o $(BUILD)/test_stats_model \
-	  test/test_stats_model.c src/stats_model.c src/tracker.c src/stats_db.c \
-	  src/bs_validate.c \
-	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
-	$(RUN_BUILD)/test_stats_model
-	$(CC) $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
-	  -Isrc -Ivendor -o $(BUILD)/test_updater \
-	  test/test_updater.c src/updater.c src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o \
-	  $(TEST_SQLITE_LIBS) $(TEST_DL_LIBS)
-	$(RUN_BUILD)/test_updater
-	sh test/test_launcher.sh
-
-# Host tests with ASan/UBSan. Project sources are warnings-as-errors; the
-# vendored SQLite/miniz objects stay uninstrumented for speed.
-test-asan:
-	$(MAKE) test BUILD=$(ASAN_BUILD) \
-	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
-
-# Short deterministic mutation smoke for validators, config, and cover parsers.
-fuzz-smoke: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o
-	mkdir -p $(BUILD)
-	$(CC) $(CFLAGS) -DBEYONDSTATS_FUZZ_HOOKS -Isrc -Ivendor -o $(BUILD)/fuzz_smoke \
-	  test/fuzz/fuzz_smoke.c src/bs_validate.c src/file_handler_config.c \
-	  src/stats_model.c src/tracker.c src/stats_db.c \
-	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
-	$(RUN_BUILD)/fuzz_smoke
-
-# Full local quality gate (tripwires, host tests, ASan/UBSan, fuzz smoke, shell syntax).
-check:
-	sh tools/check.sh
-	sh -n packaging/BeyondStats.app test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh
-	@if command -v shellcheck >/dev/null 2>&1; then \
-	  shellcheck packaging/BeyondStats.app test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh; \
-	fi
-	$(MAKE) test
-	$(MAKE) test-asan
-	$(MAKE) fuzz-smoke
-	$(MAKE) fuzz-smoke BUILD=$(ASAN_BUILD) \
-	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
-
-# ---- Build the app (single ELF, links the device's Qt at runtime) ----
-qt:
-	docker run --rm -v "$(CURDIR):/src" -w /src $(QT_IMG) bash -c '\
-	  cmake -B build-qt -DCMAKE_TOOLCHAIN_FILE=/src/third_party/pocketbook-sdk-qt6/cmake/pocketbook.toolchain.cmake \
-	  && cmake --build build-qt -j8'
-	@echo "Built build-qt/beyondstats-qt-softfp and build-qt/beyondstats-inkview-softfp"
-
-# ---- Qt-free InkView build for hard-float PocketBooks (PB1030/RK3566) ----
-hardfp:
-	sh tools/check_hardfp_symbols.sh
-	docker build -q -t $(HARD_FP_IMG) -f tools/Dockerfile.hardfp .
-	mkdir -p build-hardfp
-	docker run --rm -v "$(CURDIR):/src" -w /src $(HARD_FP_IMG) sh -c '\
-	  arm-linux-gnueabihf-gcc -fPIC -shared -Wl,-soname,libinkview.so \
-	    inkview/hardfp_stubs.c -o build-hardfp/libinkview.so \
-	  && arm-linux-gnueabihf-gcc $(CFLAGS) -DPLATFORM_FC \
-	    -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
-	    -march=armv7-a -mfpu=neon -mfloat-abi=hard \
-	    -I$(INKVIEW_INCLUDE) -Isrc -Ivendor $(INKVIEW_SOURCES) \
-	    -Lbuild-hardfp -Wl,--no-as-needed -linkview -Wl,--as-needed \
-	    -lm -lpthread -ldl -o build-hardfp/beyondstats-inkview-hardfp'
-	@echo "Built build-hardfp/beyondstats-inkview-hardfp"
-
-# ---- Installable bundle: launcher + one atomic release directory ----
-package: qt hardfp
-	@test -x packaging/BeyondStats.app || { \
-	  echo "packaging/BeyondStats.app is missing or not executable" >&2; exit 1; }
-	@case "$(PACKAGE_VERSION)" in \
-	  [A-Za-z0-9]*) case "$(PACKAGE_VERSION)" in \
-	    *[!A-Za-z0-9._-]*|*..*) echo "Invalid PACKAGE_VERSION: $(PACKAGE_VERSION)" >&2; exit 1;; \
-	  esac;; \
-	  *) echo "Invalid PACKAGE_VERSION: $(PACKAGE_VERSION)" >&2; exit 1;; \
-	esac
-	rm -rf "$(PACKAGE_ROOT)"
-	rm -f "build-package/BeyondStats-$(PACKAGE_VERSION).zip"
-	mkdir -p "$(PACKAGE_RELEASE)"
-	cp packaging/BeyondStats.app "$(PACKAGE_ROOT)/applications/BeyondStats.app"
-	mkdir -p "$(PACKAGE_ROOT)/applications/icons"
-	cp qt/qml/beyondstats.bmp qt/qml/beyondstats_f.bmp \
-	  "$(PACKAGE_ROOT)/applications/icons/"
-	cp build-qt/beyondstats-qt-softfp build-qt/beyondstats-inkview-softfp \
-	  build-hardfp/beyondstats-inkview-hardfp "$(PACKAGE_RELEASE)/"
-	chmod +x "$(PACKAGE_ROOT)/applications/BeyondStats.app" "$(PACKAGE_RELEASE)"/*
-	printf '%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_ROOT)/applications/beyondstats/current"
-	printf 'version=%s\n' "$(PACKAGE_VERSION)" > "$(PACKAGE_RELEASE)/manifest"
-	cd "$(PACKAGE_RELEASE)" && { \
-	  set -e; \
-	  if command -v sha256sum >/dev/null 2>&1; then H="sha256sum"; else H="shasum -a 256"; fi; \
-	  $$H beyondstats-qt-softfp beyondstats-inkview-softfp beyondstats-inkview-hardfp manifest > SHA256SUMS; \
-	  printf '%s  BeyondStats.app\n' "$$($$H ../../../BeyondStats.app | awk '{print $$1}')" > SCRIPTS.SHA256; \
-	}
-	cp packaging/INSTALL.txt "$(PACKAGE_ROOT)/INSTALL.txt"
-	cd "$(PACKAGE_ROOT)" && zip -qr "../BeyondStats-$(PACKAGE_VERSION).zip" INSTALL.txt applications
-	@echo "Built build-package/BeyondStats-$(PACKAGE_VERSION).zip"
-
-# ---- Dev deploy to a USB-mounted reader ----
-deploy: package
-	cp "$(PACKAGE_ROOT)/applications/BeyondStats.app" "$(DEVICE)/applications/BeyondStats.app"
-	mkdir -p "$(DEVICE)/applications/beyondstats/releases"
-	mkdir -p "$(DEVICE)/applications/icons"
-	cp qt/qml/beyondstats.bmp qt/qml/beyondstats_f.bmp \
-	  "$(DEVICE)/applications/icons/"
-	cp -R "$(PACKAGE_ROOT)/applications/beyondstats/releases/$(PACKAGE_VERSION)" \
-	  "$(DEVICE)/applications/beyondstats/releases/"
-	cp "$(PACKAGE_ROOT)/applications/beyondstats/current" \
-	  "$(DEVICE)/applications/beyondstats/current"
-	rm -f "$(DEVICE)/applications/._BeyondStats.app"
-	sync
-
-# ---- Regenerate the launcher icons (needs Pillow) ----
-icons:
-	python3 tools/make_icon.py qt/qml src/app_icons_data.h
-
-clean:
-	rm -rf build build-asan build-qt build-hardfp build-package
-
-.PHONY: sdk test test-asan fuzz-smoke check qt hardfp package deploy icons clean
+<file path="VERSION">
+f106
 </file>
 
 <file path="src/stats_model.c">
@@ -18217,7 +18621,7 @@ void bs_fuzz_cover_parsers(const unsigned char *data, size_t length)
 <file path="FORK_CHANGES.md">
 # BeyondStats — Changes from Upstream
 
-*Compared with upstream BetterStats v1.4.5; current build: `BeyondStats-f101` (`f101`, commit `334f5f2`).*
+*Compared with upstream BetterStats v1.4.5; current build: `BeyondStats-f106` (`f106`, commit `3a0ad40`).*
 
 - **New name: BeyondStats** — fully renamed app, launcher IDs/icons, release packages, executables, environment variables, and user-facing documents; reading history is migrated automatically from the old data directory.
 
@@ -18227,7 +18631,7 @@ void bs_fuzz_cover_parsers(const unsigned char *data, size_t length)
 - **Smarter sessions** — midnight-split reads and brief interruptions (≤ 5 minutes, e.g. checking stats or Home) merge into one logical session, while sleep/lock breaks (> 5 minutes) cleanly start a new session even if the book stays open; reading days use deduplicated local dates. Sessions of 1 minute or more count as reading sessions, while shorter accidental openings (< 1 minute) are excluded from session counts and averages.
 - **Launcher, actually working** — restored the app dispatcher with atomic migration fallback, soft-/hard-float launch paths, Qt crash-loop fallback, a new launcher logo installed/repaired for both Qt and InkView (respecting icons moved into other desktop folders), and automatic cleanup of stale `U_betterstats` launcher entries and `betterstats-handler.app` once `BetterStats.app` is deleted.
 - **Check-only update notifications** — checks GitHub Releases in memory (no flash temp files) when Wi-Fi is available and shows a closeable popup with the GitHub link both automatically and from **Settings → Check now** when a newer version is available for manual USB installation (no in-app Wi-Fi downloads, installs, or release-notes dialogs).
-- **More reliable & battery-friendly tracking** — event-driven singleton daemon (ignores `explorer-3.db-shm` self-triggers, `stat()` change checks, cached reader PID + Linux `pidfd_open`, and infinite `poll(..., -1)` sleep when no book is open or after 5 minutes of inactivity/lock, plus paused Qt/InkView background UI timers), automatic upgrade handoff (no reboot needed after USB updates), `CLOCK_BOOTTIME` presence timing across CPU suspend with a 5-minute page-turn gap cap, monotonic `end_time` on session re-adoption, overnight-safe session breaks, migration backups, and fixes for phantom reading time.
+- **More reliable & battery-friendly tracking** — event-driven singleton daemon (ignores `explorer-3.db-shm` self-triggers, `stat()` change checks, cached reader PID + Linux `pidfd_open`, infinite `poll(..., -1)` sleep when no book is open, RAM-only `/proc/<pid>/stat` CPU-tick detection on a suspend-frozen `CLOCK_MONOTONIC` timer so buffered `eink-reader` page turns are accurately timed with periodic 60 s checkpoints and zero overnight wakeups, plus paused Qt/InkView background UI timers), automatic upgrade handoff (no reboot needed after USB updates), `CLOCK_BOOTTIME` presence timing across CPU suspend with a 5-minute page-turn gap cap, monotonic `end_time` on session re-adoption, overnight-safe session breaks (including buffered post-lock resumes), migration backups, and fixes for phantom reading time.
 - **Faster startup & library queries** — lazy-loaded Qt tabs, read-only UI database opens, and single-query Streak/Completed allocation instead of per-book N+1 queries.
 - **Less fragile readers** — safer cover extraction for EPUB/FB2/CBZ, proper `.fb2.gz`, cache limits, and hardened ZIP handling.
 - **UI fixes** — live data refresh (including open Calendar/Completed dialogs), reliable hit-testing, UTF-8 cover fallback initials, clipped InkView Completed detail text, visible disabled-Autostart status message, DST-safe Streak heatmap scrolling, correct dark/inverted presentation, Overview bottom clearance / clipped scrolling above the bottom nav bar, and better Qt/InkView consistency.
@@ -18281,17 +18685,26 @@ v1.4.5.
   for EPUB, FB2, and CBZ books, displays real book covers, and reads completion
   status directly from your PocketBook library without altering it.
 - **Battery-friendly:** Event-driven background tracking sleeps completely with
-  zero wakeups when no book is open or after 5 minutes of inactivity/lock, and
-  pauses UI timers while backgrounded.
-- **Offline-first & private:** All reading data stays on your reader. When
-  Wi-Fi is on, BeyondStats optionally checks GitHub for a newer release and
-  shows a closeable popup if one is available (can be turned off in Settings).
+  zero wakeups when no book is open or while the device is locked/suspended,
+  detects buffered page turns during active reading without touching flash,
+  ends sessions cleanly after 5 minutes of inactivity, and pauses UI timers
+  while backgrounded.
+- **Offline-first & private (zero telemetry):** All reading data stays strictly
+  on your reader. The main BeyondStats build does **not** track, log, or store
+  any telemetry, diagnostics, or usage analytics. When Wi-Fi is on, BeyondStats
+  optionally checks GitHub for a newer release and shows a closeable popup if
+  one is available (can be turned off in Settings).
+- **Separate test-only logger variant:** This repository also contains a
+  completely isolated, test-only diagnostic logger build (`syslog/` and
+  `to_install/to_syslog/`) used solely for local on-device battery and
+  performance debugging. It is never part of the main BeyondStats build in
+  `to_install/live/` and is not meant for normal everyday use.
 - **Bilingual:** Supports German and English automatically based on your
   reader's language.
 
 ## Install & update
 
-1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f101.zip`**, or GitHub Releases) and extract it.
+1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f106.zip`**, or GitHub Releases) and extract it.
 2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
    and `icons/` into your reader's existing `applications/` folder.
 3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
@@ -18316,7 +18729,7 @@ and open BeyondStats once after a reboot to start tracking manually.
 ## Versioning
 
 Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
-**BeyondStats-f101** was built from commit 101 (`Fork + 101`). On your reader,
+**BeyondStats-f106** was built from commit 106 (`Fork + 106`). On your reader,
 the app always appears simply as **BeyondStats**.
 
 ## Project layout
@@ -18339,8 +18752,10 @@ BeyondStats
 +-- vendor/                    bundled SQLite & miniz
 +-- docs/                      BUILDING, HANDOVER, KOREADER, repomix-output.xml, screenshots
 +-- audit/                     audit reports & remediation plans
++-- syslog/                    separate, test-only diagnostic logger variant (not in main build)
 \-- to_install/                prebuilt bundles
-    +-- live/                  <-- latest ready-to-install bundle (BeyondStats-f101)
+    +-- live/                  <-- latest ready-to-install main bundle (BeyondStats-f106, zero telemetry)
+    +-- to_syslog/             separate test-only diagnostic logger bundle
     \-- archive/               older builds & original upstream v1.4.5
 ```
 
