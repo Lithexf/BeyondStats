@@ -1,0 +1,32 @@
+# BeyondStats — Isolated Diagnostic Syslog Variant (`syslog/`)
+
+This folder holds the **completely separate** diagnostic/telemetry logging build of BeyondStats, isolated from the main non-telemetry codebase (`src/`, `qt/`, `inkview/`).
+
+The compiled, ready-to-install PocketBook bundle lives in [`../to_install/to_syslog/`](../to_install/to_syslog/).
+
+## Where logs are written on the PocketBook
+
+When you install the bundle from `to_install/to_syslog/` into your reader's `applications/` folder, structured JSON Lines logs are written directly inside the app's install folder:
+
+```text
+applications/beyondstats/logs/syslog.jsonl
+```
+
+(Auto-rotates to `syslog.jsonl.old` at 2 MiB so it can never fill storage.)
+
+## What each JSONL line records
+
+Every event line is a single valid JSON object (safe to inspect with any AI agent, Python, or `jq`) containing:
+- **Timestamps & clocks:** `ts` (local ISO-8601), `epoch`, `boot_s` (`CLOCK_BOOTTIME`), `mono_s` (`CLOCK_MONOTONIC`), `pid`, `src` (`daemon` | `qt` | `inkview`), `event`.
+- **System snapshot (`sys`):** `battery_pct`, `battery_status`, `battery_mv`, `battery_temp_c`, `ram_total_kb`, `ram_used_kb`, `ram_used_pct`, `proc_rss_kb` (our process RAM), `proc_cpu_ms` (cumulative CPU ms consumed by our process), `load_1m`.
+- **Event payload (`data`):**
+  - `daemon_start` / `daemon_stop` — configuration and total reading presence.
+  - `env_probe` — safe directory listing of `/tmp` and `/sys/class/power_supply` on startup and after first deep-sleep wake (helps spot hardware lock/cover paths).
+  - `wakeup` — wake `reason` (`inotify_db`, `pidfd_exit`, `timeout`, `signal`), exact `trigger_file`, suppressed `ignored_inotify` (`-shm`) count, `waited_boot_sec`, `awake_sec`, `suspended_sec`, `suspend_detected`, `battery_before_pct`, `battery_after_pct`, `battery_delta_pct`.
+  - `unlock_or_wake_from_suspend` — logged on any deep sleep `>= 30 s`, including computed `drain_pct_per_hr`.
+  - `book_open` / `page_turn` / `session_resume_after_lock` — book ID, title, `cpage`/`npage`, `gap_sec`, `credited_sec`, `present_total_sec`, `reader_pid`, `pidfd_active`.
+  - `session_break_idle_lock` — triggered after 5 minutes of no page turns (`idle_gap_sec`, `entering_infinite_sleep: true`).
+  - `book_close` — final flush and drop into infinite sleep.
+  - `ui_launch` / `ui_state` (`active` vs `background`, timers paused/resumed) / `ui_update_check` / `ui_exit`.
+
+No background polling timer is added for logging — events are written strictly on real wakeups/transitions so the logger itself does not cause battery drain.
