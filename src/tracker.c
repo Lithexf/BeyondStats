@@ -276,6 +276,7 @@ void tracker_clear_active(tracker *t)
     t->cur_row_moved = 0;
     t->cur_pages_last = 0;
     t->cur_row_start = 0;
+    t->cur_activity_ts = 0;
     t->session_broken = 0;
     t->has_last_book = 0;
 }
@@ -789,12 +790,109 @@ void tracker_flush(tracker *t, int64_t present, int64_t end_time)
                   t->cur_pages_last, t->cur_row_moved);
 }
 
+#define ACTIVITY_FLUSH_SECONDS 60
+
+int tracker_note_activity(tracker *t, int64_t present, int64_t wall_now)
+{
+    if (!t || t->cur_book <= 0)
+        return 0;
+
+    const int64_t prev_end = t->cur_activity_ts > t->cur_pos_ts
+        ? t->cur_activity_ts : t->cur_pos_ts;
+    if (wall_now <= 0)
+        wall_now = prev_end;
+
+    if (t->session_broken) {
+        /* Reader stayed open across a > PRESENCE_GAP_SECONDS lock/idle break
+         * and the user resumed turning pages while explorer-3.db is still
+         * buffered in RAM. Start a fresh session row cleanly. */
+        if (wall_now <= prev_end)
+            wall_now = prev_end + 1;
+
+        int64_t first_page = present - t->cur_last_present;
+        if (first_page < 0)
+            first_page = 0;
+        if (first_page > SECONDS_PER_PAGE_CAP)
+            first_page = SECONDS_PER_PAGE_CAP;
+
+        int64_t min_start = prev_end + 1;
+        if (wall_now - prev_end > PRESENCE_GAP_SECONDS)
+            min_start = prev_end + PRESENCE_GAP_SECONDS + 1;
+        const int64_t pos_midnight = local_day_start(wall_now);
+        if (pos_midnight >= 0 && prev_end < pos_midnight
+            && min_start < pos_midnight)
+            min_start = pos_midnight;
+
+        int64_t new_start = wall_now - first_page;
+        if (new_start < min_start)
+            new_start = min_start;
+        if (new_start > wall_now)
+            new_start = wall_now;
+        if (first_page > wall_now - new_start)
+            first_page = wall_now - new_start;
+
+        int64_t row_base = 0;
+        if (insert_session(t, t->cur_book, new_start, wall_now,
+                           t->cur_pages_last, 1) != 0)
+            return -1;
+        if (adopt_row(t, t->cur_book, new_start, &row_base) < 0)
+            return -1;
+
+        tracker saved = *t;
+        t->cur_row_start = new_start;
+        t->cur_row_base = row_base;
+        t->cur_row_present = present - first_page;
+        t->cur_last_present = present - first_page;
+        t->cur_budget_used = 0;
+        t->cur_row_moved = 1;
+        t->cur_pos_ts = wall_now;
+        t->cur_activity_ts = wall_now;
+        t->session_broken = 0;
+
+        if (write_current(t, present, wall_now, t->cur_pages_last,
+                          t->cur_pages_last, 1) != 0) {
+            *t = saved;
+            return -1;
+        }
+        return 2;
+    }
+
+    if (wall_now > t->cur_activity_ts)
+        t->cur_activity_ts = wall_now;
+
+    /* Keep the page-time budget aligned with verified active reading when
+     * eink-reader buffers cpage updates in RAM until exit (or when one ADE
+     * cpage spans several physical e-ink screen turns). */
+    const int64_t needed =
+        (present - t->cur_row_present) + t->cur_budget_used;
+    const int64_t budget = (int64_t)t->cur_row_moved * SECONDS_PER_PAGE_CAP;
+    if (needed > budget && needed / SECONDS_PER_PAGE_CAP < 1000000)
+        t->cur_row_moved = (int)((needed + SECONDS_PER_PAGE_CAP - 1)
+                                 / SECONDS_PER_PAGE_CAP);
+
+    if (present - t->cur_last_present >= ACTIVITY_FLUSH_SECONDS) {
+        const int64_t end_ts = wall_now > t->cur_pos_ts
+            ? wall_now : t->cur_pos_ts;
+        if (write_current(t, present, end_ts, t->cur_pages_last,
+                          t->cur_pages_last, t->cur_row_moved) != 0)
+            return -1;
+        if (end_ts > t->cur_pos_ts)
+            t->cur_pos_ts = end_ts;
+        return 2;
+    }
+    return 1;
+}
+
 void tracker_break_session(tracker *t, int64_t present)
 {
     if (!t || t->cur_book <= 0)
         return;
     if (!t->session_broken) {
-        tracker_flush(t, present, t->cur_pos_ts);
+        const int64_t end_ts = t->cur_activity_ts > t->cur_pos_ts
+            ? t->cur_activity_ts : t->cur_pos_ts;
+        tracker_flush(t, present, end_ts);
+        if (end_ts > t->cur_pos_ts)
+            t->cur_pos_ts = end_ts;
         t->session_broken = 1;
     }
     t->cur_last_present = present;
@@ -864,7 +962,8 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
     }
 
     const int fresh = (s->bookid != t->cur_book || s->opentime != t->cur_open);
-    if (!fresh && s->position_ts <= t->cur_pos_ts)
+    if (!fresh && s->position_ts <= t->cur_pos_ts
+        && s->cpage == t->cur_pages_last)
         return 0;
 
     if (fresh) {
@@ -939,6 +1038,7 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         t->cur_row_moved = 1; /* the page being read counts */
         t->cur_pages_last = s->cpage;
         t->cur_pos_ts = effective_end;
+        t->cur_activity_ts = effective_end;
         t->session_broken = 0;
 
         /* Avoid rewinding end_time or writing unnecessarily when re-adopting an
@@ -961,11 +1061,13 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         if (first_page > SECONDS_PER_PAGE_CAP)
             first_page = SECONDS_PER_PAGE_CAP;
 
-        int64_t min_start = t->cur_pos_ts + 1;
-        if (s->position_ts - t->cur_pos_ts > PRESENCE_GAP_SECONDS)
-            min_start = t->cur_pos_ts + PRESENCE_GAP_SECONDS + 1;
+        const int64_t prev_end = t->cur_activity_ts > t->cur_pos_ts
+            ? t->cur_activity_ts : t->cur_pos_ts;
+        int64_t min_start = prev_end + 1;
+        if (s->position_ts - prev_end > PRESENCE_GAP_SECONDS)
+            min_start = prev_end + PRESENCE_GAP_SECONDS + 1;
         const int64_t pos_midnight = local_day_start(s->position_ts);
-        if (pos_midnight >= 0 && t->cur_pos_ts < pos_midnight
+        if (pos_midnight >= 0 && prev_end < pos_midnight
             && min_start < pos_midnight)
             min_start = pos_midnight;
 
@@ -999,6 +1101,7 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         t->cur_row_moved = moved;
         t->cur_pages_last = s->cpage;
         t->cur_pos_ts = s->position_ts;
+        t->cur_activity_ts = s->position_ts;
         t->session_broken = 0;
 
         if (write_current(t, present, s->position_ts, prev_pages,
@@ -1022,6 +1125,9 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
     if (write_current(t, present, s->position_ts, day1_pages_end,
                       s->cpage, new_row_moved) != 0)
         return -1;
-    t->cur_pos_ts = s->position_ts;
+    if (s->position_ts > t->cur_pos_ts)
+        t->cur_pos_ts = s->position_ts;
+    if (s->position_ts > t->cur_activity_ts)
+        t->cur_activity_ts = s->position_ts;
     return 2;
 }

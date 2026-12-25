@@ -229,6 +229,42 @@ static int open_reader_pidfd(int pid)
 #endif
 }
 
+#define ACTIVE_SAMPLE_SECONDS 1
+#define READER_ACTIVITY_JIFFIES 2
+
+/* Read total CPU ticks (utime + stime, in clock jiffies) consumed by pid from
+ * PROC_ROOT/<pid>/stat. Returns 0 on success, -1 if unavailable. Used to
+ * detect active page turns while eink-reader buffers explorer-3.db in RAM
+ * until book close, with zero SQLite opens and zero flash I/O. */
+static int read_reader_cpu_jiffies(int pid, uint64_t *out)
+{
+    if (pid <= 0 || !out)
+        return -1;
+    char path[128];
+    int n = snprintf(path, sizeof(path), PROC_ROOT "/%d/stat", pid);
+    if (n <= 0 || (size_t)n >= sizeof(path))
+        return -1;
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return -1;
+    char buf[512];
+    size_t got = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    if (got == 0)
+        return -1;
+    buf[got] = '\0';
+    char *rparen = strrchr(buf, ')');
+    if (!rparen)
+        return -1;
+    unsigned long long utime = 0, stime = 0;
+    if (sscanf(rparen + 1,
+               " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %llu %llu",
+               &utime, &stime) != 2)
+        return -1;
+    *out = (uint64_t)utime + (uint64_t)stime;
+    return 0;
+}
+
 typedef struct {
     int db_ok;
     off_t db_size;
@@ -718,6 +754,7 @@ int run_daemon(void)
     const int poll_secs = configured_poll_seconds(&poll_override);
     const int64_t idle_secs = configured_idle_seconds();
     int64_t last_activity_mono = 0;
+    int64_t prev_loop_mono = 0;
     int64_t present = 0;
     int was_active = 0;
     int cached_reader_pid = 0;
@@ -726,12 +763,19 @@ int run_daemon(void)
     int has_db_sig = 0;
     db_fingerprint last_db_sig;
     memset(&last_db_sig, 0, sizeof(last_db_sig));
+    int has_reader_cpu = 0;
+    uint64_t last_reader_cpu = 0;
 
     while (running) {
         if (wfd < 0)
             wfd = watch_library(t.explorer_path);
 
         const int64_t mono_now = presence_clock_seconds();
+        const int64_t loop_boot_delta =
+            (prev_loop_mono > 0 && mono_now > prev_loop_mono)
+                ? (mono_now - prev_loop_mono)
+                : 0;
+        prev_loop_mono = mono_now;
         const int reader_pid = reader_process_pid(&cached_reader_pid);
         const int active = (reader_pid > 0);
 
@@ -741,11 +785,24 @@ int run_daemon(void)
                 pidfd = -1;
             }
             pidfd_pid = reader_pid;
+            has_reader_cpu = 0;
+            last_reader_cpu = 0;
             if (reader_pid > 0)
                 pidfd = open_reader_pidfd(reader_pid);
         }
 
         if (active) {
+            uint64_t cur_reader_cpu = 0;
+            const int cpu_ok =
+                (read_reader_cpu_jiffies(reader_pid, &cur_reader_cpu) == 0);
+            uint64_t cpu_delta = 0;
+            if (cpu_ok) {
+                if (has_reader_cpu && cur_reader_cpu >= last_reader_cpu)
+                    cpu_delta = cur_reader_cpu - last_reader_cpu;
+                last_reader_cpu = cur_reader_cpu;
+                has_reader_cpu = 1;
+            }
+
             db_fingerprint cur_sig;
             read_db_fingerprint(t.explorer_path, &cur_sig);
             const int db_changed =
@@ -765,13 +822,16 @@ int run_daemon(void)
                             : 0;
                     if (was_active && last_activity_mono > 0
                         && gap >= idle_secs) {
-                        /* >= 5 min without a page turn (locked or untouched):
+                        /* >= 5 min without activity (locked or untouched):
                          * end the previous session with 0 idle seconds added,
                          * then let the new page turn start a fresh session. */
                         tracker_break_session(&t, present);
                         int obs = tracker_observe(&t, &s, present);
                         if (obs > 0)
                             last_activity_mono = mono_now;
+                        else
+                            last_activity_mono =
+                                (loop_boot_delta >= 30) ? mono_now : 0;
                     } else {
                         const int64_t candidate =
                             present + (gap > 0 ? gap : 0);
@@ -784,6 +844,8 @@ int run_daemon(void)
                                    && (mono_now - last_activity_mono)
                                           >= idle_secs) {
                             tracker_break_session(&t, present);
+                            last_activity_mono =
+                                (loop_boot_delta >= 30) ? mono_now : 0;
                         }
                     }
                 }
@@ -793,15 +855,51 @@ int run_daemon(void)
                         last_activity_mono = mono_now;
                 }
             } else {
-                /* DB unchanged: zero SQLite opens, zero flash I/O. */
+                /* DB unchanged: zero SQLite opens, zero flash I/O. Track
+                 * buffered eink-reader page turns via its RAM /proc stat CPU
+                 * ticks so active reading counts even when explorer-3.db is
+                 * only flushed when the book closes. */
                 if (!was_active) {
                     was_active = 1;
                     last_activity_mono = mono_now;
-                } else if (!t.session_broken && last_activity_mono > 0
-                           && (mono_now - last_activity_mono) >= idle_secs) {
-                    /* 5 min of no page turns (locked or left open): close
-                     * the session cleanly and drop into infinite sleep. */
-                    tracker_break_session(&t, present);
+                } else {
+                    const int64_t gap =
+                        (last_activity_mono > 0 && mono_now > last_activity_mono)
+                            ? (mono_now - last_activity_mono)
+                            : 0;
+                    if (!t.session_broken) {
+                        if (last_activity_mono > 0 && gap >= idle_secs) {
+                            tracker_break_session(&t, present);
+                            last_activity_mono =
+                                (loop_boot_delta >= 30) ? mono_now : 0;
+                        } else if (t.cur_book > 0
+                                   && cpu_delta >= READER_ACTIVITY_JIFFIES
+                                   && last_activity_mono > 0 && gap > 0) {
+                            present += gap;
+                            last_activity_mono = mono_now;
+                            (void)tracker_note_activity(&t, present,
+                                                        (int64_t)time(NULL));
+                        }
+                    } else {
+                        if (loop_boot_delta >= 30) {
+                            /* Woke from suspend while book stayed open: set
+                             * wake anchor, wait for real page-turn CPU work. */
+                            last_activity_mono = mono_now;
+                        } else if (last_activity_mono > 0 && gap >= idle_secs) {
+                            last_activity_mono = 0;
+                        } else if (t.cur_book > 0
+                                   && cpu_delta >= READER_ACTIVITY_JIFFIES) {
+                            const int64_t credited =
+                                (last_activity_mono > 0 && gap > 0
+                                 && gap < idle_secs)
+                                    ? gap
+                                    : 0;
+                            present += credited;
+                            last_activity_mono = mono_now;
+                            (void)tracker_note_activity(&t, present,
+                                                        (int64_t)time(NULL));
+                        }
+                    }
                 }
             }
         } else {
@@ -828,6 +926,8 @@ int run_daemon(void)
             }
             last_activity_mono = 0;
             has_db_sig = 0;
+            has_reader_cpu = 0;
+            last_reader_cpu = 0;
         }
 
         if (!running)
@@ -836,10 +936,16 @@ int run_daemon(void)
         int timeout_ms;
         if (wfd < 0) {
             timeout_ms = poll_secs * 1000;
-        } else if (!was_active || t.session_broken) {
-            /* No book open, or idle/locked >= 5 min: sleep indefinitely with
-             * zero periodic wakeups until the firmware writes the DB. */
+        } else if (!was_active || (t.session_broken && !has_reader_cpu)) {
+            /* No book open (or idle/locked >= 5 min without proc stat): sleep
+             * indefinitely with zero periodic wakeups until a DB write. */
             timeout_ms = -1;
+        } else if (has_reader_cpu) {
+            /* Book is open: wait 1 s of AWAKE CLOCK_MONOTONIC time. During CPU
+             * deep sleep / lock screen CLOCK_MONOTONIC freezes (zero wakeups
+             * overnight); during active reading it wakes after ~1 page turn to
+             * sample eink-reader CPU ticks without touching flash or SQLite. */
+            timeout_ms = ACTIVE_SAMPLE_SECONDS * 1000;
         } else {
             int64_t elapsed = (last_activity_mono > 0
                                && mono_now > last_activity_mono)

@@ -49,7 +49,8 @@ typedef struct {
     int64_t cur_budget_used; /* page-budget seconds assigned to earlier day rows */
     int cur_row_moved;       /* pages moved since, as distance -- back counts too */
     int cur_pages_last;      /* last cpage seen, to measure that distance */
-    int64_t cur_row_start; /* start_time of the row we currently write to */
+    int64_t cur_row_start;   /* start_time of the row we currently write to */
+    int64_t cur_activity_ts; /* latest wall-clock reading activity timestamp */
     int session_broken;      /* 1 after an idle/sleep break (> PRESENCE_GAP_SECONDS) */
     int has_last_book;
     pb_state last_book;      /* cached last upserted book metadata to avoid idle writes */
@@ -72,6 +73,13 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present);
  * would lose the in-memory presence counter (book switch, daemon exit). Safe
  * to call when no session is active. */
 void tracker_flush(tracker *t, int64_t present, int64_t end_time);
+/* Records verified reader CPU page-turn activity while eink-reader buffers
+ * explorer-3.db writes in RAM until book close. Keeps the page-time budget in
+ * sync with active reading, checkpoints periodically (>= 60 s) with zero idle
+ * writes, and starts a fresh session row if resuming after a >5 min break.
+ * Returns 2 if persisted to DB, 1 if noted in memory, 0 if no active book,
+ * or -1 on SQLite error. */
+int tracker_note_activity(tracker *t, int64_t present, int64_t wall_now);
 /* Flushes and ends the current session after a long idle/sleep gap while the
  * reader stayed open, so subsequent reading starts a new session row. */
 void tracker_break_session(tracker *t, int64_t present);

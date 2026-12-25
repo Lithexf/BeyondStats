@@ -917,6 +917,79 @@ int main(void)
                            " WHERE book_id=91 AND start_time=2000000") == 300);
     }
 
+    /* Buffered reading (PB619 eink-reader): 35 min of active reading with ZERO
+     * explorer-3.db writes until exit, followed by a buffered overnight lock
+     * break and buffered Day-2 resume while eink-reader stays open. */
+    {
+        ex(t.stats, "DELETE FROM sessions WHERE book_id=92;"
+                    "DELETE FROM books WHERE book_id=92");
+        tracker_clear_active(&t);
+        int64_t t0 = mk_local(2024, 7, 1, 17, 12, 0);
+        pb_state bf;
+        memset(&bf, 0, sizeof bf);
+        bf.bookid = 92; bf.opentime = t0; bf.position_ts = t0;
+        bf.cpage = 71; bf.npage = 300;
+        snprintf(bf.title, sizeof bf.title, "BufferedBook");
+        assert(tracker_observe(&t, &bf, 0) == 1);
+
+        /* 35 min (2100 s) of active page turns in 21 x 100 s steps, ZERO DB flushes. */
+        int64_t p = 0;
+        for (int i = 1; i <= 21; ++i) {
+            p += 100;
+            assert(tracker_note_activity(&t, p, t0 + p) >= 1);
+        }
+        /* Exit book -> explorer-3.db flushes cpage 71 -> 76 (5 ADE pages). */
+        bf.cpage = 76;
+        bf.position_ts = t0 + 2100;
+        assert(tracker_observe(&t, &bf, 2100) == 2);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=92 AND start_time=(SELECT MIN(start_time)"
+                           " FROM sessions WHERE book_id=92)") == 2100);
+        assert(q1(t.stats, "SELECT pages_start FROM sessions WHERE book_id=92") == 71);
+        assert(q1(t.stats, "SELECT pages_end FROM sessions WHERE book_id=92") == 76);
+
+        /* New open -> read 25 min buffered -> lock overnight (NO DB flush) ->
+         * unlock next morning and read 20 min buffered -> exit (cpage=80). */
+        ex(t.stats, "DELETE FROM sessions WHERE book_id=92");
+        tracker_clear_active(&t);
+        int64_t d1 = mk_local(2024, 7, 2, 21, 0, 0);
+        bf.opentime = d1; bf.position_ts = d1; bf.cpage = 76;
+        assert(tracker_observe(&t, &bf, 0) == 1);
+        p = 0;
+        for (int i = 1; i <= 15; ++i) {
+            p += 100;
+            assert(tracker_note_activity(&t, p, d1 + p) >= 1);
+        }
+        /* User turns one final page 40 s later (< 60 s checkpoint) and locks! */
+        p += 40;
+        assert(tracker_note_activity(&t, p, d1 + p) == 1);
+        tracker_break_session(&t, p);
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=92") == 1);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions WHERE book_id=92") == 1540);
+        assert(q1(t.stats, "SELECT end_time FROM sessions WHERE book_id=92") == d1 + 1540);
+
+        /* Day 2 morning: resume reading WITHOUT closing book or flushing DB. */
+        int64_t d2 = mk_local(2024, 7, 3, 9, 0, 0);
+        p += 80;
+        assert(tracker_note_activity(&t, p, d2 + 80) == 2);
+        for (int i = 1; i <= 11; ++i) {
+            p += 100;
+            assert(tracker_note_activity(&t, p, d2 + 80 + (int64_t)i * 100) >= 1);
+        }
+        /* User exits book -> explorer-3.db flushes cpage=80 with slightly
+         * earlier position_ts (d2 + 1179 < d2 + 1180) -> cpage must still land! */
+        bf.cpage = 80;
+        bf.position_ts = d2 + 1179;
+        assert(tracker_observe(&t, &bf, p) == 2);
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=92") == 2);
+        assert(q1(t.stats, "SELECT SUM(active_seconds) FROM sessions WHERE book_id=92")
+               == 1540 + 1180);
+        assert(q1(t.stats, "SELECT pages_end FROM sessions WHERE book_id=92"
+                           " ORDER BY start_time DESC LIMIT 1") == 80);
+        assert(q1(t.stats, "SELECT end_time FROM sessions WHERE book_id=92"
+                           " ORDER BY start_time DESC LIMIT 1") == d2 + 1180);
+    }
+
     tracker_close(&t);
     sqlite3_close(exp);
     unlink(ST_DB ".premigrate");

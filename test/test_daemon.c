@@ -47,12 +47,28 @@ static void write_exe_link(pid_t pid, const char *target)
     assert(symlink(target, path) == 0);
 }
 
+static void write_proc_stat(pid_t pid, unsigned long utime, unsigned long stime)
+{
+    char directory[128];
+    char path[160];
+    snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
+    assert(mkdir(directory, 0755) == 0 || errno == EEXIST);
+    snprintf(path, sizeof(path), "%s/stat", directory);
+    FILE *file = fopen(path, "wb");
+    assert(file != NULL);
+    fprintf(file, "%d (eink-reader.app) S 1 1 1 0 -1 4194304 10 0 0 0 %lu %lu 0 0 20 0 1 0 100\n",
+            (int)pid, utime, stime);
+    assert(fclose(file) == 0);
+}
+
 static void remove_cmdline(pid_t pid)
 {
     char directory[128];
     char path[160];
     snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
     snprintf(path, sizeof(path), "%s/cmdline", directory);
+    unlink(path);
+    snprintf(path, sizeof(path), "%s/stat", directory);
     unlink(path);
     snprintf(path, sizeof(path), "%s/exe", directory);
     unlink(path);
@@ -378,6 +394,101 @@ int main(int argc, char **argv)
         assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
         unsetenv("BEYONDSTATS_IDLE_SECONDS");
         unlink(EXPLORER_DB_TEST "-shm");
+    }
+
+    /* Test 5: Buffered reading (PB619 eink-reader) tracked via /proc/<pid>/stat
+     * CPU ticks with ZERO explorer-3.db writes during reading, clean idle break
+     * when CPU stops ticking, and buffered resume when CPU ticks again. */
+    unlink(STATS_DB_TEST);
+    unlink(STATS_DB_TEST "-wal");
+    unlink(STATS_DB_TEST "-shm");
+    unlink(EXPLORER_DB_TEST);
+    {
+        sqlite3 *exp = NULL;
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        sql_exec(exp,
+                 "CREATE TABLE books_impl (id INTEGER PRIMARY KEY, title TEXT, author TEXT);"
+                 "CREATE TABLE files (book_id INTEGER, storageid INTEGER, fast_hash BLOB);"
+                 "CREATE TABLE books_settings (bookid INTEGER, profileid INTEGER,"
+                 " position TEXT, position_ts INTEGER, cpage INTEGER, npage INTEGER,"
+                 " opentime INTEGER, completed INTEGER, completed_ts INTEGER);");
+        long t0 = (long)time(NULL) - 10;
+        char sql[512];
+        snprintf(sql, sizeof sql,
+                 "INSERT INTO books_impl VALUES (9,'BufferedPB619','Author');"
+                 "INSERT INTO files VALUES (9,1,x'eeff');"
+                 "INSERT INTO books_settings VALUES (9,1,'p',%ld,71,300,%ld,0,0);",
+                 t0, t0);
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+
+        assert(setenv("BEYONDSTATS_POLL_SECONDS", "1", 1) == 0);
+        assert(setenv("BEYONDSTATS_IDLE_SECONDS", "3", 1) == 0);
+        write_cmdline_args(MOCK_READER_PID, "/ebrmain/bin/eink-reader.app",
+                           "/mnt/ext1/books/danmachi.epub");
+        unsigned long cpu = 100;
+        write_proc_stat(MOCK_READER_PID, cpu, 10);
+
+        pid_t d = spawn_daemon(argv[0]);
+        wait_for_pidfile();
+        usleep(400 * 1000); /* Initial observation of book 9 */
+
+        /* Actively turn pages for 4.2 s (> 3 s idle_secs!) WITHOUT writing
+         * explorer.db: reader CPU ticks keep the session alive and accumulate time. */
+        for (int i = 0; i < 4; ++i) {
+            usleep(1050 * 1000);
+            cpu += 15;
+            write_proc_stat(MOCK_READER_PID, cpu, 10);
+        }
+        usleep(400 * 1000);
+
+        /* Now sit idle (flat CPU) past the 3 s idle timeout -> daemon flushes
+         * the active reading time and breaks the session with 0 idle time added. */
+        usleep(3600 * 1000);
+        long rows_after_break = sql_q1(STATS_DB_TEST,
+                                       "SELECT COUNT(*) FROM sessions WHERE book_id=9");
+        long active_after_break = sql_q1(STATS_DB_TEST,
+                                         "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+                                         " WHERE book_id=9");
+        assert(rows_after_break == 1);
+        assert(active_after_break >= 3 && active_after_break <= 6);
+
+        /* Resume turning pages while explorer.db is STILL untouched -> daemon
+         * starts a 2nd session row via buffered resume. */
+        cpu += 20;
+        write_proc_stat(MOCK_READER_PID, cpu, 10);
+        long rows_after_resume = 0;
+        for (int i = 0; i < 30; ++i) {
+            rows_after_resume = sql_q1(STATS_DB_TEST,
+                                       "SELECT COUNT(*) FROM sessions WHERE book_id=9");
+            if (rows_after_resume >= 2)
+                break;
+            usleep(150 * 1000);
+        }
+        assert(rows_after_resume == 2);
+
+        /* Simulate eink-reader flushing cpage=76 on exit. */
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        snprintf(sql, sizeof sql,
+                 "UPDATE books_settings SET position_ts=%ld, cpage=76 WHERE bookid=9;",
+                 (long)time(NULL));
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+        usleep(400 * 1000);
+        remove_cmdline(MOCK_READER_PID);
+        usleep(2600 * 1000);
+
+        long final_page = sql_q1(STATS_DB_TEST,
+                                 "SELECT pages_end FROM sessions WHERE book_id=9"
+                                 " ORDER BY start_time DESC LIMIT 1");
+        assert(final_page == 76);
+
+        assert(stop_daemon() == 0);
+        int st = 0;
+        assert(waitpid(d, &st, 0) == d);
+        remove_cmdline(d);
+        assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+        unsetenv("BEYONDSTATS_IDLE_SECONDS");
     }
 
     puts("all daemon tests ok");
