@@ -2,7 +2,14 @@
 
 This folder holds the **completely separate** diagnostic/telemetry logging build of BeyondStats, isolated from the main non-telemetry codebase (`src/`, `qt/`, `inkview/`).
 
-The compiled, ready-to-install PocketBook bundle lives in [`../to_install/to_syslog/`](../to_install/to_syslog/).
+The compiled, ready-to-install PocketBook bundle lives in [`../to_install/to_syslog/`](../to_install/to_syslog/) (`BeyondStats-f103-syslog.zip`, SHA-256 `6857b6612d4f42644db795b73204e7bee5912b478e66363fce674d8a532e712a`).
+
+## Contents
+
+- `telemetry.{h,c}` — JSONL logger (`/sys/class/power_supply/*`, `/proc/meminfo`, `/proc/self/{status,stat}`, `/proc/loadavg`, `CLOCK_BOOTTIME` vs `CLOCK_MONOTONIC`, 2 MiB rotation).
+- `daemon.c`, `stats_bridge.cpp`, `inkview_main.c` — instrumented counterparts compiled instead of the clean originals only for this variant.
+- `CMakeLists.txt` — standalone softfp Qt + InkView build referencing untouched shared modules from `../src/`, `../qt/`, and `../vendor/`.
+- `test_telemetry.c` — unit test verifying JSON escaping, system snapshot parsing, and SQLite `json_valid()` compliance.
 
 ## Where logs are written on the PocketBook
 

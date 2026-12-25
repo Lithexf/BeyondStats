@@ -41,6 +41,9 @@ v1.4.5.
 - **Automatic & local:** Works automatically with the stock PocketBook reader
   for EPUB, FB2, and CBZ books, displays real book covers, and reads completion
   status directly from your PocketBook library without altering it.
+- **Battery-friendly:** Event-driven background tracking sleeps completely with
+  zero wakeups when no book is open or after 5 minutes of inactivity/lock, and
+  pauses UI timers while backgrounded.
 - **Offline-first & private:** All reading data stays on your reader. When
   Wi-Fi is on, BeyondStats optionally checks GitHub for a newer release and
   shows a closeable popup if one is available (can be turned off in Settings).

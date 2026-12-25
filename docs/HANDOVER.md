@@ -7,7 +7,13 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
-## `BeyondStats-f101` live build & overnight battery-drain fix (2026-12-25, `eb128f4`, `334f5f2`)
+## Isolated Diagnostic Syslog Variant (`syslog/` & `to_install/to_syslog/`, 2026-12-25, `4822c8e`, `9361eab`)
+
+- **Strict separation from main app:** All diagnostic telemetry code lives exclusively under `syslog/` (`telemetry.{h,c}`, `daemon.c`, `stats_bridge.cpp`, `inkview_main.c`, `CMakeLists.txt`, `test_telemetry.c`, `README.md`). The production codebase (`src/`, `qt/`, `inkview/`, `CMakeLists.txt`, `Makefile`, `test/`) and `to_install/live/` (`BeyondStats-f101`) remain 100% non-telemetry and untouched.
+- **On-device JSONL output:** Installed from `to_install/to_syslog/` (`BeyondStats-f103-syslog.zip`, SHA-256 `6857b6612d4f42644db795b73204e7bee5912b478e66363fce674d8a532e712a`, with pre-created `beyondstats/logs/`). Writes event-driven, self-contained JSON Lines (no extra polling timers; auto-rotates at 2 MiB) to `applications/beyondstats/logs/syslog.jsonl` recording wall/boot/monotonic timestamps, battery `%`/status/mV/temp, RAM `%`, process RSS & CPU ms, wakeup reasons, suppressed `-shm` count, kernel deep-sleep duration (`suspended_sec`), battery delta & `drain_pct_per_hr` on unlock/wake, reading sessions, 5-minute idle/lock breaks, UI foreground/background state, and `/tmp` + `/sys/class/power_supply` directory probes (`env_probe`).
+- **Verification:** `syslog/test_telemetry.c` and `test/test_daemon.c` linked against `syslog/{daemon.c,telemetry.c}` passed under ASan/UBSan `-Werror` (all 40 emitted daemon JSONL lines validated with Python `json.loads()`); all three ARM EABI5 binaries built cleanly via `bwrap` and passed `SHA256SUMS` / `SCRIPTS.SHA256` / ZIP integrity checks.
+
+## `BeyondStats-f101` live build & overnight battery-drain fix (2026-12-25, `eb128f4`, `334f5f2`, `af837ff`)
 
 - **Symptom:** PocketBook drained >10% battery overnight while locked with Wi-Fi off when a book was left open in `eink-reader.app`.
 - **Root causes found & fixed (`eb128f4`):**
