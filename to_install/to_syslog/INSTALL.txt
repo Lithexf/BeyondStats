@@ -1,0 +1,15 @@
+BeyondStats (Diagnostic Syslog Test Build) - Installation
+
+1. Extract the ZIP (or copy directly from to_install/to_syslog/).
+2. Copy "BeyondStats.app", the "beyondstats" folder (which includes
+   "beyondstats/logs/") and the "icons" folder into the existing
+   "applications" folder on your reader (merge/replace existing files).
+3. Eject the reader and open BeyondStats once so the upgraded diagnostic
+   daemon replaces the previous daemon automatically (no reboot needed).
+4. Use your reader normally (read, lock overnight, unlock, read again).
+5. Connect via USB and grab:
+       applications/beyondstats/logs/syslog.jsonl
+   Every line is a self-contained JSON record ready for AI/agent analysis.
+
+To return to the normal non-telemetry build later, simply copy
+to_install/live/ over USB the same way.

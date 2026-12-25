@@ -7,6 +7,11 @@ For testing BeyondStats, install ONLY from:
 
 That folder contains the latest BeyondStats build (BeyondStats-f101, commit 334f5f2).
 
+For on-device battery/performance diagnostics (same app + JSONL telemetry logs
+written to applications/beyondstats/logs/syslog.jsonl), use:
+
+    to_syslog/
+
 Older releases and the unmodified original upstream BetterStats v1.4.5 reference
 are kept under:
 
