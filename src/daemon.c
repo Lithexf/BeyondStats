@@ -13,6 +13,7 @@
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -55,8 +56,10 @@ static int64_t presence_clock_seconds(void)
     return (int64_t)time(NULL);
 }
 
-static int configured_poll_seconds(void)
+static int configured_poll_seconds(int *overridden)
 {
+    if (overridden)
+        *overridden = 0;
     const char *env = getenv("BEYONDSTATS_POLL_SECONDS");
     if (!env || !*env)
         return POLL_SECONDS;
@@ -64,7 +67,29 @@ static int configured_poll_seconds(void)
     long val = strtol(env, &end, 10);
     if (end == env || *end != '\0' || val < 1 || val > POLL_SECONDS)
         return POLL_SECONDS;
+    if (overridden)
+        *overridden = 1;
     return (int)val;
+}
+
+static int64_t configured_idle_seconds(void)
+{
+    const char *env = getenv("BEYONDSTATS_IDLE_SECONDS");
+    if (!env || !*env)
+        return PRESENCE_GAP_SECONDS;
+    char *end = NULL;
+    long val = strtol(env, &end, 10);
+    if (end == env || *end != '\0' || val < 1 || val > PRESENCE_GAP_SECONDS)
+        return PRESENCE_GAP_SECONDS;
+    return (int64_t)val;
+}
+
+static int64_t monotonic_ms(void)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+        return (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
+    return (int64_t)time(NULL) * 1000;
 }
 
 static int contains_ci(const char *haystack, size_t len, const char *needle)
@@ -129,40 +154,125 @@ static int is_numeric_name(const char *s)
     return 1;
 }
 
-/* Detect whether the PocketBook stock reader (eink-reader) is currently active
- * by scanning PROC_ROOT for /proc/<pid>/cmdline whose argv[0] contains
- * "eink-reader". */
-static int reader_process_active(void)
+static int pid_is_reader(int pid)
 {
-    DIR *dir = opendir(PROC_ROOT);
-    if (!dir)
+    if (pid <= 0)
         return 0;
+    char path[128];
+    int n = snprintf(path, sizeof(path), PROC_ROOT "/%d/cmdline", pid);
+    if (n <= 0 || (size_t)n >= sizeof(path))
+        return 0;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    char cmdline[512];
+    size_t got = fread(cmdline, 1, sizeof(cmdline), f);
+    fclose(f);
+    if (got == 0)
+        return 0;
+    const char *nul = memchr(cmdline, '\0', got);
+    size_t arg0_len = nul ? (size_t)(nul - cmdline) : got;
+    return contains_ci(cmdline, arg0_len, "eink-reader");
+}
+
+/* Detect whether the PocketBook stock reader (eink-reader) is currently active
+ * and return its PID (0 if inactive). Revalidates the cached PID in one procfs
+ * read before falling back to a full PROC_ROOT scan. */
+static int reader_process_pid(int *cached_pid)
+{
+    if (cached_pid && *cached_pid > 0 && pid_is_reader(*cached_pid))
+        return *cached_pid;
+
+    DIR *dir = opendir(PROC_ROOT);
+    if (!dir) {
+        if (cached_pid)
+            *cached_pid = 0;
+        return 0;
+    }
     struct dirent *ent;
-    int active = 0;
+    int found = 0;
     while ((ent = readdir(dir)) != NULL) {
         if (!is_numeric_name(ent->d_name))
             continue;
-        char path[128];
-        int n = snprintf(path, sizeof(path), PROC_ROOT "/%s/cmdline", ent->d_name);
-        if (n <= 0 || (size_t)n >= sizeof(path))
+        long parsed = strtol(ent->d_name, NULL, 10);
+        if (parsed <= 0 || parsed > 2147483647L)
             continue;
-        FILE *f = fopen(path, "rb");
-        if (!f)
-            continue;
-        char cmdline[512];
-        size_t got = fread(cmdline, 1, sizeof(cmdline), f);
-        fclose(f);
-        if (got == 0)
-            continue;
-        const char *nul = memchr(cmdline, '\0', got);
-        size_t arg0_len = nul ? (size_t)(nul - cmdline) : got;
-        if (contains_ci(cmdline, arg0_len, "eink-reader")) {
-            active = 1;
+        if (pid_is_reader((int)parsed)) {
+            found = (int)parsed;
             break;
         }
     }
     closedir(dir);
-    return active;
+    if (cached_pid)
+        *cached_pid = found;
+    return found;
+}
+
+/* Open a Linux pidfd for the stock reader process when running against the
+ * real /proc filesystem and supported by the kernel (Linux 5.3+). Allows
+ * poll() to wake immediately when eink-reader exits without periodic polling. */
+static int open_reader_pidfd(int pid)
+{
+#ifdef SYS_pidfd_open
+    if (pid <= 0 || strcmp(PROC_ROOT, "/proc") != 0)
+        return -1;
+    int fd = (int)syscall(SYS_pidfd_open, pid, (unsigned int)0);
+    if (fd >= 0) {
+        int fl = fcntl(fd, F_GETFD, 0);
+        if (fl >= 0)
+            (void)fcntl(fd, F_SETFD, fl | FD_CLOEXEC);
+    }
+    return fd;
+#else
+    (void)pid;
+    return -1;
+#endif
+}
+
+typedef struct {
+    int db_ok;
+    off_t db_size;
+    time_t db_mtime;
+    long db_mtime_nsec;
+    int wal_ok;
+    off_t wal_size;
+    time_t wal_mtime;
+    long wal_mtime_nsec;
+} db_fingerprint;
+
+static void read_db_fingerprint(const char *db_path, db_fingerprint *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (!db_path || !*db_path)
+        return;
+    struct stat st;
+    if (stat(db_path, &st) == 0) {
+        out->db_ok = 1;
+        out->db_size = st.st_size;
+        out->db_mtime = st.st_mtim.tv_sec;
+        out->db_mtime_nsec = st.st_mtim.tv_nsec;
+    }
+    char wal_path[600];
+    int n = snprintf(wal_path, sizeof(wal_path), "%s-wal", db_path);
+    if (n > 0 && (size_t)n < sizeof(wal_path) && stat(wal_path, &st) == 0) {
+        out->wal_ok = 1;
+        out->wal_size = st.st_size;
+        out->wal_mtime = st.st_mtim.tv_sec;
+        out->wal_mtime_nsec = st.st_mtim.tv_nsec;
+    }
+}
+
+static int db_fingerprint_equal(const db_fingerprint *a,
+                                const db_fingerprint *b)
+{
+    return a->db_ok == b->db_ok
+        && a->db_size == b->db_size
+        && a->db_mtime == b->db_mtime
+        && a->db_mtime_nsec == b->db_mtime_nsec
+        && a->wal_ok == b->wal_ok
+        && a->wal_size == b->wal_size
+        && a->wal_mtime == b->wal_mtime
+        && a->wal_mtime_nsec == b->wal_mtime_nsec;
 }
 
 /* Returns 1 if the running daemon PID is the same executable (or cannot be
@@ -378,9 +488,34 @@ static int watch_library(const char *db_path)
     return fd;
 }
 
-static void drain_inotify(int fd, int *watch_lost)
+static const char *db_basename(const char *db_path)
+{
+    if (!db_path)
+        return "";
+    const char *slash = strrchr(db_path, '/');
+    return slash ? slash + 1 : db_path;
+}
+
+/* Only treat writes to the database file itself, its -wal, or its -journal as
+ * relevant library changes. Explicitly ignore -shm (which our own read-only
+ * SQLite opens touch) and unrelated files to prevent self-trigger wake loops. */
+static int is_relevant_db_name(const char *name, const char *base)
+{
+    if (!name || !*name || !base || !*base)
+        return 0;
+    size_t blen = strlen(base);
+    if (strncmp(name, base, blen) != 0)
+        return 0;
+    const char *suffix = name + blen;
+    return suffix[0] == '\0'
+        || strcmp(suffix, "-wal") == 0
+        || strcmp(suffix, "-journal") == 0;
+}
+
+static int drain_inotify(int fd, const char *db_base, int *watch_lost)
 {
     char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
+    int relevant = 0;
     for (;;) {
         ssize_t n = read(fd, buf, sizeof(buf));
         if (n <= 0) {
@@ -397,56 +532,128 @@ static void drain_inotify(int fd, int *watch_lost)
             size_t step = sizeof(struct inotify_event) + (size_t)ev->len;
             if (step > (size_t)(n - off))
                 break;
+            if (ev->len > 0) {
+                /* Ensure name is NUL-terminated within ev->len. */
+                const char *nm = ev->name;
+                if (memchr(nm, '\0', ev->len) != NULL
+                    && is_relevant_db_name(nm, db_base))
+                    relevant = 1;
+            }
             off += (ssize_t)step;
         }
     }
+    return relevant;
 }
 
-/* Blocks until the firmware touches the library database, a termination signal
- * arrives via sig_pipe, or the timeout runs out. Uses poll() (no FD_SETSIZE
- * limit, kernel monotonic timeout immune to backward RTC jumps). */
-static void wait_for_library_change(int *wfd, int poll_secs)
+static void discard_pending_inotify(int *wfd, const char *db_base)
 {
-    struct pollfd pfds[2];
-    nfds_t nfds = 0;
-    pfds[nfds].fd = sig_pipe[0];
-    pfds[nfds].events = POLLIN;
-    pfds[nfds].revents = 0;
-    ++nfds;
+    if (!wfd || *wfd < 0)
+        return;
+    int watch_lost = 0;
+    (void)drain_inotify(*wfd, db_base, &watch_lost);
+    if (watch_lost) {
+        close(*wfd);
+        *wfd = -1;
+    }
+}
 
-    if (*wfd >= 0) {
-        pfds[nfds].fd = *wfd;
+/* Blocks until a relevant firmware DB file changes, the stock reader exits
+ * (via pidfd), a termination signal arrives via sig_pipe, or timeout_ms runs
+ * out (-1 = wait indefinitely with zero CPU wakeups). Ignores -shm and other
+ * unrelated inotify events in place without waking the main loop. */
+static void wait_for_events(int *wfd, const char *db_base, int pidfd,
+                            int timeout_ms)
+{
+    const int64_t deadline = timeout_ms >= 0 ? monotonic_ms() + timeout_ms : -1;
+
+    while (running) {
+        struct pollfd pfds[3];
+        nfds_t nfds = 0;
+        int wfd_idx = -1;
+        int pidfd_idx = -1;
+
+        pfds[nfds].fd = sig_pipe[0];
         pfds[nfds].events = POLLIN;
         pfds[nfds].revents = 0;
         ++nfds;
-    }
 
-    int rc = poll(pfds, nfds, poll_secs * 1000);
-    if (rc <= 0 || !running)
-        return;
-    if (pfds[0].revents & POLLIN)
-        return;
+        if (*wfd >= 0) {
+            wfd_idx = (int)nfds;
+            pfds[nfds].fd = *wfd;
+            pfds[nfds].events = POLLIN;
+            pfds[nfds].revents = 0;
+            ++nfds;
+        }
 
-    if (nfds == 2 && (pfds[1].revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL))) {
-        int watch_lost = (pfds[1].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0;
-        if (pfds[1].revents & POLLIN)
-            drain_inotify(*wfd, &watch_lost);
-        if (watch_lost) {
-            close(*wfd);
-            *wfd = -1;
+        if (pidfd >= 0) {
+            pidfd_idx = (int)nfds;
+            pfds[nfds].fd = pidfd;
+            pfds[nfds].events = POLLIN;
+            pfds[nfds].revents = 0;
+            ++nfds;
+        }
+
+        int wait_ms = -1;
+        if (deadline >= 0) {
+            int64_t rem = deadline - monotonic_ms();
+            if (rem <= 0)
+                return;
+            wait_ms = rem > 2147483647LL ? 2147483647 : (int)rem;
+        }
+
+        int rc = poll(pfds, nfds, wait_ms);
+        if (rc < 0) {
+            if (errno == EINTR)
+                continue;
             return;
         }
-        /* Our own read of the library reopens its WAL and touches -shm in the
-         * very directory we watch, so an unthrottled loop re-triggers itself
-         * forever. Settle first (interruptible by SIGTERM), then drain. */
-        struct pollfd sp = {sig_pipe[0], POLLIN, 0};
-        poll(&sp, 1, DEBOUNCE_SECONDS * 1000);
-        if (!running)
+        if (rc == 0 || !running)
             return;
-        drain_inotify(*wfd, &watch_lost);
-        if (watch_lost) {
-            close(*wfd);
-            *wfd = -1;
+        if (pfds[0].revents & POLLIN)
+            return;
+        if (pidfd_idx >= 0
+            && (pfds[pidfd_idx].revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL)))
+            return;
+
+        if (wfd_idx >= 0
+            && (pfds[wfd_idx].revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL))) {
+            int watch_lost =
+                (pfds[wfd_idx].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0;
+            int relevant = 0;
+            if (pfds[wfd_idx].revents & POLLIN)
+                relevant = drain_inotify(*wfd, db_base, &watch_lost);
+            if (watch_lost) {
+                close(*wfd);
+                *wfd = -1;
+                return;
+            }
+            if (!relevant)
+                continue;
+
+            /* Brief settle after a real DB write so a multi-step firmware
+             * commit finishes before we read it (interruptible by SIGTERM or
+             * reader exit). */
+            struct pollfd sp[2];
+            nfds_t snfds = 0;
+            sp[snfds].fd = sig_pipe[0];
+            sp[snfds].events = POLLIN;
+            sp[snfds].revents = 0;
+            ++snfds;
+            if (pidfd >= 0) {
+                sp[snfds].fd = pidfd;
+                sp[snfds].events = POLLIN;
+                sp[snfds].revents = 0;
+                ++snfds;
+            }
+            poll(sp, snfds, DEBOUNCE_SECONDS * 1000);
+            if (!running)
+                return;
+            (void)drain_inotify(*wfd, db_base, &watch_lost);
+            if (watch_lost) {
+                close(*wfd);
+                *wfd = -1;
+            }
+            return;
         }
     }
 }
@@ -506,65 +713,167 @@ int run_daemon(void)
     }
     tracker_recover(&t);
     int wfd = watch_library(t.explorer_path);
-    const int poll_secs = configured_poll_seconds();
-    int64_t last_mono = 0;
+    const char *db_base = db_basename(t.explorer_path);
+    int poll_override = 0;
+    const int poll_secs = configured_poll_seconds(&poll_override);
+    const int64_t idle_secs = configured_idle_seconds();
+    int64_t last_activity_mono = 0;
     int64_t present = 0;
     int was_active = 0;
+    int cached_reader_pid = 0;
+    int pidfd = -1;
+    int pidfd_pid = 0;
+    int has_db_sig = 0;
+    db_fingerprint last_db_sig;
+    memset(&last_db_sig, 0, sizeof(last_db_sig));
 
     while (running) {
         if (wfd < 0)
             wfd = watch_library(t.explorer_path);
 
         const int64_t mono_now = presence_clock_seconds();
-        const int active = reader_process_active();
+        const int reader_pid = reader_process_pid(&cached_reader_pid);
+        const int active = (reader_pid > 0);
+
+        if (reader_pid != pidfd_pid) {
+            if (pidfd >= 0) {
+                close(pidfd);
+                pidfd = -1;
+            }
+            pidfd_pid = reader_pid;
+            if (reader_pid > 0)
+                pidfd = open_reader_pidfd(reader_pid);
+        }
 
         if (active) {
-            /* Our own presence while the reader is active is the measurement.
-             * While reading, the loop comes round at least at every page turn
-             * (time spent on a page, suspend included); a gap longer than
-             * PRESENCE_GAP_SECONDS means the reader walked away or locked it. */
-            if (was_active && last_mono > 0) {
-                const int64_t gap = mono_now - last_mono;
-                if (gap > 0 && gap <= PRESENCE_GAP_SECONDS)
-                    present += gap;
-                else if (gap > PRESENCE_GAP_SECONDS)
-                    tracker_break_session(&t, present);
-            }
-            last_mono = mono_now;
-            was_active = 1;
+            db_fingerprint cur_sig;
+            read_db_fingerprint(t.explorer_path, &cur_sig);
+            const int db_changed =
+                !has_db_sig || !db_fingerprint_equal(&cur_sig, &last_db_sig);
 
-            pb_state s;
-            if (tracker_read_state(t.explorer_path, &s) == 0)
-                tracker_observe(&t, &s, present);
+            if (db_changed) {
+                pb_state s;
+                const int read_rc = tracker_read_state(t.explorer_path, &s);
+                discard_pending_inotify(&wfd, db_base);
+                last_db_sig = cur_sig;
+                has_db_sig = 1;
+
+                if (read_rc == 0) {
+                    const int64_t gap =
+                        (was_active && last_activity_mono > 0)
+                            ? (mono_now - last_activity_mono)
+                            : 0;
+                    if (was_active && last_activity_mono > 0
+                        && gap >= idle_secs) {
+                        /* >= 5 min without a page turn (locked or untouched):
+                         * end the previous session with 0 idle seconds added,
+                         * then let the new page turn start a fresh session. */
+                        tracker_break_session(&t, present);
+                        int obs = tracker_observe(&t, &s, present);
+                        if (obs > 0)
+                            last_activity_mono = mono_now;
+                    } else {
+                        const int64_t candidate =
+                            present + (gap > 0 ? gap : 0);
+                        int obs = tracker_observe(&t, &s, candidate);
+                        if (obs > 0) {
+                            present = candidate;
+                            last_activity_mono = mono_now;
+                        } else if (was_active && !t.session_broken
+                                   && last_activity_mono > 0
+                                   && (mono_now - last_activity_mono)
+                                          >= idle_secs) {
+                            tracker_break_session(&t, present);
+                        }
+                    }
+                }
+                if (!was_active) {
+                    was_active = 1;
+                    if (last_activity_mono == 0)
+                        last_activity_mono = mono_now;
+                }
+            } else {
+                /* DB unchanged: zero SQLite opens, zero flash I/O. */
+                if (!was_active) {
+                    was_active = 1;
+                    last_activity_mono = mono_now;
+                } else if (!t.session_broken && last_activity_mono > 0
+                           && (mono_now - last_activity_mono) >= idle_secs) {
+                    /* 5 min of no page turns (locked or left open): close
+                     * the session cleanly and drop into infinite sleep. */
+                    tracker_break_session(&t, present);
+                }
+            }
         } else {
             if (was_active) {
-                if (last_mono > 0) {
-                    const int64_t gap = mono_now - last_mono;
-                    if (gap > 0 && gap <= PRESENCE_GAP_SECONDS)
+                if (!t.session_broken && last_activity_mono > 0) {
+                    const int64_t gap = mono_now - last_activity_mono;
+                    if (gap > 0 && gap <= idle_secs)
                         present += gap;
+                }
+                /* Capture any final page turn or completion written right as
+                 * eink-reader exited during debounce. */
+                db_fingerprint cur_sig;
+                read_db_fingerprint(t.explorer_path, &cur_sig);
+                if (!has_db_sig
+                    || !db_fingerprint_equal(&cur_sig, &last_db_sig)) {
+                    pb_state s;
+                    if (tracker_read_state(t.explorer_path, &s) == 0)
+                        tracker_observe(&t, &s, present);
+                    discard_pending_inotify(&wfd, db_base);
                 }
                 tracker_flush(&t, present, (int64_t)time(NULL));
                 tracker_clear_active(&t);
                 was_active = 0;
             }
-            last_mono = 0;
+            last_activity_mono = 0;
+            has_db_sig = 0;
         }
 
         if (!running)
             break;
-        wait_for_library_change(&wfd, poll_secs);
+
+        int timeout_ms;
+        if (wfd < 0) {
+            timeout_ms = poll_secs * 1000;
+        } else if (!was_active || t.session_broken) {
+            /* No book open, or idle/locked >= 5 min: sleep indefinitely with
+             * zero periodic wakeups until the firmware writes the DB. */
+            timeout_ms = -1;
+        } else {
+            int64_t elapsed = (last_activity_mono > 0
+                               && mono_now > last_activity_mono)
+                                  ? (mono_now - last_activity_mono)
+                                  : 0;
+            int64_t remaining = idle_secs - elapsed;
+            if (remaining < 1)
+                remaining = 1;
+            if (pidfd >= 0 && !poll_override) {
+                timeout_ms = (int)(remaining * 1000);
+            } else {
+                int wait_s = remaining < poll_secs
+                                 ? (int)remaining
+                                 : poll_secs;
+                if (wait_s < 1)
+                    wait_s = 1;
+                timeout_ms = wait_s * 1000;
+            }
+        }
+        wait_for_events(&wfd, db_base, pidfd, timeout_ms);
     }
 
     if (was_active) {
-        const int64_t mono_now = presence_clock_seconds();
-        if (last_mono > 0) {
-            const int64_t gap = mono_now - last_mono;
-            if (gap > 0 && gap <= PRESENCE_GAP_SECONDS)
+        if (!t.session_broken && last_activity_mono > 0) {
+            const int64_t mono_now = presence_clock_seconds();
+            const int64_t gap = mono_now - last_activity_mono;
+            if (gap > 0 && gap <= idle_secs)
                 present += gap;
         }
         tracker_flush(&t, present, (int64_t)time(NULL));
     }
 
+    if (pidfd >= 0)
+        close(pidfd);
     if (wfd >= 0)
         close(wfd);
     tracker_close(&t);

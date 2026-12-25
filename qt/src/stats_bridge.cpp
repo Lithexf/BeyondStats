@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QGuiApplication>
 #include <QThread>
 #include <QTimer>
 #include <QUrl>
@@ -125,7 +126,27 @@ StatsBridge::StatsBridge(QObject *parent) : QObject(parent)
         if (!hasActiveDataWatch())
             checkDataModified();
     });
-    inversionTimer_->start(2000);
+    if (qGuiApp) {
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
+                [this](Qt::ApplicationState state) {
+                    if (state == Qt::ApplicationActive) {
+                        bool now = isScreenInverted();
+                        if (now != inverted_) {
+                            inverted_ = now;
+                            emit invertedChanged();
+                        }
+                        checkDataModified();
+                        if (inversionTimer_ && !inversionTimer_->isActive())
+                            inversionTimer_->start(2000);
+                    } else if (inversionTimer_) {
+                        inversionTimer_->stop();
+                    }
+                });
+        if (qGuiApp->applicationState() == Qt::ApplicationActive)
+            inversionTimer_->start(2000);
+    } else {
+        inversionTimer_->start(2000);
+    }
 }
 
 StatsBridge::~StatsBridge()

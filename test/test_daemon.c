@@ -297,6 +297,89 @@ int main(int argc, char **argv)
         assert(access(PIDFILE, F_OK) != 0);
     }
 
+    /* Test 4: Idle/lock auto-break (0 idle seconds credited, -shm ignored,
+     * infinite sleep after idle timeout, instant wake on next real DB write). */
+    unlink(STATS_DB_TEST);
+    unlink(STATS_DB_TEST "-wal");
+    unlink(STATS_DB_TEST "-shm");
+    unlink(EXPLORER_DB_TEST);
+    unlink(EXPLORER_DB_TEST "-shm");
+    {
+        sqlite3 *exp = NULL;
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        sql_exec(exp,
+                 "CREATE TABLE books_impl (id INTEGER PRIMARY KEY, title TEXT, author TEXT);"
+                 "CREATE TABLE files (book_id INTEGER, storageid INTEGER, fast_hash BLOB);"
+                 "CREATE TABLE books_settings (bookid INTEGER, profileid INTEGER,"
+                 " position TEXT, position_ts INTEGER, cpage INTEGER, npage INTEGER,"
+                 " opentime INTEGER, completed INTEGER, completed_ts INTEGER);");
+        long t0 = (long)time(NULL) - 700;
+        char sql[512];
+        snprintf(sql, sizeof sql,
+                 "INSERT INTO books_impl VALUES (8,'SleepBook','Author');"
+                 "INSERT INTO files VALUES (8,1,x'ccdd');"
+                 "INSERT INTO books_settings VALUES (8,1,'p',%ld,10,300,%ld,0,0);",
+                 t0, t0);
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+
+        assert(setenv("BEYONDSTATS_POLL_SECONDS", "1", 1) == 0);
+        assert(setenv("BEYONDSTATS_IDLE_SECONDS", "2", 1) == 0);
+        write_cmdline_args(MOCK_READER_PID, "/ebrmain/bin/eink-reader.app",
+                           "/mnt/ext1/books/sleep.epub");
+
+        pid_t d = spawn_daemon(argv[0]);
+        wait_for_pidfile();
+        usleep(500 * 1000); /* Initial observation of book 8 */
+
+        /* Spam -shm writes (simulating WAL shm touches): must be ignored and
+         * must NOT prevent the 2 s idle/lock timeout from firing. */
+        for (int i = 0; i < 6; ++i) {
+            FILE *shm = fopen(EXPLORER_DB_TEST "-shm", "wb");
+            assert(shm != NULL);
+            fputc('a' + i, shm);
+            assert(fclose(shm) == 0);
+            usleep(200 * 1000);
+        }
+        /* Wait past the 2 s idle timeout -> daemon breaks session with 0 idle
+         * seconds and drops into infinite sleep (poll timeout = -1). */
+        usleep(1800 * 1000);
+        assert(sql_q1(STATS_DB_TEST,
+                      "SELECT COUNT(*) FROM sessions WHERE book_id=8") == 1);
+        assert(sql_q1(STATS_DB_TEST,
+                      "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+                      " WHERE book_id=8") == 0);
+
+        /* Now simulate a real page turn while daemon is in infinite sleep:
+         * inotify must wake it and start a 2nd distinct session row. */
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        snprintf(sql, sizeof sql,
+                 "UPDATE books_settings SET position_ts=%ld, cpage=11 WHERE bookid=8;",
+                 t0 + 600);
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+
+        /* Wait for DEBOUNCE_SECONDS (2 s) + commit. */
+        long rows = 0;
+        for (int i = 0; i < 40; ++i) {
+            rows = sql_q1(STATS_DB_TEST,
+                          "SELECT COUNT(*) FROM sessions WHERE book_id=8");
+            if (rows >= 2)
+                break;
+            usleep(150 * 1000);
+        }
+        assert(rows == 2);
+
+        remove_cmdline(MOCK_READER_PID);
+        assert(stop_daemon() == 0);
+        int st = 0;
+        assert(waitpid(d, &st, 0) == d);
+        remove_cmdline(d);
+        assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+        unsetenv("BEYONDSTATS_IDLE_SECONDS");
+        unlink(EXPLORER_DB_TEST "-shm");
+    }
+
     puts("all daemon tests ok");
     return 0;
 }

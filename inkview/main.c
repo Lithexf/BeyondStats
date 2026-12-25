@@ -81,6 +81,7 @@ typedef struct {
     int dialog_scroll;
     int auto_update_scheduled;
     int data_watch_scheduled;
+    int ui_visible;
     int exiting;
     unsigned long long data_sig;
     int heatmap_scroll;
@@ -2132,8 +2133,10 @@ static unsigned long long compute_data_sig(void)
 
 static void poll_data_changes(void)
 {
-    if (app.exiting)
+    if (app.exiting || !app.ui_visible) {
+        app.data_watch_scheduled = 0;
         return;
+    }
     time_t now = time(NULL);
     struct tm local;
     localtime_r(&now, &local);
@@ -2166,8 +2169,10 @@ static void poll_data_changes(void)
             app.loaded_tab = -1;
         }
     }
-    if (!app.exiting)
+    if (!app.exiting && app.ui_visible)
         SetWeakTimer("beyondstats-data-watch", poll_data_changes, 2000);
+    else
+        app.data_watch_scheduled = 0;
 }
 
 static void automatic_update(void)
@@ -2452,7 +2457,13 @@ static int handler(int type, int par1, int par2)
         app.data_sig = compute_data_sig();
         return 1;
     }
-    if (type == EVT_SHOW || type == EVT_REPAINT) {
+    if (type == EVT_HIDE || type == EVT_BACKGROUND) {
+        app.ui_visible = 0;
+        app.data_watch_scheduled = 0;
+        return 1;
+    }
+    if (type == EVT_SHOW || type == EVT_FOREGROUND || type == EVT_REPAINT) {
+        app.ui_visible = 1;
         draw();
         if (!app.auto_update_scheduled) {
             app.auto_update_scheduled = 1;

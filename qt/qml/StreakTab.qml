@@ -160,7 +160,7 @@ Item {
         id: dayRolloverTimer
         interval: 60000
         repeat: true
-        running: tab.visible
+        running: tab.visible && Qt.application.state === Qt.ApplicationActive
         onTriggered: {
             var now = new Date();
             if (now.getFullYear() !== tab.yearNum

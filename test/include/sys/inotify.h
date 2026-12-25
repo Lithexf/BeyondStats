@@ -1,9 +1,8 @@
 #ifndef BEYONDSTATS_TEST_INOTIFY_H
 #define BEYONDSTATS_TEST_INOTIFY_H
 
-#include <fcntl.h>
+#include <errno.h>
 #include <stdint.h>
-#include <unistd.h>
 
 #define IN_NONBLOCK 0x01
 #define IN_CLOEXEC 0x02
@@ -22,29 +21,13 @@ struct inotify_event {
     char name[];
 };
 
-static int bs_inotify_write_fd = -1;
-
+/* Non-Linux host fallback (macOS): signal inotify unavailable so daemon.c
+ * exercises its clean timed-poll fallback instead of blocking on a dead pipe. */
 static inline int inotify_init1(int flags)
 {
-    int fds[2];
-    if (pipe(fds) != 0)
-        return -1;
-    if (flags & IN_NONBLOCK) {
-        int fl = fcntl(fds[0], F_GETFL, 0);
-        if (fl >= 0)
-            fcntl(fds[0], F_SETFL, fl | O_NONBLOCK);
-        fl = fcntl(fds[1], F_GETFL, 0);
-        if (fl >= 0)
-            fcntl(fds[1], F_SETFL, fl | O_NONBLOCK);
-    }
-    if (flags & IN_CLOEXEC) {
-        fcntl(fds[0], F_SETFD, FD_CLOEXEC);
-        fcntl(fds[1], F_SETFD, FD_CLOEXEC);
-    }
-    if (bs_inotify_write_fd >= 0)
-        close(bs_inotify_write_fd);
-    bs_inotify_write_fd = fds[1];
-    return fds[0];
+    (void)flags;
+    errno = ENOSYS;
+    return -1;
 }
 
 static inline int inotify_add_watch(int fd, const char *path, unsigned int mask)

@@ -24,9 +24,11 @@ UNAME_S := $(shell uname -s 2>/dev/null || echo Linux)
 ifeq ($(UNAME_S),Darwin)
 TEST_EXPORT_LDFLAGS := -Wl,-export_dynamic
 TEST_DL_LIBS :=
+TEST_DAEMON_INOTIFY_INC := -Itest/include
 else
 TEST_EXPORT_LDFLAGS := -rdynamic
 TEST_DL_LIBS := -ldl
+TEST_DAEMON_INOTIFY_INC :=
 endif
 TEST_SQLITE_LIBS := -lpthread -lm
 
@@ -61,7 +63,7 @@ test: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o
 	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_tracker test/test_tracker.c \
 	  src/tracker.c src/stats_db.c src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/test_tracker
-	$(CC) $(CFLAGS) -Itest/include -Isrc -Ivendor \
+	$(CC) $(CFLAGS) $(TEST_DAEMON_INOTIFY_INC) -Isrc -Ivendor \
 	  -DSTATS_DIR='"/tmp/bs_daemon_test"' \
 	  -DPIDFILE='"/tmp/bs_daemon_test/daemon.pid"' \
 	  -DLEGACY_PIDFILE='"/tmp/bs_daemon_test/legacy.pid"' \
