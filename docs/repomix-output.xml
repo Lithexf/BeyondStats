@@ -176,6 +176,135 @@ STUB(iv_get_default_font)
 STUB(iv_ipc_request)
 </file>
 
+<file path="qt/qml/PanelDialog.qml">
+import QtQuick
+import com.pocketbook.controls
+
+/* Modal panel in the firmware look: title row with X, content as children.
+ * Closes via X or a tap on the dimmed background. */
+Item {
+    id: dlg
+
+    anchors.fill: parent
+    visible: false
+    z: 10
+
+    property string title: ""
+    default property alias content: contentSlot.data
+    property alias footer: footerSlot.data
+    signal dismissed()
+
+    function dismiss() {
+        if (!visible)
+            return
+        visible = false
+        dismissed()
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: GlobalValues.defaultTextColor
+        opacity: 0.35
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: dlg.dismiss()
+        }
+    }
+
+    Rectangle {
+        anchors.centerIn: parent
+        width: Math.min(GlobalValues.defaultDialogWidth,
+                        dlg.width - Global.dp(40))
+        height: Math.min(
+            Global.dp(96) + contentSlot.implicitHeight
+            + (footerSlot.implicitHeight > 0
+               ? Global.dp(12) + footerSlot.implicitHeight : 0),
+            dlg.height - Global.dp(80))
+        color: GlobalValues.defaultBackgroundColor
+        border.width: GlobalValues.dialogBorderWidth
+        border.color: GlobalValues.defaultTextColor
+
+        MouseArea { anchors.fill: parent } // swallows taps inside the panel
+
+        Item {
+            id: titleBar
+
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.topMargin: Global.dp(16)
+            anchors.leftMargin: Global.dp(20)
+            anchors.rightMargin: Global.dp(20)
+            height: Global.dp(48)
+
+            StyledText {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                anchors.right: closeBox.left
+                styledFont: FontStyles.Heading4
+                color: GlobalValues.defaultTextColor
+                text: dlg.title
+                elide: Text.ElideRight
+            }
+
+            Item {
+                id: closeBox
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: Global.dp(48)
+                height: Global.dp(48)
+
+                StyledText {
+                    anchors.centerIn: parent
+                    styledFont: FontStyles.Heading4
+                    color: GlobalValues.defaultTextColor
+                    text: "X"
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: dlg.dismiss()
+                }
+            }
+        }
+
+        Flickable {
+            anchors.top: titleBar.bottom
+            anchors.topMargin: Global.dp(16)
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: footerSlot.top
+            anchors.leftMargin: Global.dp(20)
+            anchors.rightMargin: Global.dp(20)
+            anchors.bottomMargin: footerSlot.implicitHeight > 0
+                                  ? Global.dp(12) : 0
+            contentHeight: contentSlot.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            Column {
+                id: contentSlot
+                width: parent.width
+                spacing: Global.dp(12)
+            }
+        }
+
+        Column {
+            id: footerSlot
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: Global.dp(20)
+            anchors.rightMargin: Global.dp(20)
+            anchors.bottomMargin: Global.dp(16)
+            spacing: Global.dp(12)
+        }
+    }
+}
+</file>
+
 <file path="qt/qml/qmldir">
 singleton Tr 1.0 Tr.qml
 </file>
@@ -220,6 +349,102 @@ QtObject {
             return h + "h " + (m < 10 ? "0" : "") + m + "m";
         return de ? (m + " Min") : (m + " min");
     }
+}
+</file>
+
+<file path="qt/src/inkview_bridge.cpp">
+#include "inkview_bridge.h"
+
+#include <dlfcn.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#include <inkview.h>
+
+namespace {
+
+void *inkViewLibrary()
+{
+    static void *library = dlopen("libinkview.so", RTLD_LAZY | RTLD_LOCAL);
+    return library;
+}
+
+} // namespace
+
+ScreenSize openInkViewScreen()
+{
+    InitInkview(TASK_MAKEACTIVE);
+    return {ScreenWidth(), ScreenHeight(), PanelHeight()};
+}
+
+QString inkViewFontFamily()
+{
+    const char *family = iv_get_default_font(FONT_FAMILY);
+    return family != nullptr ? QString::fromUtf8(family) : QString();
+}
+
+QString inkViewLang()
+{
+    const char *lang = currentLang();
+    return lang != nullptr ? QString::fromUtf8(lang) : QString();
+}
+
+void rebootPocketBook()
+{
+    iv_ipc_request(MSG_REBOOT, 1, nullptr, 0, 0);
+}
+
+bool isScreenInverted()
+{
+    using GetScreenModeInversion = bool (*)();
+    static const GetScreenModeInversion getInversion = []() {
+        void *lib = inkViewLibrary();
+        return lib ? reinterpret_cast<GetScreenModeInversion>(
+                         dlsym(lib, "IvGetScreenModeInversion"))
+                   : nullptr;
+    }();
+    if (getInversion)
+        return getInversion();
+
+    static constexpr const char *kGlobalCfg = "/mnt/ext1/system/config/global.cfg";
+    static bool hasCached = false;
+    static bool cachedInverted = false;
+    static time_t cachedMtime = 0;
+    static off_t cachedSize = -1;
+
+    struct stat st {};
+    if (stat(kGlobalCfg, &st) != 0) {
+        hasCached = false;
+        cachedInverted = false;
+        cachedMtime = 0;
+        cachedSize = -1;
+        return false;
+    }
+    if (hasCached && st.st_mtime == cachedMtime && st.st_size == cachedSize)
+        return cachedInverted;
+
+    iconfig *cfg = OpenConfig(kGlobalCfg, nullptr);
+    if (!cfg)
+        return cachedInverted;
+    cachedInverted = ReadInt(cfg, "screen_mode_inverted", 0) != 0;
+    CloseConfigNoSave(cfg);
+    cachedMtime = st.st_mtime;
+    cachedSize = st.st_size;
+    hasCached = true;
+    return cachedInverted;
+}
+
+void enableScreenInversion()
+{
+    using SetAppCapability = void (*)(int);
+    static const SetAppCapability setCapability = []() {
+        void *lib = inkViewLibrary();
+        return lib ? reinterpret_cast<SetAppCapability>(
+                         dlsym(lib, "IvSetAppCapability"))
+                   : nullptr;
+    }();
+    if (setCapability)
+        setCapability(1); // APP_CAPABILITY_SUPPORT_SCREEN_INVERSION
 }
 </file>
 
@@ -615,228 +840,118 @@ SOFTWARE.
 </RCC>
 </file>
 
-<file path="qt/qml/PanelDialog.qml">
-import QtQuick
-import com.pocketbook.controls
+<file path="qt/src/main.cpp">
+#include <QByteArray>
+#include <QFile>
+#include <QFont>
+#include <QGuiApplication>
+#include <QImage>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickImageProvider>
+#include <QQuickWindow>
+#include <QString>
+#include <QTimer>
+#include <QUrl>
 
-/* Modal panel in the firmware look: title row with X, content as children.
- * Closes via X or a tap on the dimmed background. */
-Item {
-    id: dlg
-
-    anchors.fill: parent
-    visible: false
-    z: 10
-
-    property string title: ""
-    default property alias content: contentSlot.data
-    property alias footer: footerSlot.data
-    signal dismissed()
-
-    function dismiss() {
-        if (!visible)
-            return
-        visible = false
-        dismissed()
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        color: GlobalValues.defaultTextColor
-        opacity: 0.35
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: dlg.dismiss()
-        }
-    }
-
-    Rectangle {
-        anchors.centerIn: parent
-        width: Math.min(GlobalValues.defaultDialogWidth,
-                        dlg.width - Global.dp(40))
-        height: Math.min(
-            Global.dp(96) + contentSlot.implicitHeight
-            + (footerSlot.implicitHeight > 0
-               ? Global.dp(12) + footerSlot.implicitHeight : 0),
-            dlg.height - Global.dp(80))
-        color: GlobalValues.defaultBackgroundColor
-        border.width: GlobalValues.dialogBorderWidth
-        border.color: GlobalValues.defaultTextColor
-
-        MouseArea { anchors.fill: parent } // swallows taps inside the panel
-
-        Item {
-            id: titleBar
-
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.topMargin: Global.dp(16)
-            anchors.leftMargin: Global.dp(20)
-            anchors.rightMargin: Global.dp(20)
-            height: Global.dp(48)
-
-            StyledText {
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
-                anchors.right: closeBox.left
-                styledFont: FontStyles.Heading4
-                color: GlobalValues.defaultTextColor
-                text: dlg.title
-                elide: Text.ElideRight
-            }
-
-            Item {
-                id: closeBox
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: Global.dp(48)
-                height: Global.dp(48)
-
-                StyledText {
-                    anchors.centerIn: parent
-                    styledFont: FontStyles.Heading4
-                    color: GlobalValues.defaultTextColor
-                    text: "X"
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: dlg.dismiss()
-                }
-            }
-        }
-
-        Flickable {
-            anchors.top: titleBar.bottom
-            anchors.topMargin: Global.dp(16)
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: footerSlot.top
-            anchors.leftMargin: Global.dp(20)
-            anchors.rightMargin: Global.dp(20)
-            anchors.bottomMargin: footerSlot.implicitHeight > 0
-                                  ? Global.dp(12) : 0
-            contentHeight: contentSlot.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-
-            Column {
-                id: contentSlot
-                width: parent.width
-                spacing: Global.dp(12)
-            }
-        }
-
-        Column {
-            id: footerSlot
-
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.leftMargin: Global.dp(20)
-            anchors.rightMargin: Global.dp(20)
-            anchors.bottomMargin: Global.dp(16)
-            spacing: Global.dp(12)
-        }
-    }
-}
-</file>
-
-<file path="qt/src/inkview_bridge.cpp">
 #include "inkview_bridge.h"
-
-#include <dlfcn.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-
-#include <inkview.h>
+#include "installer.h"
+#include "stats_bridge.h"
 
 namespace {
 
-void *inkViewLibrary()
+constexpr const char *kPluginPath = "/ebrmain/plugins";
+constexpr const char *kQmlPath = "/ebrmain/qml";
+constexpr const char *kPlatformName = "pocketbook2";
+constexpr const char *kSceneUrl = "qrc:/main.qml";
+
+void selectPlatformPlugin()
 {
-    static void *library = dlopen("libinkview.so", RTLD_LAZY | RTLD_LOCAL);
-    return library;
+    if (qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH"))
+        qputenv("QT_PLUGIN_PATH", QByteArray(kPluginPath));
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", QByteArray(kPlatformName));
 }
+
+class InvertedCoverProvider final : public QQuickImageProvider {
+public:
+    InvertedCoverProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+
+    QImage requestImage(const QString &id, QSize *size,
+                        const QSize &requestedSize) override
+    {
+        if (id.isEmpty())
+            return {};
+        const QString url = QUrl::fromPercentEncoding(id.toUtf8());
+        const QString localFile = QUrl(url).toLocalFile();
+        if (localFile.isEmpty())
+            return {};
+        QImage image(localFile);
+        if (image.isNull())
+            return {};
+        if (size)
+            *size = image.size();
+        if (requestedSize.width() > 0 && requestedSize.height() > 0) {
+            image = image.scaled(requestedSize, Qt::KeepAspectRatio,
+                                 Qt::SmoothTransformation);
+        } else if (requestedSize.width() > 0) {
+            image = image.scaledToWidth(requestedSize.width(),
+                                        Qt::SmoothTransformation);
+        } else if (requestedSize.height() > 0) {
+            image = image.scaledToHeight(requestedSize.height(),
+                                         Qt::SmoothTransformation);
+        }
+        image.invertPixels();
+        return image;
+    }
+};
 
 } // namespace
 
-ScreenSize openInkViewScreen()
+int main(int argc, char *argv[])
 {
-    InitInkview(TASK_MAKEACTIVE);
-    return {ScreenWidth(), ScreenHeight(), PanelHeight()};
-}
+    selectPlatformPlugin();
+    QCoreApplication::setSetuidAllowed(true);
 
-QString inkViewFontFamily()
-{
-    const char *family = iv_get_default_font(FONT_FAMILY);
-    return family != nullptr ? QString::fromUtf8(family) : QString();
-}
+    const ScreenSize screen = openInkViewScreen();
+    enableScreenInversion();
 
-QString inkViewLang()
-{
-    const char *lang = currentLang();
-    return lang != nullptr ? QString::fromUtf8(lang) : QString();
-}
+    // Register the launcher icon, refreshing it if this build ships a new one.
+    ensureRegistered();
 
-void rebootPocketBook()
-{
-    iv_ipc_request(MSG_REBOOT, 1, nullptr, 0, 0);
-}
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
 
-bool isScreenInverted()
-{
-    using GetScreenModeInversion = bool (*)();
-    static const GetScreenModeInversion getInversion = []() {
-        void *lib = inkViewLibrary();
-        return lib ? reinterpret_cast<GetScreenModeInversion>(
-                         dlsym(lib, "IvGetScreenModeInversion"))
-                   : nullptr;
-    }();
-    if (getInversion)
-        return getInversion();
+    QGuiApplication app(argc, argv);
 
-    static constexpr const char *kGlobalCfg = "/mnt/ext1/system/config/global.cfg";
-    static bool hasCached = false;
-    static bool cachedInverted = false;
-    static time_t cachedMtime = 0;
-    static off_t cachedSize = -1;
+    const QString fontFamily = inkViewFontFamily();
+    if (!fontFamily.isEmpty())
+        QGuiApplication::setFont(QFont(fontFamily));
 
-    struct stat st {};
-    if (stat(kGlobalCfg, &st) != 0) {
-        hasCached = false;
-        cachedInverted = false;
-        cachedMtime = 0;
-        cachedSize = -1;
-        return false;
+    StatsBridge stats;
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("inverted-cover"),
+                            new InvertedCoverProvider);
+    engine.addImportPath(QString::fromUtf8(kQmlPath));
+    engine.rootContext()->setContextProperty(QStringLiteral("stats"), &stats);
+    engine.rootContext()->setContextProperty(QStringLiteral("deviceLang"),
+                                              inkViewLang());
+    engine.rootContext()->setContextProperty(QStringLiteral("screenW"), screen.width);
+    engine.rootContext()->setContextProperty(QStringLiteral("screenH"), screen.height);
+    engine.rootContext()->setContextProperty(QStringLiteral("panelH"), screen.panelHeight);
+
+    engine.load(QUrl(QString::fromUtf8(kSceneUrl)));
+    if (engine.rootObjects().isEmpty())
+        return 1;
+
+    const QByteArray readyPath = qgetenv("BEYONDSTATS_READY_FILE");
+    if (!readyPath.isEmpty()) {
+        QFile ready(QString::fromUtf8(readyPath));
+        if (ready.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            ready.close();
     }
-    if (hasCached && st.st_mtime == cachedMtime && st.st_size == cachedSize)
-        return cachedInverted;
-
-    iconfig *cfg = OpenConfig(kGlobalCfg, nullptr);
-    if (!cfg)
-        return cachedInverted;
-    cachedInverted = ReadInt(cfg, "screen_mode_inverted", 0) != 0;
-    CloseConfigNoSave(cfg);
-    cachedMtime = st.st_mtime;
-    cachedSize = st.st_size;
-    hasCached = true;
-    return cachedInverted;
-}
-
-void enableScreenInversion()
-{
-    using SetAppCapability = void (*)(int);
-    static const SetAppCapability setCapability = []() {
-        void *lib = inkViewLibrary();
-        return lib ? reinterpret_cast<SetAppCapability>(
-                         dlsym(lib, "IvSetAppCapability"))
-                   : nullptr;
-    }();
-    if (setCapability)
-        setCapability(1); // APP_CAPABILITY_SUPPORT_SCREEN_INVERSION
+    QTimer::singleShot(750, &stats, &StatsBridge::automaticUpdate);
+    return app.exec();
 }
 </file>
 
@@ -1147,6 +1262,312 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 </file>
 
+<file path="qt/qml/CalendarTab.qml">
+import QtQuick
+import com.pocketbook.controls
+import "."
+
+Item {
+    id: tab
+
+    property int year: new Date().getFullYear()
+    property int month: new Date().getMonth() + 1
+    property var m: ({ ndays: 30, firstWeekday: 0, days: [] })
+    property int thisYear: new Date().getFullYear()
+    property int thisMonth: new Date().getMonth() + 1
+    readonly property bool canGoBack: year > 1970 || (year === 1970 && month > 1)
+    readonly property bool canAdvance: year < thisYear
+                                       || (year === thisYear
+                                           && month < thisMonth)
+    readonly property bool hasError: stats.lastError !== ""
+
+    readonly property var monthNames: Tr.monthsFull
+
+    signal daySelected(int year, int month, int day, string title, var entry)
+
+    function refresh() {
+        var now = new Date();
+        thisYear = now.getFullYear();
+        thisMonth = now.getMonth() + 1;
+        var data = stats.month(year, month);
+        if (data && typeof data === "object" && (data.ndays || 0) > 0)
+            m = data;
+    }
+
+    function shiftMonth(delta) {
+        if (delta > 0 && !canAdvance)
+            return;
+        if (delta < 0 && !canGoBack)
+            return;
+        var mo = month + delta;
+        var y = year;
+        if (mo < 1) { mo = 12; y--; }
+        if (mo > 12) { mo = 1; y++; }
+        if (y < 1970)
+            return;
+        month = mo;
+        year = y;
+        refresh();
+    }
+
+    Component.onCompleted: if (visible) refresh()
+    onVisibleChanged: if (visible) refresh()
+
+    Connections {
+        target: stats
+        function onDataChanged() {
+            if (tab.visible)
+                tab.refresh();
+        }
+    }
+
+    readonly property int rows: Math.max(
+        1, Math.ceil(((m.firstWeekday || 0) + (m.ndays || 0)) / 7))
+    readonly property real sideMargin: GlobalValues.defaultViewSideMargin
+
+    // Month row with large paging zones
+    Item {
+        id: monthRow
+
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: GlobalValues.defaultListItemHeight
+
+        StyledText {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: tab.sideMargin
+            styledFont: FontStyles.Heading3
+            color: GlobalValues.defaultTextColor
+            opacity: tab.canGoBack ? 1.0 : 0.3
+            text: "‹"
+        }
+
+        StyledText {
+            anchors.centerIn: parent
+            styledFont: FontStyles.Heading4
+            color: GlobalValues.defaultTextColor
+            text: tab.monthNames[tab.month - 1] + " " + tab.year
+        }
+
+        StyledText {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: tab.sideMargin
+            styledFont: FontStyles.Heading3
+            color: GlobalValues.defaultTextColor
+            opacity: tab.canAdvance ? 1.0 : 0.3
+            text: "›"
+        }
+
+        MouseArea {
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: parent.width / 3
+            enabled: tab.canGoBack
+            onClicked: tab.shiftMonth(-1)
+        }
+
+        MouseArea {
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: parent.width / 3
+            enabled: tab.canAdvance
+            onClicked: tab.shiftMonth(1)
+        }
+    }
+
+    Column {
+        visible: tab.hasError
+        anchors.centerIn: parent
+        width: parent.width - 2 * tab.sideMargin
+        spacing: Global.dp(8)
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.Heading4
+            color: GlobalValues.defaultTextColor
+            wrapMode: Text.Wrap
+            text: Tr.t("Statistiken konnten nicht geladen werden",
+                       "Could not load statistics")
+        }
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.BodyS
+            color: GlobalValues.defaultDisabledTextColor
+            wrapMode: Text.Wrap
+            text: stats.lastError
+        }
+    }
+
+    // Weekday headers
+    Row {
+        id: weekdayRow
+        visible: !tab.hasError
+
+        anchors.top: monthRow.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: tab.sideMargin
+        anchors.rightMargin: tab.sideMargin
+        height: Global.dp(30)
+
+        Repeater {
+            model: Tr.weekdaysShort
+
+            Item {
+                required property string modelData
+                width: parent.width / 7
+                height: parent.height
+
+                StyledText {
+                    anchors.centerIn: parent
+                    styledFont: FontStyles.BodyS
+                    color: GlobalValues.defaultDisabledTextColor
+                    text: modelData
+                }
+            }
+        }
+    }
+
+    function fmtHM(secs) { return Tr.fmtHM(secs); }
+
+    function openDay(day, entry) {
+        var dateLabel = Tr.de
+            ? (day + ". " + monthNames[month - 1])
+            : (monthNames[month - 1] + " " + day);
+        daySelected(year, month, day, dateLabel + "  ·  " + fmtHM(entry.secs), entry);
+    }
+
+    // Grid: the cover of the most-read book per reading day
+    Item {
+        id: grid
+        visible: !tab.hasError
+
+        anchors.top: weekdayRow.bottom
+        anchors.topMargin: Global.dp(6)
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Global.dp(16)
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: tab.sideMargin
+        anchors.rightMargin: tab.sideMargin
+
+        readonly property real cw: width / 7
+        readonly property real ch: height / tab.rows
+
+        Repeater {
+            model: tab.m.ndays
+
+            Rectangle {
+                id: cell
+
+                required property int index
+
+                readonly property int day: index + 1
+                readonly property int cellIdx: tab.m.firstWeekday + index
+                readonly property var entry: (tab.m.days || [])[index]
+                                             || ({ secs: 0, books: [] })
+                readonly property var topBook: (entry.books || [])[0] || null
+
+                x: (cellIdx % 7) * grid.cw
+                y: Math.floor(cellIdx / 7) * grid.ch
+                width: grid.cw
+                height: grid.ch
+                color: "transparent"
+                border.width: 1
+                border.color: GlobalValues.defaultBorderColor
+
+                StyledText {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.margins: Global.dp(5)
+                    styledFont: FontStyles.BodyS
+                    color: GlobalValues.defaultTextColor
+                    text: cell.day
+                }
+
+                // Cover: full cell height, out to the right edge; the left
+                // keeps room for the day number.
+                Item {
+                    id: coverBox
+
+                    visible: cell.topBook !== null
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.right: parent.right
+                    anchors.margins: Global.dp(3)
+                    anchors.leftMargin: 0
+                    width: grid.cw - Global.dp(30)
+
+                    Image {
+                        id: coverImg
+                        readonly property string coverUrl:
+                            cell.topBook ? (cell.topBook.coverUrl || "") : ""
+                        anchors.fill: parent
+                        source: coverUrl !== ""
+                                ? (stats.inverted
+                                   ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
+                                   : coverUrl)
+                                : ""
+                        visible: coverUrl !== "" && status === Image.Ready
+                        fillMode: Image.PreserveAspectFit
+                        horizontalAlignment: Image.AlignRight
+                    }
+
+                    Rectangle {
+                        visible: !coverImg.visible
+                        anchors.fill: parent
+                        color: "transparent"
+                        border.width: 1
+                        border.color: GlobalValues.defaultBorderColor
+
+                        StyledText {
+                            anchors.centerIn: parent
+                            styledFont: FontStyles.BodyLBold
+                            color: GlobalValues.defaultDisabledTextColor
+                            text: cell.topBook
+                                  ? (cell.topBook.title || "?").charAt(0) : ""
+                        }
+                    }
+
+                    // "+n" when several books on that day
+                    Rectangle {
+                        visible: (cell.entry.books || []).length > 1
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: -Global.dp(4)
+                        width: Global.dp(26)
+                        height: Global.dp(26)
+                        radius: width / 2
+                        color: GlobalValues.defaultTextColor
+
+                        StyledText {
+                            anchors.centerIn: parent
+                            styledFont: FontStyles.BodyXS
+                            color: GlobalValues.defaultBackgroundColor
+                            text: "+" + ((cell.entry.books || []).length - 1)
+                        }
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: (cell.entry.secs || 0) > 0
+                    onClicked: tab.openDay(cell.day, cell.entry)
+                }
+            }
+        }
+    }
+}
+</file>
+
 <file path="qt/src/installer.h">
 #pragma once
 
@@ -1169,121 +1590,6 @@ void ensureRegistered();
  * reader so another default reader remains untouched. */
 AutostartStatus autostartStatus();
 AutostartStatus setAutostartEnabled(bool enabled);
-</file>
-
-<file path="qt/src/main.cpp">
-#include <QByteArray>
-#include <QFile>
-#include <QFont>
-#include <QGuiApplication>
-#include <QImage>
-#include <QQmlApplicationEngine>
-#include <QQmlContext>
-#include <QQuickImageProvider>
-#include <QQuickWindow>
-#include <QString>
-#include <QTimer>
-#include <QUrl>
-
-#include "inkview_bridge.h"
-#include "installer.h"
-#include "stats_bridge.h"
-
-namespace {
-
-constexpr const char *kPluginPath = "/ebrmain/plugins";
-constexpr const char *kQmlPath = "/ebrmain/qml";
-constexpr const char *kPlatformName = "pocketbook2";
-constexpr const char *kSceneUrl = "qrc:/main.qml";
-
-void selectPlatformPlugin()
-{
-    if (qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH"))
-        qputenv("QT_PLUGIN_PATH", QByteArray(kPluginPath));
-    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-        qputenv("QT_QPA_PLATFORM", QByteArray(kPlatformName));
-}
-
-class InvertedCoverProvider final : public QQuickImageProvider {
-public:
-    InvertedCoverProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
-
-    QImage requestImage(const QString &id, QSize *size,
-                        const QSize &requestedSize) override
-    {
-        if (id.isEmpty())
-            return {};
-        const QString url = QUrl::fromPercentEncoding(id.toUtf8());
-        const QString localFile = QUrl(url).toLocalFile();
-        if (localFile.isEmpty())
-            return {};
-        QImage image(localFile);
-        if (image.isNull())
-            return {};
-        if (size)
-            *size = image.size();
-        if (requestedSize.width() > 0 && requestedSize.height() > 0) {
-            image = image.scaled(requestedSize, Qt::KeepAspectRatio,
-                                 Qt::SmoothTransformation);
-        } else if (requestedSize.width() > 0) {
-            image = image.scaledToWidth(requestedSize.width(),
-                                        Qt::SmoothTransformation);
-        } else if (requestedSize.height() > 0) {
-            image = image.scaledToHeight(requestedSize.height(),
-                                         Qt::SmoothTransformation);
-        }
-        image.invertPixels();
-        return image;
-    }
-};
-
-} // namespace
-
-int main(int argc, char *argv[])
-{
-    selectPlatformPlugin();
-    QCoreApplication::setSetuidAllowed(true);
-
-    const ScreenSize screen = openInkViewScreen();
-    enableScreenInversion();
-
-    // Register the launcher icon, refreshing it if this build ships a new one.
-    ensureRegistered();
-
-    QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
-
-    QGuiApplication app(argc, argv);
-
-    const QString fontFamily = inkViewFontFamily();
-    if (!fontFamily.isEmpty())
-        QGuiApplication::setFont(QFont(fontFamily));
-
-    StatsBridge stats;
-
-    QQmlApplicationEngine engine;
-    engine.addImageProvider(QStringLiteral("inverted-cover"),
-                            new InvertedCoverProvider);
-    engine.addImportPath(QString::fromUtf8(kQmlPath));
-    engine.rootContext()->setContextProperty(QStringLiteral("stats"), &stats);
-    engine.rootContext()->setContextProperty(QStringLiteral("deviceLang"),
-                                              inkViewLang());
-    engine.rootContext()->setContextProperty(QStringLiteral("screenW"), screen.width);
-    engine.rootContext()->setContextProperty(QStringLiteral("screenH"), screen.height);
-    engine.rootContext()->setContextProperty(QStringLiteral("panelH"), screen.panelHeight);
-
-    engine.load(QUrl(QString::fromUtf8(kSceneUrl)));
-    if (engine.rootObjects().isEmpty())
-        return 1;
-
-    const QByteArray readyPath = qgetenv("BEYONDSTATS_READY_FILE");
-    if (!readyPath.isEmpty()) {
-        QFile ready(QString::fromUtf8(readyPath));
-        if (ready.open(QIODevice::WriteOnly | QIODevice::Truncate))
-            ready.close();
-    }
-    QTimer::singleShot(750, &stats, &StatsBridge::automaticUpdate);
-    return app.exec();
-}
 </file>
 
 <file path="src/app_icons.h">
@@ -2622,312 +2928,6 @@ When Wi-Fi is available, BeyondStats checks GitHub for newer releases
 and shows a notification popup; install future updates manually via USB.
 </file>
 
-<file path="qt/qml/CalendarTab.qml">
-import QtQuick
-import com.pocketbook.controls
-import "."
-
-Item {
-    id: tab
-
-    property int year: new Date().getFullYear()
-    property int month: new Date().getMonth() + 1
-    property var m: ({ ndays: 30, firstWeekday: 0, days: [] })
-    property int thisYear: new Date().getFullYear()
-    property int thisMonth: new Date().getMonth() + 1
-    readonly property bool canGoBack: year > 1970 || (year === 1970 && month > 1)
-    readonly property bool canAdvance: year < thisYear
-                                       || (year === thisYear
-                                           && month < thisMonth)
-    readonly property bool hasError: stats.lastError !== ""
-
-    readonly property var monthNames: Tr.monthsFull
-
-    signal daySelected(int year, int month, int day, string title, var entry)
-
-    function refresh() {
-        var now = new Date();
-        thisYear = now.getFullYear();
-        thisMonth = now.getMonth() + 1;
-        var data = stats.month(year, month);
-        if (data && typeof data === "object" && (data.ndays || 0) > 0)
-            m = data;
-    }
-
-    function shiftMonth(delta) {
-        if (delta > 0 && !canAdvance)
-            return;
-        if (delta < 0 && !canGoBack)
-            return;
-        var mo = month + delta;
-        var y = year;
-        if (mo < 1) { mo = 12; y--; }
-        if (mo > 12) { mo = 1; y++; }
-        if (y < 1970)
-            return;
-        month = mo;
-        year = y;
-        refresh();
-    }
-
-    Component.onCompleted: if (visible) refresh()
-    onVisibleChanged: if (visible) refresh()
-
-    Connections {
-        target: stats
-        function onDataChanged() {
-            if (tab.visible)
-                tab.refresh();
-        }
-    }
-
-    readonly property int rows: Math.max(
-        1, Math.ceil(((m.firstWeekday || 0) + (m.ndays || 0)) / 7))
-    readonly property real sideMargin: GlobalValues.defaultViewSideMargin
-
-    // Month row with large paging zones
-    Item {
-        id: monthRow
-
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: GlobalValues.defaultListItemHeight
-
-        StyledText {
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.left: parent.left
-            anchors.leftMargin: tab.sideMargin
-            styledFont: FontStyles.Heading3
-            color: GlobalValues.defaultTextColor
-            opacity: tab.canGoBack ? 1.0 : 0.3
-            text: "‹"
-        }
-
-        StyledText {
-            anchors.centerIn: parent
-            styledFont: FontStyles.Heading4
-            color: GlobalValues.defaultTextColor
-            text: tab.monthNames[tab.month - 1] + " " + tab.year
-        }
-
-        StyledText {
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.right: parent.right
-            anchors.rightMargin: tab.sideMargin
-            styledFont: FontStyles.Heading3
-            color: GlobalValues.defaultTextColor
-            opacity: tab.canAdvance ? 1.0 : 0.3
-            text: "›"
-        }
-
-        MouseArea {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: parent.width / 3
-            enabled: tab.canGoBack
-            onClicked: tab.shiftMonth(-1)
-        }
-
-        MouseArea {
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: parent.width / 3
-            enabled: tab.canAdvance
-            onClicked: tab.shiftMonth(1)
-        }
-    }
-
-    Column {
-        visible: tab.hasError
-        anchors.centerIn: parent
-        width: parent.width - 2 * tab.sideMargin
-        spacing: Global.dp(8)
-
-        StyledText {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            styledFont: FontStyles.Heading4
-            color: GlobalValues.defaultTextColor
-            wrapMode: Text.Wrap
-            text: Tr.t("Statistiken konnten nicht geladen werden",
-                       "Could not load statistics")
-        }
-
-        StyledText {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            styledFont: FontStyles.BodyS
-            color: GlobalValues.defaultDisabledTextColor
-            wrapMode: Text.Wrap
-            text: stats.lastError
-        }
-    }
-
-    // Weekday headers
-    Row {
-        id: weekdayRow
-        visible: !tab.hasError
-
-        anchors.top: monthRow.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: tab.sideMargin
-        anchors.rightMargin: tab.sideMargin
-        height: Global.dp(30)
-
-        Repeater {
-            model: Tr.weekdaysShort
-
-            Item {
-                required property string modelData
-                width: parent.width / 7
-                height: parent.height
-
-                StyledText {
-                    anchors.centerIn: parent
-                    styledFont: FontStyles.BodyS
-                    color: GlobalValues.defaultDisabledTextColor
-                    text: modelData
-                }
-            }
-        }
-    }
-
-    function fmtHM(secs) { return Tr.fmtHM(secs); }
-
-    function openDay(day, entry) {
-        var dateLabel = Tr.de
-            ? (day + ". " + monthNames[month - 1])
-            : (monthNames[month - 1] + " " + day);
-        daySelected(year, month, day, dateLabel + "  ·  " + fmtHM(entry.secs), entry);
-    }
-
-    // Grid: the cover of the most-read book per reading day
-    Item {
-        id: grid
-        visible: !tab.hasError
-
-        anchors.top: weekdayRow.bottom
-        anchors.topMargin: Global.dp(6)
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: Global.dp(16)
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: tab.sideMargin
-        anchors.rightMargin: tab.sideMargin
-
-        readonly property real cw: width / 7
-        readonly property real ch: height / tab.rows
-
-        Repeater {
-            model: tab.m.ndays
-
-            Rectangle {
-                id: cell
-
-                required property int index
-
-                readonly property int day: index + 1
-                readonly property int cellIdx: tab.m.firstWeekday + index
-                readonly property var entry: (tab.m.days || [])[index]
-                                             || ({ secs: 0, books: [] })
-                readonly property var topBook: (entry.books || [])[0] || null
-
-                x: (cellIdx % 7) * grid.cw
-                y: Math.floor(cellIdx / 7) * grid.ch
-                width: grid.cw
-                height: grid.ch
-                color: "transparent"
-                border.width: 1
-                border.color: GlobalValues.defaultBorderColor
-
-                StyledText {
-                    anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.margins: Global.dp(5)
-                    styledFont: FontStyles.BodyS
-                    color: GlobalValues.defaultTextColor
-                    text: cell.day
-                }
-
-                // Cover: full cell height, out to the right edge; the left
-                // keeps room for the day number.
-                Item {
-                    id: coverBox
-
-                    visible: cell.topBook !== null
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    anchors.right: parent.right
-                    anchors.margins: Global.dp(3)
-                    anchors.leftMargin: 0
-                    width: grid.cw - Global.dp(30)
-
-                    Image {
-                        id: coverImg
-                        readonly property string coverUrl:
-                            cell.topBook ? (cell.topBook.coverUrl || "") : ""
-                        anchors.fill: parent
-                        source: coverUrl !== ""
-                                ? (stats.inverted
-                                   ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
-                                   : coverUrl)
-                                : ""
-                        visible: coverUrl !== "" && status === Image.Ready
-                        fillMode: Image.PreserveAspectFit
-                        horizontalAlignment: Image.AlignRight
-                    }
-
-                    Rectangle {
-                        visible: !coverImg.visible
-                        anchors.fill: parent
-                        color: "transparent"
-                        border.width: 1
-                        border.color: GlobalValues.defaultBorderColor
-
-                        StyledText {
-                            anchors.centerIn: parent
-                            styledFont: FontStyles.BodyLBold
-                            color: GlobalValues.defaultDisabledTextColor
-                            text: cell.topBook
-                                  ? (cell.topBook.title || "?").charAt(0) : ""
-                        }
-                    }
-
-                    // "+n" when several books on that day
-                    Rectangle {
-                        visible: (cell.entry.books || []).length > 1
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.margins: -Global.dp(4)
-                        width: Global.dp(26)
-                        height: Global.dp(26)
-                        radius: width / 2
-                        color: GlobalValues.defaultTextColor
-
-                        StyledText {
-                            anchors.centerIn: parent
-                            styledFont: FontStyles.BodyXS
-                            color: GlobalValues.defaultBackgroundColor
-                            text: "+" + ((cell.entry.books || []).length - 1)
-                        }
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: (cell.entry.secs || 0) > 0
-                    onClicked: tab.openDay(cell.day, cell.entry)
-                }
-            }
-        }
-    }
-}
-</file>
-
 <file path="qt/qml/CompletedTab.qml">
 import QtQuick
 import com.pocketbook.controls
@@ -3112,471 +3112,6 @@ Item {
         }
     }
 }
-</file>
-
-<file path="src/db_util.h">
-#ifndef DB_UTIL_H
-#define DB_UTIL_H
-
-#include "bs_validate.h"
-
-#include <sqlite3.h>
-#include <string.h>
-
-/* Shared, internal helpers for the read-only firmware database and ISO dates. */
-
-static inline int bs_is_leap_year(int year)
-{
-    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-}
-
-static inline int bs_days_in_month(int year, int month)
-{
-    static const unsigned char days[] =
-        {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    if (month < 1 || month > 12)
-        return 0;
-    return days[month - 1] + (month == 2 && bs_is_leap_year(year));
-}
-
-/* Parse a strict, calendar-valid YYYY-MM-DD date. */
-static inline int bs_parse_date(const char *text, int *year, int *month,
-                                int *day)
-{
-    if (!text)
-        return 0;
-    return bs_parse_date_strict(text, strlen(text), year, month, day);
-}
-
-/* Always open the firmware library briefly and read-only. */
-static inline sqlite3 *bs_open_explorer(const char *path)
-{
-    sqlite3 *db = NULL;
-    if (!path || !*path
-        || sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
-        if (db)
-            sqlite3_close(db);
-        return NULL;
-    }
-    sqlite3_busy_timeout(db, 5000);
-    return db;
-}
-
-#endif
-</file>
-
-<file path="src/tracker.h">
-#ifndef TRACKER_H
-#define TRACKER_H
-
-#include <stdint.h>
-#include <sqlite3.h>
-
-#define POLL_SECONDS 30
-/* Ceiling on what one page of reading may be worth, borrowed from the
- * winst0niuss fork. Presence alone cannot tell reading from a book lying open
- * on an awake device; the pages actually turned can. Loose on purpose: the
- * measured pace is 90-103 s a page, so this never bites during real reading and
- * only caps the pathological case. */
-#define SECONDS_PER_PAGE_CAP 300
-/* How long a gap between two daemon loops may be and still count as the daemon
- * having been continuously present. Reading time is the sum of such gaps. The
- * device suspends between page turns, so while a page is being read the loop
- * only comes round at the next page turn: the gap IS the time spent on that
- * page. It therefore matches the per-page ceiling -- any page read within
- * 5 minutes counts in full (the measured pace is 90-103 s a page; the former
- * 120 s limit dropped every slower page entirely). Longer gaps are treated as
- * the reader having walked away / locked the device and are not credited. */
-#define PRESENCE_GAP_SECONDS SECONDS_PER_PAGE_CAP
-/* Ceiling on single-tick page delta contribution to cur_row_moved so TOC jumps
- * do not inflate the page-time budget. */
-#define MAX_PAGES_PER_TICK 20
-/* Settle time after a library write before reading it back; also breaks the
- * self-trigger loop our own read would otherwise cause. */
-#define DEBOUNCE_SECONDS 2
-
-/* Latest reading state from the firmware DB (explorer-3.db). */
-typedef struct {
-    int64_t bookid;
-    int64_t opentime;    /* session start (last open) */
-    int64_t position_ts; /* last position update */
-    int cpage, npage, completed;
-    int64_t completed_ts;
-    char title[256];
-    char author[256];
-    char cover[128];     /* "<storageid><hex-fast_hash>" or "" */
-} pb_state;
-
-typedef struct {
-    sqlite3 *stats;
-    const char *explorer_path;
-    int64_t cur_book, cur_open, cur_pos_ts;
-    int64_t cur_row_base;    /* active_seconds the row already had when adopted */
-    int64_t cur_row_present; /* presence total when the row was adopted */
-    int64_t cur_last_present;/* presence total at the last persisted endpoint */
-    int64_t cur_budget_used; /* page-budget seconds assigned to earlier day rows */
-    int cur_row_moved;       /* pages moved since, as distance -- back counts too */
-    int cur_pages_last;      /* last cpage seen, to measure that distance */
-    int64_t cur_row_start;   /* start_time of the row we currently write to */
-    int64_t cur_activity_ts; /* latest wall-clock reading activity timestamp */
-    int session_broken;      /* 1 after an idle/sleep break (> PRESENCE_GAP_SECONDS) */
-    int has_last_book;
-    pb_state last_book;      /* cached last upserted book metadata to avoid idle writes */
-} tracker;
-
-/* Opens/creates our own stats DB. 0 = ok. */
-int tracker_init(tracker *t, const char *stats_path, const char *explorer_path);
-/* Opens an already-initialized stats DB read-only without any write lock. 0 = ok. */
-int tracker_open_readonly(tracker *t, const char *stats_path, const char *explorer_path);
-/* Reads the most recently opened book state. 0 = ok, 1 = no book, <0 = error. */
-int tracker_read_state(const char *explorer_path, pb_state *out);
-/* Backfills sessions created while no daemon was running. */
-int tracker_recover(tracker *t);
-/* One poll tick. present is the daemon's own cumulative count of seconds it was
- * demonstrably running (see PRESENCE_GAP_SECONDS). The firmware's endpoints
- * span standby as well as reading and cannot tell them apart, so the session's
- * time comes from this counter rather than from the endpoints. */
-int tracker_observe(tracker *t, const pb_state *s, int64_t present);
-/* Writes the current session through end_time. Call before any code path that
- * would lose the in-memory presence counter (book switch, daemon exit). Safe
- * to call when no session is active. */
-void tracker_flush(tracker *t, int64_t present, int64_t end_time);
-/* Records verified reader CPU page-turn activity while eink-reader buffers
- * explorer-3.db writes in RAM until book close. Keeps the page-time budget in
- * sync with active reading, checkpoints periodically (>= 60 s) with zero idle
- * writes, and starts a fresh session row if resuming after a >5 min break.
- * Returns 2 if persisted to DB, 1 if noted in memory, 0 if no active book,
- * or -1 on SQLite error. */
-int tracker_note_activity(tracker *t, int64_t present, int64_t wall_now);
-/* Flushes and ends the current session after a long idle/sleep gap while the
- * reader stayed open, so subsequent reading starts a new session row. */
-void tracker_break_session(tracker *t, int64_t present);
-/* Clears active in-memory session tracking (e.g. after reader closes). */
-void tracker_clear_active(tracker *t);
-void tracker_close(tracker *t);
-
-#endif
-</file>
-
-<file path="src/updater.h">
-#ifndef UPDATER_H
-#define UPDATER_H
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-enum {
-    BS_UPDATE_CURRENT = 0,
-    BS_UPDATE_AVAILABLE = 1,
-    BS_UPDATE_ERR_NETWORK = -1,
-    BS_UPDATE_ERR_DOWNLOAD = -2,
-    BS_UPDATE_ERR_RESPONSE = -3,
-    BS_UPDATE_ERR_INSTALL = -6,
-    BS_UPDATE_ERR_UNSUPPORTED = -7
-};
-
-enum {
-    BS_UPDATE_CONNECT_NONE = 0,
-    BS_UPDATE_CONNECT_PROMPT = 1,
-    BS_UPDATE_CONNECT_SILENT = 2
-};
-
-typedef struct {
-    char current_version[64];
-    char latest_version[64];
-    int error;
-    char detail[256];
-} bs_update_info;
-
-int bs_update_auto_enabled(void);
-int bs_update_set_auto_enabled(int enabled);
-int bs_update_network_connected(void);
-int bs_update_connect_prompt(void);
-int bs_update_read_current(bs_update_info *info);
-int bs_update_check(bs_update_info *info, int connect_mode);
-
-/* Public for host-side parser and version comparison tests. */
-int bs_update_parse_release(const char *json, bs_update_info *info);
-int bs_update_version_compare(const char *a, const char *b);
-
-#ifdef __cplusplus
-}
-#endif
-
-#endif
-</file>
-
-<file path="test/fuzz/fuzz_smoke.c">
-#include "bs_validate.h"
-#include "file_handler_config.h"
-#include "stats_model.h"
-
-#include <stdint.h>
-#include <stdio.h>
-#include <string.h>
-
-/* Deterministic smoke corpus for the fuzz-friendly validation, config, and
- * cover-parser entry points (EPUB OPF XML, FB2 XML/base64, RFC 1952 gzip, and
- * ZIP/CBZ archive validation). Exercises arbitrary and grammar-seeded bytes so
- * ASan/UBSan catches memory or parsing bugs on malformed inputs. */
-static uint32_t state = 0x9e3779b9u;
-static uint32_t next_random(void)
-{
-    state ^= state << 13;
-    state ^= state >> 17;
-    state ^= state << 5;
-    return state;
-}
-
-int main(void)
-{
-    unsigned char buffer[520];
-    for (int iteration = 0; iteration < 50000; ++iteration) {
-        size_t length = next_random() % sizeof(buffer);
-        for (size_t i = 0; i < sizeof(buffer); ++i)
-            buffer[i] = (unsigned char)next_random();
-        const char *text = (const char *)buffer;
-        int year = 0, month = 0, day = 0;
-        volatile int sink = 0;
-        sink += bs_valid_release_name(text, length);
-        sink += bs_valid_zip_entry_name(text, length);
-        sink += bs_valid_cache_key(text, length);
-        sink += bs_parse_date_strict(text, length, &year, &month, &day);
-        (void)sink;
-    }
-
-    static const char *const formats[] = {"epub", "fb2", "cbz"};
-    for (int iteration = 0; iteration < 10000; ++iteration) {
-        size_t length = next_random() % sizeof(buffer);
-        for (size_t i = 0; i < length; ++i) {
-            unsigned r = next_random() % 40;
-            if (r == 0)
-                buffer[i] = '\n';
-            else if (r == 1)
-                buffer[i] = ':';
-            else if (r == 2)
-                buffer[i] = ',';
-            else if (r == 3)
-                buffer[i] = '#';
-            else if (r == 4)
-                buffer[i] = '\0';
-            else
-                buffer[i] = (unsigned char)(32 + (next_random() % 95));
-        }
-        handler_config_result res;
-        memset(&res, 0, sizeof(res));
-        patch_handler_config((const char *)buffer, length,
-                             formats[iteration % 3], "beyondstats-handler.app",
-                             iteration & 1, &res);
-        free_handler_config(&res);
-    }
-
-    /* Cover parser mutation smoke (AUD-106): mix raw random bytes with XML,
-     * FB2 coverpage/binary, RFC 1952 gzip, and ZIP magic prefixes. */
-    static const char *const seeds[] = {
-        "<package><metadata><meta name=\"cover\" content=\"c1\"/></metadata>"
-        "<manifest><item id=\"c1\" href=\"cover.jpg\" media-type=\"image/jpeg\"/></manifest>",
-        "<FictionBook><description><title-info><coverpage>"
-        "<image l:href=\"#c.png\"/></coverpage></title-info></description>"
-        "<binary id=\"c.png\" content-type=\"image/png\">iVBORw0KGgo=</binary></FictionBook>",
-        "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03",
-        "PK\x03\x04\x14\x00\x00\x00\x08\x00"
-    };
-    for (int iteration = 0; iteration < 5000; ++iteration) {
-        size_t length = next_random() % sizeof(buffer);
-        if ((iteration & 3) != 0) {
-            const char *seed = seeds[iteration % 4];
-            size_t seed_len = (iteration % 4 == 2 || iteration % 4 == 3)
-                                  ? 10u
-                                  : strlen(seed);
-            if (seed_len > sizeof(buffer))
-                seed_len = sizeof(buffer);
-            memcpy(buffer, seed, seed_len);
-            if (length < seed_len)
-                length = seed_len;
-            for (size_t i = seed_len; i < length; ++i)
-                buffer[i] = (unsigned char)next_random();
-            /* Mutate 1..4 bytes inside the seeded prefix too. */
-            unsigned flips = 1u + (next_random() % 4u);
-            for (unsigned f = 0; f < flips && length > 0; ++f) {
-                size_t pos = next_random() % length;
-                buffer[pos] ^= (unsigned char)(1u + (next_random() % 255u));
-            }
-        } else {
-            for (size_t i = 0; i < length; ++i)
-                buffer[i] = (unsigned char)next_random();
-        }
-        bs_fuzz_cover_parsers(buffer, length);
-    }
-
-    puts("validation & cover-parser fuzz smoke ok");
-    return 0;
-}
-</file>
-
-<file path=".gitattributes">
-* text=auto
-.gitattributes text eol=lf
-*.sh text eol=lf
-packaging/BeyondStats.app text eol=lf
-packaging/activate-release text eol=lf
-packaging/INSTALL.txt text eol=lf
-to_install/**/BeyondStats.app text eol=lf
-to_install/**/activate-release text eol=lf
-to_install/**/current text eol=lf
-to_install/**/manifest text eol=lf
-to_install/**/SHA256SUMS text eol=lf
-to_install/**/SCRIPTS.SHA256 text eol=lf
-to_install/**/*.txt text eol=lf
-Makefile text eol=lf
-CMakeLists.txt text eol=lf
-tools/Dockerfile.* text eol=lf
-*.c text eol=lf
-*.h text eol=lf
-*.cpp text eol=lf
-*.qml text eol=lf
-*.qrc text eol=lf
-qmldir text eol=lf
-*.py text eol=lf
-*.yml text eol=lf
-*.yaml text eol=lf
-*.md text eol=lf
-*.png binary
-*.bmp binary
-*.zip binary
-</file>
-
-<file path="repomix.config.json">
-{
-  "$schema": "https://repomix.com/schemas/latest/schema.json",
-  "input": {
-    "maxFileSize": 52428800
-  },
-  "output": {
-    "filePath": "docs/repomix-output.xml",
-    "style": "xml",
-    "parsableStyle": false,
-    "fileSummary": true,
-    "directoryStructure": true,
-    "files": true,
-    "removeComments": false,
-    "removeEmptyLines": false,
-    "compress": false,
-    "topFilesLength": 10,
-    "showLineNumbers": false,
-    "copyToClipboard": false,
-    "git": {
-      "sortByChanges": true,
-      "sortByChangesMaxCommits": 100
-    }
-  },
-  "include": [],
-  "ignore": {
-    "useGitignore": true,
-    "useDefaultPatterns": true,
-    "customPatterns": [
-      "vendor/**",
-      "to_install/**",
-      "third_party/**",
-      "build*/**",
-      "audit/**",
-      "syslog/**",
-      "docs/archive/**",
-      "docs/images/**",
-      "docs/repomix-output.*",
-      "src/app_icons_data.h",
-      "qt/qml/*.bmp"
-    ]
-  },
-  "security": {
-    "enableSecurityCheck": true
-  }
-}
-</file>
-
-<file path="docs/KOREADER.md">
-# Experimental KOReader support
-
-Coexistence support shipped in v1.3.1. Future phases are tracked below.
-
-## Implemented
-
-The current change only covers coexistence with KOReader's PocketBook file
-associations:
-
-- A user `system/config/extensions.cfg` is treated as a partial override. For
-  EPUB, FB2 and CBZ, BeyondStats uses the user entry when present and otherwise
-  inherits the firmware entry from `/ebrmain/config/extensions.cfg`.
-- Existing comments, unrelated entries and reader order are preserved. The
-  original user configuration is backed up before it is changed.
-- `beyondstats-handler.app` is placed immediately before the first stock
-  `eink-reader*.app`. A preceding KOReader or other third-party reader therefore
-  remains the default.
-- When selected through "Open with", the handler only searches entries after
-  itself before falling back to the stock reader. This avoids opening KOReader
-  again through the BeyondStats entry.
-- Autostart status and both UIs describe this mixed-reader setup instead of
-  disabling the setting whenever KOReader is present.
-- Malformed user entries fail visibly instead of silently falling back to the
-  firmware configuration.
-
-Automated coverage includes KOReader marker-only files (including the reported
-`#koreader\n#beyondstats` file without a trailing newline), partial overrides,
-real KOReader associations, third-party readers, repeated preparation,
-disabling, malformed entries, and live execution of the generated handler
-against mock readers. `make test` runs these host checks; build the Qt, InkView
-soft-float/hard-float, and package targets locally. The device checks below
-are still outstanding.
-
-## Not implemented
-
-- No read-only import from KOReader's `statistics.sqlite3`.
-- No import consent, settings switch, combined statistics, or removal of an
-  imported BeyondStats copy.
-- No daemon pause/resume based on `/tmp/koreader.pid`.
-- No live KOReader progress, close, or completion bridge/plugin.
-- No writes to KOReader data or PocketBook's `explorer-3.db` are planned.
-
-## Risks and required device testing
-
-This has not yet been validated on a PocketBook Era Lite. Do not advertise or
-release it until these checks pass:
-
-1. Install KOReader before and after BeyondStats.
-2. Change KOReader file associations after both installation orders.
-3. Confirm that a normal tap opens the configured default reader.
-4. Confirm that "Open with -> BeyondStats" opens the stock reader and tracks
-   it without looping back to KOReader.
-5. Check restart caching, display names, and G-sensor rotation.
-
-KOReader may rewrite the user `extensions.cfg` when its associations change and
-remove the BeyondStats hook. The intended recovery is that the next BeyondStats
-launch repairs only its own entry; this still needs the device test.
-Also, when KOReader precedes the handler, a normal tap starts KOReader directly,
-so the BeyondStats handler and daemon do not run for that opening.
-
-## Later phases
-
-Only after the coexistence behavior is proven on-device should historical
-statistics be imported read-only from
-`/mnt/ext1/applications/koreader/settings/statistics.sqlite3`. Existing signals
-such as `/tmp/.current` should be reused where sufficient. An optional KOReader
-plugin is only justified for live progress, close, and completion events that
-cannot be obtained safely otherwise; it must never modify `explorer-3.db`.
-</file>
-
-<file path="docs/README.md">
-# Documentation
-
-- [BUILDING.md](BUILDING.md) — toolchain, cross-builds, packaging, tests.
-- [HANDOVER.md](HANDOVER.md) — architecture, verification history, operations.
-- [KOREADER.md](KOREADER.md) — coexistence notes for KOReader setups.
-- [repomix-output.xml](repomix-output.xml) — Repomix summed codebase snapshot (regenerate with `repomix`).
-- [images/](images/) — README screenshots.
-- [../audit/](../audit/) — forensic audit reports, resolution plans and notes.
-- [../syslog/README.md](../syslog/README.md) — isolated diagnostic JSONL telemetry variant for on-device battery/performance testing (kept separate from `src/` and `to_install/live/`).
-- [../FORK_CHANGES.md](../FORK_CHANGES.md) — short fork-vs-upstream changelog.
 </file>
 
 <file path="qt/qml/StreakTab.qml">
@@ -4178,6 +3713,535 @@ Item {
             }
         }
     }
+}
+</file>
+
+<file path="src/db_util.h">
+#ifndef DB_UTIL_H
+#define DB_UTIL_H
+
+#include "bs_validate.h"
+
+#include <sqlite3.h>
+#include <string.h>
+
+/* Shared, internal helpers for the read-only firmware database and ISO dates. */
+
+static inline int bs_is_leap_year(int year)
+{
+    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+}
+
+static inline int bs_days_in_month(int year, int month)
+{
+    static const unsigned char days[] =
+        {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (month < 1 || month > 12)
+        return 0;
+    return days[month - 1] + (month == 2 && bs_is_leap_year(year));
+}
+
+/* Parse a strict, calendar-valid YYYY-MM-DD date. */
+static inline int bs_parse_date(const char *text, int *year, int *month,
+                                int *day)
+{
+    if (!text)
+        return 0;
+    return bs_parse_date_strict(text, strlen(text), year, month, day);
+}
+
+/* Always open the firmware library briefly and read-only. */
+static inline sqlite3 *bs_open_explorer(const char *path)
+{
+    sqlite3 *db = NULL;
+    if (!path || !*path
+        || sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
+        if (db)
+            sqlite3_close(db);
+        return NULL;
+    }
+    sqlite3_busy_timeout(db, 5000);
+    return db;
+}
+
+#endif
+</file>
+
+<file path="src/tracker.h">
+#ifndef TRACKER_H
+#define TRACKER_H
+
+#include <stdint.h>
+#include <sqlite3.h>
+
+#define POLL_SECONDS 30
+/* Ceiling on what one page of reading may be worth, borrowed from the
+ * winst0niuss fork. Presence alone cannot tell reading from a book lying open
+ * on an awake device; the pages actually turned can. Loose on purpose: the
+ * measured pace is 90-103 s a page, so this never bites during real reading and
+ * only caps the pathological case. */
+#define SECONDS_PER_PAGE_CAP 300
+/* How long a gap between two daemon loops may be and still count as the daemon
+ * having been continuously present. Reading time is the sum of such gaps. The
+ * device suspends between page turns, so while a page is being read the loop
+ * only comes round at the next page turn: the gap IS the time spent on that
+ * page. It therefore matches the per-page ceiling -- any page read within
+ * 5 minutes counts in full (the measured pace is 90-103 s a page; the former
+ * 120 s limit dropped every slower page entirely). Longer gaps are treated as
+ * the reader having walked away / locked the device and are not credited. */
+#define PRESENCE_GAP_SECONDS SECONDS_PER_PAGE_CAP
+/* Ceiling on single-tick page delta contribution to cur_row_moved so TOC jumps
+ * do not inflate the page-time budget. */
+#define MAX_PAGES_PER_TICK 20
+/* Settle time after a library write before reading it back; also breaks the
+ * self-trigger loop our own read would otherwise cause. */
+#define DEBOUNCE_SECONDS 2
+
+/* Latest reading state from the firmware DB (explorer-3.db). */
+typedef struct {
+    int64_t bookid;
+    int64_t opentime;    /* session start (last open) */
+    int64_t position_ts; /* last position update */
+    int cpage, npage, completed;
+    int64_t completed_ts;
+    char title[256];
+    char author[256];
+    char cover[128];     /* "<storageid><hex-fast_hash>" or "" */
+} pb_state;
+
+typedef struct {
+    sqlite3 *stats;
+    const char *explorer_path;
+    int64_t cur_book, cur_open, cur_pos_ts;
+    int64_t cur_row_base;    /* active_seconds the row already had when adopted */
+    int64_t cur_row_present; /* presence total when the row was adopted */
+    int64_t cur_last_present;/* presence total at the last persisted endpoint */
+    int64_t cur_budget_used; /* page-budget seconds assigned to earlier day rows */
+    int cur_row_moved;       /* pages moved since, as distance -- back counts too */
+    int cur_pages_last;      /* last cpage seen, to measure that distance */
+    int64_t cur_row_start;   /* start_time of the row we currently write to */
+    int64_t cur_activity_ts; /* latest wall-clock reading activity timestamp */
+    int session_broken;      /* 1 after an idle/sleep break (> PRESENCE_GAP_SECONDS) */
+    int has_last_book;
+    pb_state last_book;      /* cached last upserted book metadata to avoid idle writes */
+} tracker;
+
+/* Opens/creates our own stats DB. 0 = ok. */
+int tracker_init(tracker *t, const char *stats_path, const char *explorer_path);
+/* Opens an already-initialized stats DB read-only without any write lock. 0 = ok. */
+int tracker_open_readonly(tracker *t, const char *stats_path, const char *explorer_path);
+/* Reads the most recently opened book state. 0 = ok, 1 = no book, <0 = error. */
+int tracker_read_state(const char *explorer_path, pb_state *out);
+/* Backfills sessions created while no daemon was running. */
+int tracker_recover(tracker *t);
+/* One poll tick. present is the daemon's own cumulative count of seconds it was
+ * demonstrably running (see PRESENCE_GAP_SECONDS). The firmware's endpoints
+ * span standby as well as reading and cannot tell them apart, so the session's
+ * time comes from this counter rather than from the endpoints. */
+int tracker_observe(tracker *t, const pb_state *s, int64_t present);
+/* Writes the current session through end_time. Call before any code path that
+ * would lose the in-memory presence counter (book switch, daemon exit). Safe
+ * to call when no session is active. */
+void tracker_flush(tracker *t, int64_t present, int64_t end_time);
+/* Records verified reader CPU page-turn activity while eink-reader buffers
+ * explorer-3.db writes in RAM until book close. Keeps the page-time budget in
+ * sync with active reading, checkpoints periodically (>= 60 s) with zero idle
+ * writes, and starts a fresh session row if resuming after a >5 min break.
+ * Returns 2 if persisted to DB, 1 if noted in memory, 0 if no active book,
+ * or -1 on SQLite error. */
+int tracker_note_activity(tracker *t, int64_t present, int64_t wall_now);
+/* Flushes and ends the current session after a long idle/sleep gap while the
+ * reader stayed open, so subsequent reading starts a new session row. */
+void tracker_break_session(tracker *t, int64_t present);
+/* Clears active in-memory session tracking (e.g. after reader closes). */
+void tracker_clear_active(tracker *t);
+void tracker_close(tracker *t);
+
+#endif
+</file>
+
+<file path="src/updater.h">
+#ifndef UPDATER_H
+#define UPDATER_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum {
+    BS_UPDATE_CURRENT = 0,
+    BS_UPDATE_AVAILABLE = 1,
+    BS_UPDATE_ERR_NETWORK = -1,
+    BS_UPDATE_ERR_DOWNLOAD = -2,
+    BS_UPDATE_ERR_RESPONSE = -3,
+    BS_UPDATE_ERR_INSTALL = -6,
+    BS_UPDATE_ERR_UNSUPPORTED = -7
+};
+
+enum {
+    BS_UPDATE_CONNECT_NONE = 0,
+    BS_UPDATE_CONNECT_PROMPT = 1,
+    BS_UPDATE_CONNECT_SILENT = 2
+};
+
+typedef struct {
+    char current_version[64];
+    char latest_version[64];
+    int error;
+    char detail[256];
+} bs_update_info;
+
+int bs_update_auto_enabled(void);
+int bs_update_set_auto_enabled(int enabled);
+int bs_update_network_connected(void);
+int bs_update_connect_prompt(void);
+int bs_update_read_current(bs_update_info *info);
+int bs_update_check(bs_update_info *info, int connect_mode);
+
+/* Public for host-side parser and version comparison tests. */
+int bs_update_parse_release(const char *json, bs_update_info *info);
+int bs_update_version_compare(const char *a, const char *b);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+</file>
+
+<file path="test/fuzz/fuzz_smoke.c">
+#include "bs_validate.h"
+#include "file_handler_config.h"
+#include "stats_model.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+/* Deterministic smoke corpus for the fuzz-friendly validation, config, and
+ * cover-parser entry points (EPUB OPF XML, FB2 XML/base64, RFC 1952 gzip, and
+ * ZIP/CBZ archive validation). Exercises arbitrary and grammar-seeded bytes so
+ * ASan/UBSan catches memory or parsing bugs on malformed inputs. */
+static uint32_t state = 0x9e3779b9u;
+static uint32_t next_random(void)
+{
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return state;
+}
+
+int main(void)
+{
+    unsigned char buffer[520];
+    for (int iteration = 0; iteration < 50000; ++iteration) {
+        size_t length = next_random() % sizeof(buffer);
+        for (size_t i = 0; i < sizeof(buffer); ++i)
+            buffer[i] = (unsigned char)next_random();
+        const char *text = (const char *)buffer;
+        int year = 0, month = 0, day = 0;
+        volatile int sink = 0;
+        sink += bs_valid_release_name(text, length);
+        sink += bs_valid_zip_entry_name(text, length);
+        sink += bs_valid_cache_key(text, length);
+        sink += bs_parse_date_strict(text, length, &year, &month, &day);
+        (void)sink;
+    }
+
+    static const char *const formats[] = {"epub", "fb2", "cbz"};
+    for (int iteration = 0; iteration < 10000; ++iteration) {
+        size_t length = next_random() % sizeof(buffer);
+        for (size_t i = 0; i < length; ++i) {
+            unsigned r = next_random() % 40;
+            if (r == 0)
+                buffer[i] = '\n';
+            else if (r == 1)
+                buffer[i] = ':';
+            else if (r == 2)
+                buffer[i] = ',';
+            else if (r == 3)
+                buffer[i] = '#';
+            else if (r == 4)
+                buffer[i] = '\0';
+            else
+                buffer[i] = (unsigned char)(32 + (next_random() % 95));
+        }
+        handler_config_result res;
+        memset(&res, 0, sizeof(res));
+        patch_handler_config((const char *)buffer, length,
+                             formats[iteration % 3], "beyondstats-handler.app",
+                             iteration & 1, &res);
+        free_handler_config(&res);
+    }
+
+    /* Cover parser mutation smoke (AUD-106): mix raw random bytes with XML,
+     * FB2 coverpage/binary, RFC 1952 gzip, and ZIP magic prefixes. */
+    static const char *const seeds[] = {
+        "<package><metadata><meta name=\"cover\" content=\"c1\"/></metadata>"
+        "<manifest><item id=\"c1\" href=\"cover.jpg\" media-type=\"image/jpeg\"/></manifest>",
+        "<FictionBook><description><title-info><coverpage>"
+        "<image l:href=\"#c.png\"/></coverpage></title-info></description>"
+        "<binary id=\"c.png\" content-type=\"image/png\">iVBORw0KGgo=</binary></FictionBook>",
+        "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03",
+        "PK\x03\x04\x14\x00\x00\x00\x08\x00"
+    };
+    for (int iteration = 0; iteration < 5000; ++iteration) {
+        size_t length = next_random() % sizeof(buffer);
+        if ((iteration & 3) != 0) {
+            const char *seed = seeds[iteration % 4];
+            size_t seed_len = (iteration % 4 == 2 || iteration % 4 == 3)
+                                  ? 10u
+                                  : strlen(seed);
+            if (seed_len > sizeof(buffer))
+                seed_len = sizeof(buffer);
+            memcpy(buffer, seed, seed_len);
+            if (length < seed_len)
+                length = seed_len;
+            for (size_t i = seed_len; i < length; ++i)
+                buffer[i] = (unsigned char)next_random();
+            /* Mutate 1..4 bytes inside the seeded prefix too. */
+            unsigned flips = 1u + (next_random() % 4u);
+            for (unsigned f = 0; f < flips && length > 0; ++f) {
+                size_t pos = next_random() % length;
+                buffer[pos] ^= (unsigned char)(1u + (next_random() % 255u));
+            }
+        } else {
+            for (size_t i = 0; i < length; ++i)
+                buffer[i] = (unsigned char)next_random();
+        }
+        bs_fuzz_cover_parsers(buffer, length);
+    }
+
+    puts("validation & cover-parser fuzz smoke ok");
+    return 0;
+}
+</file>
+
+<file path=".gitattributes">
+* text=auto
+.gitattributes text eol=lf
+*.sh text eol=lf
+packaging/BeyondStats.app text eol=lf
+packaging/activate-release text eol=lf
+packaging/INSTALL.txt text eol=lf
+to_install/**/BeyondStats.app text eol=lf
+to_install/**/activate-release text eol=lf
+to_install/**/current text eol=lf
+to_install/**/manifest text eol=lf
+to_install/**/SHA256SUMS text eol=lf
+to_install/**/SCRIPTS.SHA256 text eol=lf
+to_install/**/*.txt text eol=lf
+Makefile text eol=lf
+CMakeLists.txt text eol=lf
+tools/Dockerfile.* text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.cpp text eol=lf
+*.qml text eol=lf
+*.qrc text eol=lf
+qmldir text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.png binary
+*.bmp binary
+*.zip binary
+</file>
+
+<file path="repomix.config.json">
+{
+  "$schema": "https://repomix.com/schemas/latest/schema.json",
+  "input": {
+    "maxFileSize": 52428800
+  },
+  "output": {
+    "filePath": "docs/repomix-output.xml",
+    "style": "xml",
+    "parsableStyle": false,
+    "fileSummary": true,
+    "directoryStructure": true,
+    "files": true,
+    "removeComments": false,
+    "removeEmptyLines": false,
+    "compress": false,
+    "topFilesLength": 10,
+    "showLineNumbers": false,
+    "copyToClipboard": false,
+    "git": {
+      "sortByChanges": true,
+      "sortByChangesMaxCommits": 100
+    }
+  },
+  "include": [],
+  "ignore": {
+    "useGitignore": true,
+    "useDefaultPatterns": true,
+    "customPatterns": [
+      "vendor/**",
+      "to_install/**",
+      "third_party/**",
+      "build*/**",
+      "audit/**",
+      "syslog/**",
+      "docs/archive/**",
+      "docs/images/**",
+      "docs/repomix-output.*",
+      "src/app_icons_data.h",
+      "qt/qml/*.bmp"
+    ]
+  },
+  "security": {
+    "enableSecurityCheck": true
+  }
+}
+</file>
+
+<file path="docs/KOREADER.md">
+# Experimental KOReader support
+
+Coexistence support shipped in v1.3.1. Future phases are tracked below.
+
+## Implemented
+
+The current change only covers coexistence with KOReader's PocketBook file
+associations:
+
+- A user `system/config/extensions.cfg` is treated as a partial override. For
+  EPUB, FB2 and CBZ, BeyondStats uses the user entry when present and otherwise
+  inherits the firmware entry from `/ebrmain/config/extensions.cfg`.
+- Existing comments, unrelated entries and reader order are preserved. The
+  original user configuration is backed up before it is changed.
+- `beyondstats-handler.app` is placed immediately before the first stock
+  `eink-reader*.app`. A preceding KOReader or other third-party reader therefore
+  remains the default.
+- When selected through "Open with", the handler only searches entries after
+  itself before falling back to the stock reader. This avoids opening KOReader
+  again through the BeyondStats entry.
+- Autostart status and both UIs describe this mixed-reader setup instead of
+  disabling the setting whenever KOReader is present.
+- Malformed user entries fail visibly instead of silently falling back to the
+  firmware configuration.
+
+Automated coverage includes KOReader marker-only files (including the reported
+`#koreader\n#beyondstats` file without a trailing newline), partial overrides,
+real KOReader associations, third-party readers, repeated preparation,
+disabling, malformed entries, and live execution of the generated handler
+against mock readers. `make test` runs these host checks; build the Qt, InkView
+soft-float/hard-float, and package targets locally. The device checks below
+are still outstanding.
+
+## Not implemented
+
+- No read-only import from KOReader's `statistics.sqlite3`.
+- No import consent, settings switch, combined statistics, or removal of an
+  imported BeyondStats copy.
+- No daemon pause/resume based on `/tmp/koreader.pid`.
+- No live KOReader progress, close, or completion bridge/plugin.
+- No writes to KOReader data or PocketBook's `explorer-3.db` are planned.
+
+## Risks and required device testing
+
+This has not yet been validated on a PocketBook Era Lite. Do not advertise or
+release it until these checks pass:
+
+1. Install KOReader before and after BeyondStats.
+2. Change KOReader file associations after both installation orders.
+3. Confirm that a normal tap opens the configured default reader.
+4. Confirm that "Open with -> BeyondStats" opens the stock reader and tracks
+   it without looping back to KOReader.
+5. Check restart caching, display names, and G-sensor rotation.
+
+KOReader may rewrite the user `extensions.cfg` when its associations change and
+remove the BeyondStats hook. The intended recovery is that the next BeyondStats
+launch repairs only its own entry; this still needs the device test.
+Also, when KOReader precedes the handler, a normal tap starts KOReader directly,
+so the BeyondStats handler and daemon do not run for that opening.
+
+## Later phases
+
+Only after the coexistence behavior is proven on-device should historical
+statistics be imported read-only from
+`/mnt/ext1/applications/koreader/settings/statistics.sqlite3`. Existing signals
+such as `/tmp/.current` should be reused where sufficient. An optional KOReader
+plugin is only justified for live progress, close, and completion events that
+cannot be obtained safely otherwise; it must never modify `explorer-3.db`.
+</file>
+
+<file path="docs/README.md">
+# Documentation
+
+- [BUILDING.md](BUILDING.md) — toolchain, cross-builds, packaging, tests.
+- [HANDOVER.md](HANDOVER.md) — architecture, verification history, operations.
+- [KOREADER.md](KOREADER.md) — coexistence notes for KOReader setups.
+- [repomix-output.xml](repomix-output.xml) — Repomix summed codebase snapshot (regenerate with `repomix`).
+- [images/](images/) — README screenshots.
+- [../audit/](../audit/) — forensic audit reports, resolution plans and notes.
+- [../syslog/README.md](../syslog/README.md) — isolated diagnostic JSONL telemetry variant for on-device battery/performance testing (kept separate from `src/` and `to_install/live/`).
+- [../FORK_CHANGES.md](../FORK_CHANGES.md) — short fork-vs-upstream changelog.
+</file>
+
+<file path="qt/src/installer.cpp">
+#include "installer.h"
+
+#include <cstdio>
+
+#include <QByteArray>
+#include <QString>
+
+extern "C" {
+#include "app_icons.h"
+#include "autostart.h"
+}
+
+namespace {
+
+constexpr const char *kDefaultInstallRoot = "/mnt/ext1";
+
+QByteArray installRoot()
+{
+    const QByteArray env = qgetenv("BEYONDSTATS_INSTALL_ROOT");
+    QByteArray root = env.isEmpty()
+        ? QByteArray(kDefaultInstallRoot) : env;
+    while (root.size() > 1 && root.endsWith('/'))
+        root.chop(1);
+    return root;
+}
+
+AutostartStatus fromCore(const bs_autostart_status &source)
+{
+    AutostartStatus out;
+    out.enabled = source.enabled != 0;
+    out.available = source.available != 0;
+    out.thirdPartyReader = source.third_party_reader;
+    out.message = QString::fromUtf8(source.message);
+    return out;
+}
+
+} // namespace
+
+void ensureRegistered()
+{
+    if (qgetenv("BEYONDSTATS_PREPARED") == "1")
+        return;
+    /* Shared C installer: same icons and view.json repair path as the
+     * Qt-free InkView --prepare entry point used on hard-float readers. */
+    if (bs_icons_install(installRoot().constData()) != 0)
+        std::fprintf(stderr, "beyondstats: could not register launcher icon\n");
+}
+
+AutostartStatus autostartStatus()
+{
+    bs_autostart_status status{};
+    bs_autostart_get(&status);
+    return fromCore(status);
+}
+
+AutostartStatus setAutostartEnabled(bool enabled)
+{
+    bs_autostart_status status{};
+    bs_autostart_set(enabled, &status);
+    return fromCore(status);
 }
 </file>
 
@@ -5276,68 +5340,528 @@ fi
 exec "$inkview_bin" "$@"
 </file>
 
-<file path="qt/src/installer.cpp">
-#include "installer.h"
+<file path="qt/qml/OverviewTab.qml">
+import QtQuick
+import com.pocketbook.controls
+import "."
 
-#include <cstdio>
+Item {
+    id: tab
 
-#include <QByteArray>
+    property var ov: ({})
+    property var books: []
+    property int bookIdx: 0
+    property var book: books.length > 0 ? books[bookIdx] : ({})
+    property string errorMessage: stats.lastError
+    readonly property bool hasError: errorMessage !== "" || stats.lastError !== ""
+
+    function refresh() {
+        var o = stats.overall();
+        var err = stats.lastError;
+        if (o && Object.keys(o).length > 0)
+            ov = o;
+        var b = stats.readingBooks();
+        if (stats.lastError === "" && err === "") {
+            books = b;
+            if (bookIdx >= books.length)
+                bookIdx = Math.max(0, books.length - 1);
+        }
+        errorMessage = stats.lastError !== "" ? stats.lastError : err;
+    }
+
+    Component.onCompleted: if (visible) refresh()
+    onVisibleChanged: if (visible) refresh()
+
+    Connections {
+        target: stats
+        function onDataChanged() {
+            if (tab.visible)
+                tab.refresh();
+        }
+    }
+
+    Column {
+        visible: tab.hasError
+        anchors.centerIn: parent
+        width: parent.width - 2 * GlobalValues.defaultViewSideMargin
+        spacing: Global.dp(8)
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.Heading4
+            color: GlobalValues.defaultTextColor
+            wrapMode: Text.Wrap
+            text: Tr.t("Statistiken konnten nicht geladen werden",
+                       "Could not load statistics")
+        }
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            styledFont: FontStyles.BodyS
+            color: GlobalValues.defaultDisabledTextColor
+            wrapMode: Text.Wrap
+            text: tab.errorMessage !== "" ? tab.errorMessage : stats.lastError
+        }
+    }
+
+    // Fits on one screen with bottom clearance above the firmware nav bar;
+    // falls back to vertical scrolling only on unusually small screens/large fonts.
+    Flickable {
+        anchors.fill: parent
+        anchors.bottomMargin: Global.dp(24)
+        visible: !tab.hasError
+        clip: true
+        contentWidth: width
+        contentHeight: overviewColumn.height + Global.dp(28)
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+
+        Column {
+            id: overviewColumn
+            x: GlobalValues.defaultViewSideMargin
+            y: Global.dp(12)
+            width: parent.width - 2 * GlobalValues.defaultViewSideMargin
+            spacing: Global.dp(14)
+
+            // Current book with side arrows
+            Item {
+                id: bookSection
+                width: parent.width
+                height: bookRow.height
+                visible: tab.book.ok === true
+
+                // Left arrow
+                StyledText {
+                    visible: tab.books.length > 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    styledFont: FontStyles.Heading3
+                    color: GlobalValues.defaultTextColor
+                    opacity: tab.bookIdx > 0 ? 1.0 : 0.3
+                    text: "‹"
+                }
+
+                MouseArea {
+                    visible: tab.books.length > 1
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: parent.width / 3
+                    enabled: tab.bookIdx > 0
+                    onClicked: tab.bookIdx--
+                }
+
+                // Right arrow
+                StyledText {
+                    visible: tab.books.length > 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
+                    styledFont: FontStyles.Heading3
+                    color: GlobalValues.defaultTextColor
+                    opacity: tab.bookIdx < tab.books.length - 1 ? 1.0 : 0.3
+                    text: "›"
+                }
+
+                MouseArea {
+                    visible: tab.books.length > 1
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: parent.width / 3
+                    enabled: tab.bookIdx < tab.books.length - 1
+                    onClicked: tab.bookIdx++
+                }
+
+                Row {
+                    id: bookRow
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width - (tab.books.length > 1 ? Global.dp(60) : 0)
+                    spacing: Global.dp(20)
+
+                    Image {
+                        id: cover
+                        readonly property string coverUrl: tab.book.coverUrl || ""
+                        source: coverUrl !== ""
+                                ? (stats.inverted
+                                   ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
+                                   : coverUrl)
+                                : ""
+                        visible: coverUrl !== "" && status !== Image.Error
+                        width: Global.dp(110)
+                        height: Global.dp(165)
+                        sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
+                        fillMode: Image.PreserveAspectFit
+                    }
+
+                    Column {
+                        width: parent.width
+                               - (cover.visible ? cover.width + Global.dp(20) : 0)
+                        spacing: Global.dp(5)
+
+                        StyledText {
+                            width: parent.width
+                            styledFont: FontStyles.Heading4
+                            color: GlobalValues.defaultTextColor
+                            text: tab.book.title || ""
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+
+                        StyledText {
+                            width: parent.width
+                            styledFont: FontStyles.BodyS
+                            color: GlobalValues.defaultDisabledTextColor
+                            text: tab.book.author || ""
+                            elide: Text.ElideRight
+                        }
+
+                        Item { width: 1; height: Global.dp(2) }
+
+                        StyledText {
+                            styledFont: FontStyles.Body
+                            color: GlobalValues.defaultTextColor
+                            text: Tr.t("Fortschritt: ", "Progress: ")
+                                  + Math.max(0, Math.min(100, tab.book.percent || 0)) + " %"
+                        }
+
+                        ProgressBar {
+                            width: parent.width
+                            height: Global.dp(10)
+                            minValue: 0
+                            maxValue: 100
+                            value: {
+                                var pct = Math.max(0, Math.min(100, tab.book.percent || 0));
+                                return pct > 0 && width > 0
+                                       ? Math.max(pct, maxValue * height / width)
+                                       : 0;
+                            }
+                        }
+
+                        StyledText {
+                            width: parent.width
+                            styledFont: FontStyles.BodyS
+                            color: GlobalValues.defaultDisabledTextColor
+                            elide: Text.ElideRight
+                            text: (tab.book.priorSecs || 0) > 0
+                                  ? Tr.t("Gelesen: ca. ", "Read: ~")
+                                    + Tr.fmtHM((tab.book.bookSecs || 0)
+                                               + (tab.book.priorSecs || 0))
+                                  : Tr.t("Gelesen: ", "Read: ")
+                                    + Tr.fmtHM(tab.book.bookSecs)
+                        }
+
+                        StyledText {
+                            visible: (tab.book.priorSecs || 0) > 0
+                            width: parent.width
+                            styledFont: FontStyles.BodyXS
+                            color: GlobalValues.defaultDisabledTextColor
+                            elide: Text.ElideRight
+                            text: (tab.book.bookSecs || 0) > 0
+                                  ? Tr.fmtHM(tab.book.bookSecs)
+                                    + Tr.t(" erfasst · ca. ", " tracked · ~")
+                                    + Tr.fmtHM(tab.book.priorSecs)
+                                    + Tr.t(" davor", " prior")
+                                  : Tr.t("Geschätzt aus Lesetempo",
+                                         "Estimated from reading speed")
+                        }
+
+                        StyledText {
+                            visible: (tab.book.leftSecs || 0) > 0
+                            width: parent.width
+                            styledFont: FontStyles.BodyS
+                            color: GlobalValues.defaultDisabledTextColor
+                            elide: Text.ElideRight
+                            text: Tr.t("Noch ca. ", "About ") + Tr.fmtHM(tab.book.leftSecs)
+                        }
+                    }
+                }
+            }
+
+            // Page dots
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: tab.books.length > 1
+                spacing: Global.dp(8)
+                Repeater {
+                    model: tab.books.length
+                    Rectangle {
+                        required property int index
+                        width: Global.dp(8)
+                        height: width
+                        radius: width / 2
+                        color: index === tab.bookIdx
+                               ? GlobalValues.defaultTextColor
+                               : "transparent"
+                        border.width: index === tab.bookIdx ? 0 : Global.dp(1)
+                        border.color: GlobalValues.defaultTextColor
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: tab.bookIdx = index
+                        }
+                    }
+                }
+            }
+
+            StyledText {
+                visible: tab.books.length === 0
+                styledFont: FontStyles.Body
+                color: GlobalValues.defaultDisabledTextColor
+                text: Tr.t("Noch kein Buch geöffnet", "No book opened yet")
+            }
+
+            Rectangle {
+                visible: tab.book.ok === true
+                width: parent.width
+                height: GlobalValues.defaultSolidSeparatorThickness
+                color: GlobalValues.defaultBorderColor
+            }
+
+            // Kennzahlen-Kacheln
+            Row {
+                visible: tab.book.ok === true
+                width: parent.width
+
+                Repeater {
+                    model: [
+                        { v: Tr.fmtHM(tab.book.todaySecs || 0),
+                          l: Tr.t("Dieses Buch heute", "This book today") },
+                        { v: Math.round(tab.book.avgSessionMin || 0) + "",
+                          l: Tr.t("Dieses Buch Ø Min/Session",
+                                  "This book avg min/session") },
+                        { v: (tab.book.pagesPerMin || 0) > 0
+                             ? ((tab.book.pagesPerMin || 0) * 60).toFixed(0) : "—",
+                          l: Tr.t("Dieses Buch Seiten pro Stunde",
+                                  "This book pages per hour") }
+                    ]
+
+                    Column {
+                        required property var modelData
+                        width: parent.width / 3
+                        spacing: Global.dp(4)
+
+                        StyledText {
+                            styledFont: FontStyles.Heading2
+                            color: GlobalValues.defaultTextColor
+                            text: modelData.v
+                        }
+
+                        StyledText {
+                            width: parent.width - Global.dp(12)
+                            styledFont: FontStyles.BodyS
+                            color: GlobalValues.defaultDisabledTextColor
+                            text: modelData.l
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: parent.width
+                height: GlobalValues.defaultSolidSeparatorThickness
+                color: GlobalValues.defaultBorderColor
+            }
+
+            StyledText {
+                styledFont: FontStyles.Caption1
+                color: GlobalValues.defaultDisabledTextColor
+                text: Tr.t("ALLE BÜCHER", "ALL BOOKS")
+            }
+
+            // Donut + figures in one row, caption below each
+            Row {
+                width: parent.width
+                spacing: Global.dp(16)
+
+                // Column 1: donut with caption below
+                Column {
+                    width: (parent.width - 2 * Global.dp(16)) / 3
+                    spacing: Global.dp(6)
+
+                    Item {
+                        id: donut
+                        width: Global.dp(96)
+                        height: width
+
+                        property real frac: Math.max(0, Math.min(1, Number(tab.ov.finishedFrac) || 0))
+
+                        onFracChanged: donutCanvas.requestPaint()
+
+                        Canvas {
+                            id: donutCanvas
+                            anchors.fill: parent
+                            onPaint: {
+                                var ctx = getContext("2d");
+                                ctx.reset();
+                                var cx = width / 2, cy = height / 2;
+                                var r = width / 2 - Global.dp(6);
+                                ctx.lineWidth = Global.dp(11);
+                                /* light ring: defaultBorderColor is nearly
+                                 * black on the grayscale panel */
+                                ctx.strokeStyle = "#d8d8d8";
+                                ctx.beginPath();
+                                ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+                                ctx.stroke();
+                                if (donut.frac > 0) {
+                                    ctx.strokeStyle = GlobalValues.defaultTextColor;
+                                    ctx.beginPath();
+                                    ctx.arc(cx, cy, r, -Math.PI / 2,
+                                            -Math.PI / 2 + donut.frac * 2 * Math.PI);
+                                    ctx.stroke();
+                                }
+                            }
+                        }
+
+                        StyledText {
+                            anchors.centerIn: parent
+                            styledFont: FontStyles.BodyLBold
+                            color: GlobalValues.defaultTextColor
+                            text: Math.round(donut.frac * 100) + " %"
+                        }
+                    }
+
+                    StyledText {
+                        width: parent.width - Global.dp(8)
+                        styledFont: FontStyles.BodyS
+                        color: GlobalValues.defaultDisabledTextColor
+                        text: Tr.t("deiner Bücher beendet", "of your books finished")
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                // Columns 2+3: number on top (at donut height), caption below
+                Repeater {
+                    model: [
+                        { v: (tab.ov.booksFinished || 0) + "", l: Tr.t("Bücher beendet", "Books finished") },
+                        { v: (tab.ov.totalHours || 0).toFixed(1) + Tr.t(" Std", " h"), l: Tr.t("Lesezeit gesamt", "Total reading time") }
+                    ]
+
+                    Column {
+                        required property var modelData
+                        width: (parent.width - 2 * Global.dp(16)) / 3
+                        spacing: Global.dp(6)
+
+                        Item {
+                            width: parent.width
+                            height: donut.height
+
+                            StyledText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                styledFont: FontStyles.Heading2
+                                color: GlobalValues.defaultTextColor
+                                text: modelData.v
+                            }
+                        }
+
+                        StyledText {
+                            width: parent.width - Global.dp(8)
+                            styledFont: FontStyles.BodyS
+                            color: GlobalValues.defaultDisabledTextColor
+                            text: modelData.l
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+</file>
+
+<file path="qt/src/stats_bridge.h">
+#pragma once
+
+#include <QObject>
 #include <QString>
+#include <QVariantMap>
 
-extern "C" {
-#include "app_icons.h"
-#include "autostart.h"
-}
+#include "updater.h"
 
-namespace {
+#include <QPointer>
+#include <QThread>
 
-constexpr const char *kDefaultInstallRoot = "/mnt/ext1";
+class QFileSystemWatcher;
+class QTimer;
+struct bs_context;
 
-QByteArray installRoot()
-{
-    const QByteArray env = qgetenv("BEYONDSTATS_INSTALL_ROOT");
-    QByteArray root = env.isEmpty()
-        ? QByteArray(kDefaultInstallRoot) : env;
-    while (root.size() > 1 && root.endsWith('/'))
-        root.chop(1);
-    return root;
-}
+/* Bridge between QML and the existing C modules (tracker/stats_db). */
+class StatsBridge : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool inverted READ inverted NOTIFY invertedChanged)
+    Q_PROPERTY(bool automaticUpdates READ automaticUpdates NOTIFY updateChanged)
+    Q_PROPERTY(QString updateState READ updateState NOTIFY updateChanged)
+    Q_PROPERTY(QString currentVersion READ currentVersion NOTIFY updateChanged)
+    Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY updateChanged)
+    Q_PROPERTY(int updateError READ updateError NOTIFY updateChanged)
+    Q_PROPERTY(QString updateErrorKey READ updateErrorKey NOTIFY updateChanged)
+    Q_PROPERTY(QString updateDetail READ updateDetail NOTIFY updateChanged)
+    Q_PROPERTY(bool updateBusy READ updateBusy NOTIFY updateChanged)
+    Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
 
-AutostartStatus fromCore(const bs_autostart_status &source)
-{
-    AutostartStatus out;
-    out.enabled = source.enabled != 0;
-    out.available = source.available != 0;
-    out.thirdPartyReader = source.third_party_reader;
-    out.message = QString::fromUtf8(source.message);
-    return out;
-}
+public:
+    explicit StatsBridge(QObject *parent = nullptr);
+    ~StatsBridge() override;
 
-} // namespace
+    Q_INVOKABLE QVariantMap overall();
+    Q_INVOKABLE QVariantList readingBooks();
+    Q_INVOKABLE QVariantList completedBooks();
+    Q_INVOKABLE QVariantMap month(int year, int mon);
+    Q_INVOKABLE QVariantMap year(int y);
+    Q_INVOKABLE QVariantMap autostartStatus();
+    Q_INVOKABLE QVariantMap setAutostartEnabled(bool enabled);
+    Q_INVOKABLE void rebootDevice();
+    Q_INVOKABLE void setAutomaticUpdates(bool enabled);
+    Q_INVOKABLE void checkForUpdates();
 
-void ensureRegistered()
-{
-    if (qgetenv("BEYONDSTATS_PREPARED") == "1")
-        return;
-    /* Shared C installer: same icons and view.json repair path as the
-     * Qt-free InkView --prepare entry point used on hard-float readers. */
-    if (bs_icons_install(installRoot().constData()) != 0)
-        std::fprintf(stderr, "beyondstats: could not register launcher icon\n");
-}
+    bool inverted() const;
+    bool automaticUpdates() const;
+    QString updateState() const;
+    QString currentVersion() const;
+    QString latestVersion() const;
+    int updateError() const;
+    QString updateErrorKey() const;
+    QString updateDetail() const;
+    bool updateBusy() const;
+    QString lastError() const;
+    void automaticUpdate();
 
-AutostartStatus autostartStatus()
-{
-    bs_autostart_status status{};
-    bs_autostart_get(&status);
-    return fromCore(status);
-}
+signals:
+    void invertedChanged();
+    void updateChanged();
+    void updateAvailablePrompt();
+    void dataChanged();
+    void lastErrorChanged();
 
-AutostartStatus setAutostartEnabled(bool enabled)
-{
-    bs_autostart_status status{};
-    bs_autostart_set(enabled, &status);
-    return fromCore(status);
-}
+private:
+    void checkForUpdates(bool automatic);
+    void setUpdateState(const char *state);
+    void setLastError(const QString &message);
+    void clearLastError();
+    void recordError(const char *op, int code, const char *message);
+    void setupDataWatcher();
+    void refreshWatchedPaths();
+    bool isPathWatched(const QString &dbPath) const;
+    bool hasActiveDataWatch() const;
+    QString currentDataFingerprint() const;
+    void checkDataModified();
+
+    bs_context *context_ = nullptr;
+    bs_update_info update_{};
+    QString updateState_ = QStringLiteral("idle");
+    QString lastError_;
+    QString openError_;
+    bool inverted_ = false;
+    bool updateBusy_ = false;
+    QFileSystemWatcher *watcher_ = nullptr;
+    QTimer *debounceTimer_ = nullptr;
+    QTimer *inversionTimer_ = nullptr;
+    QPointer<QThread> updateWorker_;
+    QString dataFingerprint_;
+};
 </file>
 
 <file path="src/app_icons.c">
@@ -6935,530 +7459,6 @@ int main(void)
     puts("all updater tests ok");
     return 0;
 }
-</file>
-
-<file path="qt/qml/OverviewTab.qml">
-import QtQuick
-import com.pocketbook.controls
-import "."
-
-Item {
-    id: tab
-
-    property var ov: ({})
-    property var books: []
-    property int bookIdx: 0
-    property var book: books.length > 0 ? books[bookIdx] : ({})
-    property string errorMessage: stats.lastError
-    readonly property bool hasError: errorMessage !== "" || stats.lastError !== ""
-
-    function refresh() {
-        var o = stats.overall();
-        var err = stats.lastError;
-        if (o && Object.keys(o).length > 0)
-            ov = o;
-        var b = stats.readingBooks();
-        if (stats.lastError === "" && err === "") {
-            books = b;
-            if (bookIdx >= books.length)
-                bookIdx = Math.max(0, books.length - 1);
-        }
-        errorMessage = stats.lastError !== "" ? stats.lastError : err;
-    }
-
-    Component.onCompleted: if (visible) refresh()
-    onVisibleChanged: if (visible) refresh()
-
-    Connections {
-        target: stats
-        function onDataChanged() {
-            if (tab.visible)
-                tab.refresh();
-        }
-    }
-
-    Column {
-        visible: tab.hasError
-        anchors.centerIn: parent
-        width: parent.width - 2 * GlobalValues.defaultViewSideMargin
-        spacing: Global.dp(8)
-
-        StyledText {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            styledFont: FontStyles.Heading4
-            color: GlobalValues.defaultTextColor
-            wrapMode: Text.Wrap
-            text: Tr.t("Statistiken konnten nicht geladen werden",
-                       "Could not load statistics")
-        }
-
-        StyledText {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            styledFont: FontStyles.BodyS
-            color: GlobalValues.defaultDisabledTextColor
-            wrapMode: Text.Wrap
-            text: tab.errorMessage !== "" ? tab.errorMessage : stats.lastError
-        }
-    }
-
-    // Fits on one screen with bottom clearance above the firmware nav bar;
-    // falls back to vertical scrolling only on unusually small screens/large fonts.
-    Flickable {
-        anchors.fill: parent
-        anchors.bottomMargin: Global.dp(24)
-        visible: !tab.hasError
-        clip: true
-        contentWidth: width
-        contentHeight: overviewColumn.height + Global.dp(28)
-        flickableDirection: Flickable.VerticalFlick
-        boundsBehavior: Flickable.StopAtBounds
-        interactive: contentHeight > height
-
-        Column {
-            id: overviewColumn
-            x: GlobalValues.defaultViewSideMargin
-            y: Global.dp(12)
-            width: parent.width - 2 * GlobalValues.defaultViewSideMargin
-            spacing: Global.dp(14)
-
-            // Current book with side arrows
-            Item {
-                id: bookSection
-                width: parent.width
-                height: bookRow.height
-                visible: tab.book.ok === true
-
-                // Left arrow
-                StyledText {
-                    visible: tab.books.length > 1
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: parent.left
-                    styledFont: FontStyles.Heading3
-                    color: GlobalValues.defaultTextColor
-                    opacity: tab.bookIdx > 0 ? 1.0 : 0.3
-                    text: "‹"
-                }
-
-                MouseArea {
-                    visible: tab.books.length > 1
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    width: parent.width / 3
-                    enabled: tab.bookIdx > 0
-                    onClicked: tab.bookIdx--
-                }
-
-                // Right arrow
-                StyledText {
-                    visible: tab.books.length > 1
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
-                    styledFont: FontStyles.Heading3
-                    color: GlobalValues.defaultTextColor
-                    opacity: tab.bookIdx < tab.books.length - 1 ? 1.0 : 0.3
-                    text: "›"
-                }
-
-                MouseArea {
-                    visible: tab.books.length > 1
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    width: parent.width / 3
-                    enabled: tab.bookIdx < tab.books.length - 1
-                    onClicked: tab.bookIdx++
-                }
-
-                Row {
-                    id: bookRow
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: parent.width - (tab.books.length > 1 ? Global.dp(60) : 0)
-                    spacing: Global.dp(20)
-
-                    Image {
-                        id: cover
-                        readonly property string coverUrl: tab.book.coverUrl || ""
-                        source: coverUrl !== ""
-                                ? (stats.inverted
-                                   ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
-                                   : coverUrl)
-                                : ""
-                        visible: coverUrl !== "" && status !== Image.Error
-                        width: Global.dp(110)
-                        height: Global.dp(165)
-                        sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
-                        fillMode: Image.PreserveAspectFit
-                    }
-
-                    Column {
-                        width: parent.width
-                               - (cover.visible ? cover.width + Global.dp(20) : 0)
-                        spacing: Global.dp(5)
-
-                        StyledText {
-                            width: parent.width
-                            styledFont: FontStyles.Heading4
-                            color: GlobalValues.defaultTextColor
-                            text: tab.book.title || ""
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                        }
-
-                        StyledText {
-                            width: parent.width
-                            styledFont: FontStyles.BodyS
-                            color: GlobalValues.defaultDisabledTextColor
-                            text: tab.book.author || ""
-                            elide: Text.ElideRight
-                        }
-
-                        Item { width: 1; height: Global.dp(2) }
-
-                        StyledText {
-                            styledFont: FontStyles.Body
-                            color: GlobalValues.defaultTextColor
-                            text: Tr.t("Fortschritt: ", "Progress: ")
-                                  + Math.max(0, Math.min(100, tab.book.percent || 0)) + " %"
-                        }
-
-                        ProgressBar {
-                            width: parent.width
-                            height: Global.dp(10)
-                            minValue: 0
-                            maxValue: 100
-                            value: {
-                                var pct = Math.max(0, Math.min(100, tab.book.percent || 0));
-                                return pct > 0 && width > 0
-                                       ? Math.max(pct, maxValue * height / width)
-                                       : 0;
-                            }
-                        }
-
-                        StyledText {
-                            width: parent.width
-                            styledFont: FontStyles.BodyS
-                            color: GlobalValues.defaultDisabledTextColor
-                            elide: Text.ElideRight
-                            text: (tab.book.priorSecs || 0) > 0
-                                  ? Tr.t("Gelesen: ca. ", "Read: ~")
-                                    + Tr.fmtHM((tab.book.bookSecs || 0)
-                                               + (tab.book.priorSecs || 0))
-                                  : Tr.t("Gelesen: ", "Read: ")
-                                    + Tr.fmtHM(tab.book.bookSecs)
-                        }
-
-                        StyledText {
-                            visible: (tab.book.priorSecs || 0) > 0
-                            width: parent.width
-                            styledFont: FontStyles.BodyXS
-                            color: GlobalValues.defaultDisabledTextColor
-                            elide: Text.ElideRight
-                            text: (tab.book.bookSecs || 0) > 0
-                                  ? Tr.fmtHM(tab.book.bookSecs)
-                                    + Tr.t(" erfasst · ca. ", " tracked · ~")
-                                    + Tr.fmtHM(tab.book.priorSecs)
-                                    + Tr.t(" davor", " prior")
-                                  : Tr.t("Geschätzt aus Lesetempo",
-                                         "Estimated from reading speed")
-                        }
-
-                        StyledText {
-                            visible: (tab.book.leftSecs || 0) > 0
-                            width: parent.width
-                            styledFont: FontStyles.BodyS
-                            color: GlobalValues.defaultDisabledTextColor
-                            elide: Text.ElideRight
-                            text: Tr.t("Noch ca. ", "About ") + Tr.fmtHM(tab.book.leftSecs)
-                        }
-                    }
-                }
-            }
-
-            // Page dots
-            Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: tab.books.length > 1
-                spacing: Global.dp(8)
-                Repeater {
-                    model: tab.books.length
-                    Rectangle {
-                        required property int index
-                        width: Global.dp(8)
-                        height: width
-                        radius: width / 2
-                        color: index === tab.bookIdx
-                               ? GlobalValues.defaultTextColor
-                               : "transparent"
-                        border.width: index === tab.bookIdx ? 0 : Global.dp(1)
-                        border.color: GlobalValues.defaultTextColor
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: tab.bookIdx = index
-                        }
-                    }
-                }
-            }
-
-            StyledText {
-                visible: tab.books.length === 0
-                styledFont: FontStyles.Body
-                color: GlobalValues.defaultDisabledTextColor
-                text: Tr.t("Noch kein Buch geöffnet", "No book opened yet")
-            }
-
-            Rectangle {
-                visible: tab.book.ok === true
-                width: parent.width
-                height: GlobalValues.defaultSolidSeparatorThickness
-                color: GlobalValues.defaultBorderColor
-            }
-
-            // Kennzahlen-Kacheln
-            Row {
-                visible: tab.book.ok === true
-                width: parent.width
-
-                Repeater {
-                    model: [
-                        { v: Tr.fmtHM(tab.book.todaySecs || 0),
-                          l: Tr.t("Dieses Buch heute", "This book today") },
-                        { v: Math.round(tab.book.avgSessionMin || 0) + "",
-                          l: Tr.t("Dieses Buch Ø Min/Session",
-                                  "This book avg min/session") },
-                        { v: (tab.book.pagesPerMin || 0) > 0
-                             ? ((tab.book.pagesPerMin || 0) * 60).toFixed(0) : "—",
-                          l: Tr.t("Dieses Buch Seiten pro Stunde",
-                                  "This book pages per hour") }
-                    ]
-
-                    Column {
-                        required property var modelData
-                        width: parent.width / 3
-                        spacing: Global.dp(4)
-
-                        StyledText {
-                            styledFont: FontStyles.Heading2
-                            color: GlobalValues.defaultTextColor
-                            text: modelData.v
-                        }
-
-                        StyledText {
-                            width: parent.width - Global.dp(12)
-                            styledFont: FontStyles.BodyS
-                            color: GlobalValues.defaultDisabledTextColor
-                            text: modelData.l
-                            wrapMode: Text.Wrap
-                        }
-                    }
-                }
-            }
-
-            Rectangle {
-                width: parent.width
-                height: GlobalValues.defaultSolidSeparatorThickness
-                color: GlobalValues.defaultBorderColor
-            }
-
-            StyledText {
-                styledFont: FontStyles.Caption1
-                color: GlobalValues.defaultDisabledTextColor
-                text: Tr.t("ALLE BÜCHER", "ALL BOOKS")
-            }
-
-            // Donut + figures in one row, caption below each
-            Row {
-                width: parent.width
-                spacing: Global.dp(16)
-
-                // Column 1: donut with caption below
-                Column {
-                    width: (parent.width - 2 * Global.dp(16)) / 3
-                    spacing: Global.dp(6)
-
-                    Item {
-                        id: donut
-                        width: Global.dp(96)
-                        height: width
-
-                        property real frac: Math.max(0, Math.min(1, Number(tab.ov.finishedFrac) || 0))
-
-                        onFracChanged: donutCanvas.requestPaint()
-
-                        Canvas {
-                            id: donutCanvas
-                            anchors.fill: parent
-                            onPaint: {
-                                var ctx = getContext("2d");
-                                ctx.reset();
-                                var cx = width / 2, cy = height / 2;
-                                var r = width / 2 - Global.dp(6);
-                                ctx.lineWidth = Global.dp(11);
-                                /* light ring: defaultBorderColor is nearly
-                                 * black on the grayscale panel */
-                                ctx.strokeStyle = "#d8d8d8";
-                                ctx.beginPath();
-                                ctx.arc(cx, cy, r, 0, 2 * Math.PI);
-                                ctx.stroke();
-                                if (donut.frac > 0) {
-                                    ctx.strokeStyle = GlobalValues.defaultTextColor;
-                                    ctx.beginPath();
-                                    ctx.arc(cx, cy, r, -Math.PI / 2,
-                                            -Math.PI / 2 + donut.frac * 2 * Math.PI);
-                                    ctx.stroke();
-                                }
-                            }
-                        }
-
-                        StyledText {
-                            anchors.centerIn: parent
-                            styledFont: FontStyles.BodyLBold
-                            color: GlobalValues.defaultTextColor
-                            text: Math.round(donut.frac * 100) + " %"
-                        }
-                    }
-
-                    StyledText {
-                        width: parent.width - Global.dp(8)
-                        styledFont: FontStyles.BodyS
-                        color: GlobalValues.defaultDisabledTextColor
-                        text: Tr.t("deiner Bücher beendet", "of your books finished")
-                        wrapMode: Text.Wrap
-                    }
-                }
-
-                // Columns 2+3: number on top (at donut height), caption below
-                Repeater {
-                    model: [
-                        { v: (tab.ov.booksFinished || 0) + "", l: Tr.t("Bücher beendet", "Books finished") },
-                        { v: (tab.ov.totalHours || 0).toFixed(1) + Tr.t(" Std", " h"), l: Tr.t("Lesezeit gesamt", "Total reading time") }
-                    ]
-
-                    Column {
-                        required property var modelData
-                        width: (parent.width - 2 * Global.dp(16)) / 3
-                        spacing: Global.dp(6)
-
-                        Item {
-                            width: parent.width
-                            height: donut.height
-
-                            StyledText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                styledFont: FontStyles.Heading2
-                                color: GlobalValues.defaultTextColor
-                                text: modelData.v
-                            }
-                        }
-
-                        StyledText {
-                            width: parent.width - Global.dp(8)
-                            styledFont: FontStyles.BodyS
-                            color: GlobalValues.defaultDisabledTextColor
-                            text: modelData.l
-                            wrapMode: Text.Wrap
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-</file>
-
-<file path="qt/src/stats_bridge.h">
-#pragma once
-
-#include <QObject>
-#include <QString>
-#include <QVariantMap>
-
-#include "updater.h"
-
-#include <QPointer>
-#include <QThread>
-
-class QFileSystemWatcher;
-class QTimer;
-struct bs_context;
-
-/* Bridge between QML and the existing C modules (tracker/stats_db). */
-class StatsBridge : public QObject {
-    Q_OBJECT
-    Q_PROPERTY(bool inverted READ inverted NOTIFY invertedChanged)
-    Q_PROPERTY(bool automaticUpdates READ automaticUpdates NOTIFY updateChanged)
-    Q_PROPERTY(QString updateState READ updateState NOTIFY updateChanged)
-    Q_PROPERTY(QString currentVersion READ currentVersion NOTIFY updateChanged)
-    Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY updateChanged)
-    Q_PROPERTY(int updateError READ updateError NOTIFY updateChanged)
-    Q_PROPERTY(QString updateErrorKey READ updateErrorKey NOTIFY updateChanged)
-    Q_PROPERTY(QString updateDetail READ updateDetail NOTIFY updateChanged)
-    Q_PROPERTY(bool updateBusy READ updateBusy NOTIFY updateChanged)
-    Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
-
-public:
-    explicit StatsBridge(QObject *parent = nullptr);
-    ~StatsBridge() override;
-
-    Q_INVOKABLE QVariantMap overall();
-    Q_INVOKABLE QVariantList readingBooks();
-    Q_INVOKABLE QVariantList completedBooks();
-    Q_INVOKABLE QVariantMap month(int year, int mon);
-    Q_INVOKABLE QVariantMap year(int y);
-    Q_INVOKABLE QVariantMap autostartStatus();
-    Q_INVOKABLE QVariantMap setAutostartEnabled(bool enabled);
-    Q_INVOKABLE void rebootDevice();
-    Q_INVOKABLE void setAutomaticUpdates(bool enabled);
-    Q_INVOKABLE void checkForUpdates();
-
-    bool inverted() const;
-    bool automaticUpdates() const;
-    QString updateState() const;
-    QString currentVersion() const;
-    QString latestVersion() const;
-    int updateError() const;
-    QString updateErrorKey() const;
-    QString updateDetail() const;
-    bool updateBusy() const;
-    QString lastError() const;
-    void automaticUpdate();
-
-signals:
-    void invertedChanged();
-    void updateChanged();
-    void updateAvailablePrompt();
-    void dataChanged();
-    void lastErrorChanged();
-
-private:
-    void checkForUpdates(bool automatic);
-    void setUpdateState(const char *state);
-    void setLastError(const QString &message);
-    void clearLastError();
-    void recordError(const char *op, int code, const char *message);
-    void setupDataWatcher();
-    void refreshWatchedPaths();
-    bool isPathWatched(const QString &dbPath) const;
-    bool hasActiveDataWatch() const;
-    QString currentDataFingerprint() const;
-    void checkDataModified();
-
-    bs_context *context_ = nullptr;
-    bs_update_info update_{};
-    QString updateState_ = QStringLiteral("idle");
-    QString lastError_;
-    QString openError_;
-    bool inverted_ = false;
-    bool updateBusy_ = false;
-    QFileSystemWatcher *watcher_ = nullptr;
-    QTimer *debounceTimer_ = nullptr;
-    QTimer *inversionTimer_ = nullptr;
-    QPointer<QThread> updateWorker_;
-    QString dataFingerprint_;
-};
 </file>
 
 <file path="src/updater.c">
@@ -18649,157 +18649,29 @@ f110
 - **Real quality gates** — local `make check` target running host tests, ASan/UBSan, regression tripwires, ASan cover-parser/validator/config fuzz smoke, and optional ShellCheck.
 </file>
 
-<file path="README.md">
-# BeyondStats
-
-Reading statistics for stock PocketBook e-readers — no KOReader, account, cloud,
-or telemetry required. BeyondStats turns your reading activity into a clean,
-e-ink-friendly stats app right on your device.
-
-Fork of [nikljuel/better-stats](https://github.com/nikljuel/better-stats). See
-[FORK_CHANGES.md](FORK_CHANGES.md) for everything that changed since upstream
-v1.4.5.
-
-> Tested on **PocketBook Era Lite (PB710), firmware 6.x**.
-
-| Overview | Streak | Calendar |
-|:---:|:---:|:---:|
-| ![Overview](docs/images/overview.png) | ![Streak](docs/images/streak.png) | ![Calendar](docs/images/calendar.png) |
-
-## What it does
-
-- **Four views:**
-  - **Overview** — your currently reading books with progress, today's reading
-    time, average session length, and reading speed, plus overall library totals.
-  - **Streak** — current and longest reading streaks, yearly activity heatmap,
-    and monthly/yearly reading totals.
-  - **Calendar** — day-by-day reading history and which books you read each day.
-  - **Completed** — a cover shelf of your finished books with short titles
-    under each cover; tap any cover to see the full title, full author name,
-    calendar days spent from start to finish, estimated reading time, and
-    session count.
-- **Per-book stats & consistent totals:** Today's time, average session length,
-  and pages/hour belong strictly to the book you're viewing. If you installed
-  BeyondStats partway through a book, it estimates your earlier reading time
-  from your reading pace — and Streak's monthly and yearly totals match the
-  Completed shelf.
-- **Accurate reading sessions:**
-  - Only reads of **1 minute or more** count as sessions, so quick accidental
-    opens don't skew your stats.
-  - Reading past midnight or stepping away briefly (up to 5 minutes, e.g., to
-    check stats or the home screen) stays one continuous session.
-  - Putting your reader down or locking it for longer than 5 minutes cleanly
-    ends the session and starts a fresh one when you resume.
-- **Automatic & local:** Works automatically with the stock PocketBook reader
-  for EPUB, FB2, and CBZ books, displays real book covers, and reads completion
-  status directly from your PocketBook library without altering it.
-- **Battery-friendly:** Event-driven background tracking sleeps completely with
-  zero wakeups when no book is open or while the device is locked/suspended,
-  detects buffered page turns during active reading without touching flash,
-  ends sessions cleanly after 5 minutes of inactivity, and pauses UI timers
-  while backgrounded.
-- **Offline-first & private (zero telemetry):** All reading data stays strictly
-  on your reader. The main BeyondStats build does **not** track, log, or store
-  any telemetry, diagnostics, or usage analytics. When Wi-Fi is on, BeyondStats
-  optionally checks GitHub for a newer release and shows a closeable popup if
-  one is available (can be turned off in Settings).
-- **Separate test-only logger variant:** This repository also contains a
-  completely isolated, test-only diagnostic logger build (`syslog/` and
-  `to_install/to_syslog/`) used solely for local on-device battery and
-  performance debugging. It is never part of the main BeyondStats build in
-  `to_install/live/` and is not meant for normal everyday use.
-- **Bilingual:** Supports German and English automatically based on your
-  reader's language.
-
-## Install & update
-
-1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f110.zip`**, or GitHub Releases) and extract it.
-2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
-   and `icons/` into your reader's existing `applications/` folder.
-3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
-   are set up automatically (if the home screen still shows a cached generic
-   icon, restart the reader once; you can freely move the BeyondStats icon into
-   any desktop folder afterward).
-
-**Updating BeyondStats:** Updates are installed manually over USB by copying the
-new files over the old ones — no reboot is required. BeyondStats notifies you
-when a newer release is posted on GitHub, or you can check manually in
-**Settings → Check now**.
-
-**Upgrading from BetterStats:** Copy BeyondStats over USB as above. Your
-existing reading history, covers, and settings transfer automatically. Once you
-delete the old `BetterStats.app`, BeyondStats cleans up the leftover old
-launcher entry and file handler automatically.
-
-**Rotation tip:** Automatic tracking is enabled by default. If it interferes
-with G-sensor screen rotation on your reader, turn off Autostart in Settings
-and open BeyondStats once after a reboot to start tracking manually.
-
-## Versioning
-
-Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
-**BeyondStats-f110** was built from commit 110 (`Fork + 110`). On your reader,
-the app always appears simply as **BeyondStats**.
-
-## Project layout
-
-```text
-BeyondStats
-|
-+-- README.md                  overview & install guide
-+-- FORK_CHANGES.md            changelog vs upstream
-+-- VERSION                    current release number
-+-- Makefile / CMakeLists.txt  build, test, package
-+-- repomix.config.json        Repomix XML code-pack configuration
-|
-+-- src/                       shared core (tracking, stats, covers, icons, update check)
-+-- qt/                        Qt frontend & app icons
-+-- inkview/                   fallback InkView frontend
-+-- packaging/                 launcher & install notes
-+-- test/                      automated tests & fuzz smoke
-+-- tools/                     icon generator & check scripts
-+-- vendor/                    bundled SQLite & miniz
-+-- docs/                      BUILDING, HANDOVER, KOREADER, repomix-output.xml, screenshots
-+-- audit/                     audit reports & remediation plans
-+-- syslog/                    separate, test-only diagnostic logger variant (not in main build)
-\-- to_install/                prebuilt bundles
-    +-- live/                  <-- latest ready-to-install main bundle (BeyondStats-f110, zero telemetry)
-    +-- to_syslog/             separate test-only diagnostic logger bundle
-    \-- archive/               older builds & original upstream v1.4.5
-```
-
-## Documentation & development
-
-All technical details, build instructions, architecture notes, and audit
-records live in `docs/` and `audit/`:
-
-- [FORK_CHANGES.md](FORK_CHANGES.md) — changelog compared to upstream BetterStats v1.4.5
-- [docs/BUILDING.md](docs/BUILDING.md) — architecture, runtime data flow, cross-builds, packaging, and local `make check`
-- [docs/HANDOVER.md](docs/HANDOVER.md) — internal workings, lifecycle, and engineering history
-- [docs/KOREADER.md](docs/KOREADER.md) — coexistence notes if you also use KOReader
-- [docs/repomix-output.xml](docs/repomix-output.xml) — summed codebase XML snapshot (regenerate with `repomix`)
-- [audit/](audit/) — code audit reports, remediation plans, and closure verification
-
-## Credits and license
-
-Cross-compilation builds on
-[fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6),
-and the app bundles [SQLite](https://www.sqlite.org/) (public domain) and
-[miniz](https://github.com/richgel999/miniz) (MIT).
-
-MIT — see [LICENSE](LICENSE). Not affiliated with PocketBook; use at your own
-risk.
-</file>
-
 <file path="docs/HANDOVER.md">
 # BeyondStats — Engineering Handover
 
-**Date:** 2026-12-25  
+**Date:** 2026-12-26  
 **Repository:** `https://github.com/Lithexf/BeyondStats`  
 **Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (completed; see [audit/AUDIT_5_CLOSURE.md](../audit/AUDIT_5_CLOSURE.md)),
 [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (completed),
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
+
+## `BeyondStats-f110` live build & 1-jiffy PB619 buffered-reading fix (2026-12-26, `20564c9`, `ad72854`, `b2cd5c7`)
+
+- **16.7-hour PB619 overnight + reading log findings (`f108-syslog`):**
+  - **Battery & deep sleep verified A+:** Across 14.8 hours locked overnight (`20:33 → 11:50`), PB619 stayed in **99.94% kernel deep sleep** (`31 s` awake out of `53,136 s`), BeyondStats daemon consumed only **200 ms CPU all night** (`~13.5 ms/hr`), RAM stayed flat at **5.0–5.2 MB**, and battery dropped only **5% (`0.34%/hr`, `99% → 94%`)**. All 17 overnight wakeups were PocketBook's own 59-minute (`3,541 s`) firmware RTC alarm; `/tmp/lock` stayed `true` continuously even while actively reading (confirmed not a lock-screen indicator).
+  - **Reading-time undercount caught & root-caused:** A 61.7-minute morning session (`11:50 → 12:52`, pages `77 → 89`, ~43 min of `< 5 min` page turns) recorded only `12.3 min` (`740 s`) in `beyondstats.db` due to two exact causes: (1) `eink-reader.app` uses only `~1` jiffy (`10 ms`) per page turn (35 jiffies across 60 min / 12 pages), so `READER_ACTIVITY_JIFFIES = 2` with per-tick `last_reader_cpu` resets dropped 1-jiffy page turns and triggered false idle breaks; (2) once `session_broken` flipped `true`, `loop_boot_delta >= 30` treated every normal 35–55 s page-turn suspend as a wake-from-lock and skipped CPU checks for ~15 min until `explorer-3.db-wal` flushed.
+- **Fixes applied (`20564c9`, `b2cd5c7`):**
+  - `src/daemon.c` & `syslog/daemon.c`: lowered `READER_ACTIVITY_JIFFIES` from `2` to `1` and only advance `last_reader_cpu` on init/wrap or consumed activity; changed the `session_broken` wake-from-lock threshold from `loop_boot_delta >= 30` to `loop_boot_delta >= idle_secs` (`300 s`, matching the observed `609–3,542 s` overnight wakeups vs `25–215 s` active page turns) and fixed the `gap >= idle_secs` branch so a real page turn on resume is never skipped; logged `reader_cpu_jiffies` on `wakeup` events in `syslog/daemon.c`.
+  - `src/tracker.c`: guarded normal `tracker_observe()` writes with `max(s->position_ts, t->cur_activity_ts)` so delayed firmware `explorer-3.db-wal` flushes (observed 5 min behind wall clock on PB619) never rewind `end_time` backwards.
+  - `test/test_daemon.c`: updated Test 5 to use 1-jiffy page-turn increments (`cpu += 1`) for both active reading and buffered resume. Full `make check` and isolated `syslog` ASan/UBSan tests + 50-line JSONL validation passed.
+- **Bundles built & deployed:**
+  - Archived `BeyondStats-f106` to `to_install/archive/BeyondStats-f106/` (`20564c9`).
+  - Built & shipped **`BeyondStats-f110`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f110.zip` (SHA-256 `a8ee50853d101903cf7b16174cad56660d05304ebfe607c43b7fdb2f660813cf`, `ad72854`), updated `README.md`, `FORK_CHANGES.md`, `to_install/README_FIRST.txt`, and refreshed `docs/repomix-output.xml`.
+  - Built & shipped **`BeyondStats-f112-syslog`** in `to_install/to_syslog/BeyondStats-f112-syslog.zip` (SHA-256 `c7e352999fec2cbaddce699949fe4494fbb64fb83c146f404cc82ca71cf8f7e6`) and deployed it to the USB-mounted PB619 (replacing old `f108` + old `syslog.jsonl` while keeping `system/beyondstats/beyondstats.db` untouched).
 
 ## `BeyondStats-f106` live build & buffered `eink-reader` reading-time fix (2026-12-25, `3a0ad40`, `75b5727`, `cec1eb1`)
 
@@ -19492,6 +19364,148 @@ If running host tests on Windows via MSYS2:
 
 No known unresolved code item remains from the plan; the open work is on-device
 verification listed above.
+</file>
+
+<file path="README.md">
+# BeyondStats
+
+Reading statistics for stock PocketBook e-readers — no KOReader, account, cloud,
+or telemetry required. BeyondStats turns your reading activity into a clean,
+e-ink-friendly stats app right on your device.
+
+Fork of [nikljuel/better-stats](https://github.com/nikljuel/better-stats). See
+[FORK_CHANGES.md](FORK_CHANGES.md) for everything that changed since upstream
+v1.4.5.
+
+> Tested on **PocketBook Era Lite (PB710), firmware 6.x**.
+
+| Overview | Streak | Calendar |
+|:---:|:---:|:---:|
+| ![Overview](docs/images/overview.png) | ![Streak](docs/images/streak.png) | ![Calendar](docs/images/calendar.png) |
+
+## What it does
+
+- **Four views:**
+  - **Overview** — your currently reading books with progress, today's reading
+    time, average session length, and reading speed, plus overall library totals.
+  - **Streak** — current and longest reading streaks, yearly activity heatmap,
+    and monthly/yearly reading totals.
+  - **Calendar** — day-by-day reading history and which books you read each day.
+  - **Completed** — a cover shelf of your finished books with short titles
+    under each cover; tap any cover to see the full title, full author name,
+    calendar days spent from start to finish, estimated reading time, and
+    session count.
+- **Per-book stats & consistent totals:** Today's time, average session length,
+  and pages/hour belong strictly to the book you're viewing. If you installed
+  BeyondStats partway through a book, it estimates your earlier reading time
+  from your reading pace — and Streak's monthly and yearly totals match the
+  Completed shelf.
+- **Accurate reading sessions:**
+  - Only reads of **1 minute or more** count as sessions, so quick accidental
+    opens don't skew your stats.
+  - Reading past midnight or stepping away briefly (up to 5 minutes, e.g., to
+    check stats or the home screen) stays one continuous session.
+  - Putting your reader down or locking it for longer than 5 minutes cleanly
+    ends the session and starts a fresh one when you resume.
+- **Automatic & local:** Works automatically with the stock PocketBook reader
+  for EPUB, FB2, and CBZ books, displays real book covers, and reads completion
+  status directly from your PocketBook library without altering it.
+- **Battery-friendly:** Event-driven background tracking sleeps completely with
+  zero wakeups when no book is open or while the device is locked/suspended,
+  detects buffered page turns during active reading without touching flash,
+  ends sessions cleanly after 5 minutes of inactivity, and pauses UI timers
+  while backgrounded.
+- **Offline-first & private (zero telemetry):** All reading data stays strictly
+  on your reader. The main BeyondStats build does **not** track, log, or store
+  any telemetry, diagnostics, or usage analytics. When Wi-Fi is on, BeyondStats
+  optionally checks GitHub for a newer release and shows a closeable popup if
+  one is available (can be turned off in Settings).
+- **Separate test-only logger variant:** This repository also contains a
+  completely isolated, test-only diagnostic logger build (`syslog/` and
+  `to_install/to_syslog/`) used solely for local on-device battery and
+  performance debugging. It is never part of the main BeyondStats build in
+  `to_install/live/` and is not meant for normal everyday use.
+- **Bilingual:** Supports German and English automatically based on your
+  reader's language.
+
+## Install & update
+
+1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f110.zip`**, or GitHub Releases) and extract it.
+2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
+   and `icons/` into your reader's existing `applications/` folder.
+3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
+   are set up automatically (if the home screen still shows a cached generic
+   icon, restart the reader once; you can freely move the BeyondStats icon into
+   any desktop folder afterward).
+
+**Updating BeyondStats:** Updates are installed manually over USB by copying the
+new files over the old ones — no reboot is required. BeyondStats notifies you
+when a newer release is posted on GitHub, or you can check manually in
+**Settings → Check now**.
+
+**Upgrading from BetterStats:** Copy BeyondStats over USB as above. Your
+existing reading history, covers, and settings transfer automatically. Once you
+delete the old `BetterStats.app`, BeyondStats cleans up the leftover old
+launcher entry and file handler automatically.
+
+**Rotation tip:** Automatic tracking is enabled by default. If it interferes
+with G-sensor screen rotation on your reader, turn off Autostart in Settings
+and open BeyondStats once after a reboot to start tracking manually.
+
+## Versioning
+
+Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
+**BeyondStats-f110** was built from commit 110 (`Fork + 110`). On your reader,
+the app always appears simply as **BeyondStats**.
+
+## Project layout
+
+```text
+BeyondStats
+|
++-- README.md                  overview & install guide
++-- FORK_CHANGES.md            changelog vs upstream
++-- VERSION                    current release number
++-- Makefile / CMakeLists.txt  build, test, package
++-- repomix.config.json        Repomix XML code-pack configuration
+|
++-- src/                       shared core (tracking, stats, covers, icons, update check)
++-- qt/                        Qt frontend & app icons
++-- inkview/                   fallback InkView frontend
++-- packaging/                 launcher & install notes
++-- test/                      automated tests & fuzz smoke
++-- tools/                     icon generator & check scripts
++-- vendor/                    bundled SQLite & miniz
++-- docs/                      BUILDING, HANDOVER, KOREADER, repomix-output.xml, screenshots
++-- audit/                     audit reports & remediation plans
++-- syslog/                    separate, test-only diagnostic logger variant (not in main build)
+\-- to_install/                prebuilt bundles
+    +-- live/                  <-- latest ready-to-install main bundle (BeyondStats-f110, zero telemetry)
+    +-- to_syslog/             separate test-only diagnostic logger bundle
+    \-- archive/               older builds & original upstream v1.4.5
+```
+
+## Documentation & development
+
+All technical details, build instructions, architecture notes, and audit
+records live in `docs/` and `audit/`:
+
+- [FORK_CHANGES.md](FORK_CHANGES.md) — changelog compared to upstream BetterStats v1.4.5
+- [docs/BUILDING.md](docs/BUILDING.md) — architecture, runtime data flow, cross-builds, packaging, and local `make check`
+- [docs/HANDOVER.md](docs/HANDOVER.md) — internal workings, lifecycle, and engineering history
+- [docs/KOREADER.md](docs/KOREADER.md) — coexistence notes if you also use KOReader
+- [docs/repomix-output.xml](docs/repomix-output.xml) — summed codebase XML snapshot (regenerate with `repomix`)
+- [audit/](audit/) — code audit reports, remediation plans, and closure verification
+
+## Credits and license
+
+Cross-compilation builds on
+[fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6),
+and the app bundles [SQLite](https://www.sqlite.org/) (public domain) and
+[miniz](https://github.com/richgel999/miniz) (MIT).
+
+MIT — see [LICENSE](LICENSE). Not affiliated with PocketBook; use at your own
+risk.
 </file>
 
 </files>

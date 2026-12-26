@@ -1,11 +1,25 @@
 # BeyondStats — Engineering Handover
 
-**Date:** 2026-12-25  
+**Date:** 2026-12-26  
 **Repository:** `https://github.com/Lithexf/BeyondStats`  
 **Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (completed; see [audit/AUDIT_5_CLOSURE.md](../audit/AUDIT_5_CLOSURE.md)),
 [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (completed),
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
+
+## `BeyondStats-f110` live build & 1-jiffy PB619 buffered-reading fix (2026-12-26, `20564c9`, `ad72854`, `b2cd5c7`)
+
+- **16.7-hour PB619 overnight + reading log findings (`f108-syslog`):**
+  - **Battery & deep sleep verified A+:** Across 14.8 hours locked overnight (`20:33 → 11:50`), PB619 stayed in **99.94% kernel deep sleep** (`31 s` awake out of `53,136 s`), BeyondStats daemon consumed only **200 ms CPU all night** (`~13.5 ms/hr`), RAM stayed flat at **5.0–5.2 MB**, and battery dropped only **5% (`0.34%/hr`, `99% → 94%`)**. All 17 overnight wakeups were PocketBook's own 59-minute (`3,541 s`) firmware RTC alarm; `/tmp/lock` stayed `true` continuously even while actively reading (confirmed not a lock-screen indicator).
+  - **Reading-time undercount caught & root-caused:** A 61.7-minute morning session (`11:50 → 12:52`, pages `77 → 89`, ~43 min of `< 5 min` page turns) recorded only `12.3 min` (`740 s`) in `beyondstats.db` due to two exact causes: (1) `eink-reader.app` uses only `~1` jiffy (`10 ms`) per page turn (35 jiffies across 60 min / 12 pages), so `READER_ACTIVITY_JIFFIES = 2` with per-tick `last_reader_cpu` resets dropped 1-jiffy page turns and triggered false idle breaks; (2) once `session_broken` flipped `true`, `loop_boot_delta >= 30` treated every normal 35–55 s page-turn suspend as a wake-from-lock and skipped CPU checks for ~15 min until `explorer-3.db-wal` flushed.
+- **Fixes applied (`20564c9`, `b2cd5c7`):**
+  - `src/daemon.c` & `syslog/daemon.c`: lowered `READER_ACTIVITY_JIFFIES` from `2` to `1` and only advance `last_reader_cpu` on init/wrap or consumed activity; changed the `session_broken` wake-from-lock threshold from `loop_boot_delta >= 30` to `loop_boot_delta >= idle_secs` (`300 s`, matching the observed `609–3,542 s` overnight wakeups vs `25–215 s` active page turns) and fixed the `gap >= idle_secs` branch so a real page turn on resume is never skipped; logged `reader_cpu_jiffies` on `wakeup` events in `syslog/daemon.c`.
+  - `src/tracker.c`: guarded normal `tracker_observe()` writes with `max(s->position_ts, t->cur_activity_ts)` so delayed firmware `explorer-3.db-wal` flushes (observed 5 min behind wall clock on PB619) never rewind `end_time` backwards.
+  - `test/test_daemon.c`: updated Test 5 to use 1-jiffy page-turn increments (`cpu += 1`) for both active reading and buffered resume. Full `make check` and isolated `syslog` ASan/UBSan tests + 50-line JSONL validation passed.
+- **Bundles built & deployed:**
+  - Archived `BeyondStats-f106` to `to_install/archive/BeyondStats-f106/` (`20564c9`).
+  - Built & shipped **`BeyondStats-f110`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f110.zip` (SHA-256 `a8ee50853d101903cf7b16174cad56660d05304ebfe607c43b7fdb2f660813cf`, `ad72854`), updated `README.md`, `FORK_CHANGES.md`, `to_install/README_FIRST.txt`, and refreshed `docs/repomix-output.xml`.
+  - Built & shipped **`BeyondStats-f112-syslog`** in `to_install/to_syslog/BeyondStats-f112-syslog.zip` (SHA-256 `c7e352999fec2cbaddce699949fe4494fbb64fb83c146f404cc82ca71cf8f7e6`) and deployed it to the USB-mounted PB619 (replacing old `f108` + old `syslog.jsonl` while keeping `system/beyondstats/beyondstats.db` untouched).
 
 ## `BeyondStats-f106` live build & buffered `eink-reader` reading-time fix (2026-12-25, `3a0ad40`, `75b5727`, `cec1eb1`)
 

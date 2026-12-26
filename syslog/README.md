@@ -2,7 +2,7 @@
 
 This folder holds the **completely separate** diagnostic/telemetry logging build of BeyondStats, isolated from the main non-telemetry codebase (`src/`, `qt/`, `inkview/`).
 
-The compiled, ready-to-install PocketBook bundle lives in [`../to_install/to_syslog/`](../to_install/to_syslog/) (`BeyondStats-f108-syslog.zip`, SHA-256 `322f333b364527febd32ff22c59c668a100163daa67156331320976b4ad8602a`).
+The compiled, ready-to-install PocketBook bundle lives in [`../to_install/to_syslog/`](../to_install/to_syslog/) (`BeyondStats-f112-syslog.zip`, SHA-256 `c7e352999fec2cbaddce699949fe4494fbb64fb83c146f404cc82ca71cf8f7e6`).
 
 ## Contents
 
