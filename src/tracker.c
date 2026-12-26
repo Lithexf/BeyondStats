@@ -1122,12 +1122,14 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         + clamp_page_delta(delta, present - t->cur_last_present);
     const int day1_pages_end = t->cur_pages_last;
 
-    if (write_current(t, present, s->position_ts, day1_pages_end,
+    const int64_t effective_end =
+        s->position_ts > t->cur_activity_ts ? s->position_ts : t->cur_activity_ts;
+    if (write_current(t, present, effective_end, day1_pages_end,
                       s->cpage, new_row_moved) != 0)
         return -1;
-    if (s->position_ts > t->cur_pos_ts)
-        t->cur_pos_ts = s->position_ts;
-    if (s->position_ts > t->cur_activity_ts)
-        t->cur_activity_ts = s->position_ts;
+    if (effective_end > t->cur_pos_ts)
+        t->cur_pos_ts = effective_end;
+    if (effective_end > t->cur_activity_ts)
+        t->cur_activity_ts = effective_end;
     return 2;
 }

@@ -434,10 +434,11 @@ int main(int argc, char **argv)
         usleep(400 * 1000); /* Initial observation of book 9 */
 
         /* Actively turn pages for 4.2 s (> 3 s idle_secs!) WITHOUT writing
-         * explorer.db: reader CPU ticks keep the session alive and accumulate time. */
+         * explorer.db: even 1-jiffy eink-reader CPU ticks keep the session
+         * alive and accumulate reading time. */
         for (int i = 0; i < 4; ++i) {
             usleep(1050 * 1000);
-            cpu += 15;
+            cpu += 1;
             write_proc_stat(MOCK_READER_PID, cpu, 10);
         }
         usleep(400 * 1000);
@@ -453,9 +454,9 @@ int main(int argc, char **argv)
         assert(rows_after_break == 1);
         assert(active_after_break >= 3 && active_after_break <= 6);
 
-        /* Resume turning pages while explorer.db is STILL untouched -> daemon
-         * starts a 2nd session row via buffered resume. */
-        cpu += 20;
+        /* Resume turning pages (1 jiffy) while explorer.db is STILL untouched
+         * -> daemon starts a 2nd session row via buffered resume. */
+        cpu += 1;
         write_proc_stat(MOCK_READER_PID, cpu, 10);
         long rows_after_resume = 0;
         for (int i = 0; i < 30; ++i) {
