@@ -231,7 +231,7 @@ static int open_reader_pidfd(int pid)
 }
 
 #define ACTIVE_SAMPLE_SECONDS 1
-#define READER_ACTIVITY_JIFFIES 2
+#define READER_ACTIVITY_JIFFIES 1
 
 /* Read total CPU ticks (utime + stime, in clock jiffies) consumed by pid from
  * PROC_ROOT/<pid>/stat. Returns 0 on success, -1 if unavailable. Used to
@@ -865,8 +865,11 @@ int run_daemon(void)
             if (cpu_ok) {
                 if (has_reader_cpu && cur_reader_cpu >= last_reader_cpu)
                     cpu_delta = cur_reader_cpu - last_reader_cpu;
-                last_reader_cpu = cur_reader_cpu;
-                has_reader_cpu = 1;
+                if (!has_reader_cpu || cur_reader_cpu < last_reader_cpu
+                    || cpu_delta >= READER_ACTIVITY_JIFFIES) {
+                    last_reader_cpu = cur_reader_cpu;
+                    has_reader_cpu = 1;
+                }
             }
 
             db_fingerprint cur_sig;
@@ -927,7 +930,7 @@ int run_daemon(void)
 #endif
                         } else {
                             last_activity_mono =
-                                (loop_boot_delta >= 30) ? mono_now : 0;
+                                (loop_boot_delta >= idle_secs) ? mono_now : 0;
                         }
                     } else {
                         const int64_t credited = gap > 0 ? gap : 0;
@@ -974,7 +977,7 @@ int run_daemon(void)
                                              NULL, data);
 #endif
                             last_activity_mono =
-                                (loop_boot_delta >= 30) ? mono_now : 0;
+                                (loop_boot_delta >= idle_secs) ? mono_now : 0;
                         }
                     }
                 }
@@ -1015,7 +1018,7 @@ int run_daemon(void)
                                              NULL, data);
 #endif
                             last_activity_mono =
-                                (loop_boot_delta >= 30) ? mono_now : 0;
+                                (loop_boot_delta >= idle_secs) ? mono_now : 0;
                         } else if (t.cur_book > 0
                                    && cpu_delta >= READER_ACTIVITY_JIFFIES
                                    && last_activity_mono > 0 && gap > 0) {
@@ -1045,41 +1048,43 @@ int run_daemon(void)
 #endif
                         }
                     } else {
-                        if (loop_boot_delta >= 30) {
+                        if (loop_boot_delta >= idle_secs) {
                             last_activity_mono = mono_now;
-                        } else if (last_activity_mono > 0 && gap >= idle_secs) {
-                            last_activity_mono = 0;
-                        } else if (t.cur_book > 0
-                                   && cpu_delta >= READER_ACTIVITY_JIFFIES) {
-                            const int64_t credited =
-                                (last_activity_mono > 0 && gap > 0
-                                 && gap < idle_secs)
-                                    ? gap
-                                    : 0;
-                            present += credited;
-                            last_activity_mono = mono_now;
-                            int act_rc = tracker_note_activity(
-                                &t, present, (int64_t)time(NULL));
+                        } else {
+                            if (last_activity_mono > 0 && gap >= idle_secs)
+                                last_activity_mono = 0;
+                            if (t.cur_book > 0
+                                && cpu_delta >= READER_ACTIVITY_JIFFIES) {
+                                const int64_t credited =
+                                    (last_activity_mono > 0 && gap > 0
+                                     && gap < idle_secs)
+                                        ? gap
+                                        : 0;
+                                present += credited;
+                                last_activity_mono = mono_now;
+                                int act_rc = tracker_note_activity(
+                                    &t, present, (int64_t)time(NULL));
 #ifdef BEYONDSTATS_SYSLOG
-                            char data[384];
-                            snprintf(data, sizeof(data),
-                                     "{\"book_id\":%lld,\"gap_sec\":%lld,"
-                                     "\"credited_sec\":%lld,"
-                                     "\"present_total_sec\":%lld,"
-                                     "\"reader_cpu_jiffies\":%llu,"
-                                     "\"reader_cpu_delta\":%llu,"
-                                     "\"persisted\":%s,\"tmp_lock\":%s}",
-                                     (long long)t.cur_book, (long long)gap,
-                                     (long long)credited, (long long)present,
-                                     (unsigned long long)cur_reader_cpu,
-                                     (unsigned long long)cpu_delta,
-                                     act_rc == 2 ? "true" : "false",
-                                     access("/tmp/lock", F_OK) == 0 ? "true" : "false");
-                            bs_telemetry_log("daemon", "session_resume_buffered",
-                                             NULL, data);
+                                char data[384];
+                                snprintf(data, sizeof(data),
+                                         "{\"book_id\":%lld,\"gap_sec\":%lld,"
+                                         "\"credited_sec\":%lld,"
+                                         "\"present_total_sec\":%lld,"
+                                         "\"reader_cpu_jiffies\":%llu,"
+                                         "\"reader_cpu_delta\":%llu,"
+                                         "\"persisted\":%s,\"tmp_lock\":%s}",
+                                         (long long)t.cur_book, (long long)gap,
+                                         (long long)credited, (long long)present,
+                                         (unsigned long long)cur_reader_cpu,
+                                         (unsigned long long)cpu_delta,
+                                         act_rc == 2 ? "true" : "false",
+                                         access("/tmp/lock", F_OK) == 0 ? "true" : "false");
+                                bs_telemetry_log("daemon", "session_resume_buffered",
+                                                 NULL, data);
 #else
-                            (void)act_rc;
+                                (void)act_rc;
 #endif
+                            }
                         }
                     }
                 }
@@ -1194,6 +1199,7 @@ int run_daemon(void)
                          "\"battery_before_pct\":%d,\"battery_after_pct\":%d,"
                          "\"battery_delta_pct\":%d,"
                          "\"was_active\":%s,\"session_broken\":%s,"
+                         "\"reader_cpu_jiffies\":%llu,"
                          "\"tmp_lock\":%s,\"suppressed_idle_ticks\":%d}",
                          winfo.reason ? winfo.reason : "unknown", trig_esc,
                          winfo.ignored_events, timeout_ms,
@@ -1203,6 +1209,7 @@ int run_daemon(void)
                          before_sleep.battery_pct, after_wake.battery_pct,
                          batt_delta, was_active ? "true" : "false",
                          t.session_broken ? "true" : "false",
+                         (unsigned long long)last_reader_cpu,
                          access("/tmp/lock", F_OK) == 0 ? "true" : "false",
                          idle_timeout_suppressed);
                 bs_telemetry_log("daemon", "wakeup", &after_wake, data);
