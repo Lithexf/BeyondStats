@@ -988,6 +988,36 @@ int main(void)
                            " ORDER BY start_time DESC LIMIT 1") == 80);
         assert(q1(t.stats, "SELECT end_time FROM sessions WHERE book_id=92"
                            " ORDER BY start_time DESC LIMIT 1") == d2 + 1180);
+
+        /* Stale daemon restart next morning while explorer-3.db still holds
+         * yesterday's opentime/position_ts: buffered activity on Day 2 must
+         * NOT stretch yesterday's closed row across midnight! */
+        ex(t.stats, "DELETE FROM sessions WHERE book_id=92");
+        tracker_clear_active(&t);
+        int64_t y1 = mk_local(2024, 7, 4, 18, 44, 0);
+        bf.opentime = y1; bf.position_ts = y1; bf.cpage = 96;
+        assert(tracker_observe(&t, &bf, 0) == 1);
+        bf.position_ts = y1 + 600; bf.cpage = 98;
+        assert(tracker_observe(&t, &bf, 600) == 2);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions WHERE book_id=92") == 600);
+        /* Simulate fresh daemon starting next morning at 09:57 while
+         * explorer-3.db still reports yesterday's opentime/position_ts. */
+        tracker_clear_active(&t);
+        assert(tracker_observe(&t, &bf, 0) == 1);
+        int64_t m2 = mk_local(2024, 7, 5, 9, 57, 50);
+        assert(tracker_note_activity(&t, 9, m2 + 9) == 2);
+        assert(tracker_note_activity(&t, 69, m2 + 69) == 2);
+        /* Yesterday's row must stay intact (not stretched to 23:59:59!), and
+         * Day 2 gets its own clean row starting at 09:57:50 (no 00:00:00 row). */
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=92") == 2);
+        assert(q1(t.stats, "SELECT end_time FROM sessions WHERE book_id=92"
+                           " ORDER BY start_time ASC LIMIT 1") == y1 + 600);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions WHERE book_id=92"
+                           " ORDER BY start_time ASC LIMIT 1") == 600);
+        assert(q1(t.stats, "SELECT start_time FROM sessions WHERE book_id=92"
+                           " ORDER BY start_time DESC LIMIT 1") == m2);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions WHERE book_id=92"
+                           " ORDER BY start_time DESC LIMIT 1") == 69);
     }
 
     tracker_close(&t);

@@ -754,6 +754,7 @@ int run_daemon(void)
     const int poll_secs = configured_poll_seconds(&poll_override);
     const int64_t idle_secs = configured_idle_seconds();
     int64_t last_activity_mono = 0;
+    int wake_anchor = 0;
     int64_t prev_loop_mono = 0;
     int64_t present = 0;
     int was_active = 0;
@@ -830,11 +831,15 @@ int run_daemon(void)
                          * then let the new page turn start a fresh session. */
                         tracker_break_session(&t, present);
                         int obs = tracker_observe(&t, &s, present);
-                        if (obs > 0)
+                        if (obs > 0) {
                             last_activity_mono = mono_now;
-                        else
+                            wake_anchor = 0;
+                        } else {
                             last_activity_mono =
                                 (loop_boot_delta >= idle_secs) ? mono_now : 0;
+                            wake_anchor =
+                                (loop_boot_delta >= idle_secs) ? 1 : 0;
+                        }
                     } else {
                         const int64_t candidate =
                             present + (gap > 0 ? gap : 0);
@@ -842,6 +847,7 @@ int run_daemon(void)
                         if (obs > 0) {
                             present = candidate;
                             last_activity_mono = mono_now;
+                            wake_anchor = 0;
                         } else if (was_active && !t.session_broken
                                    && last_activity_mono > 0
                                    && (mono_now - last_activity_mono)
@@ -849,6 +855,8 @@ int run_daemon(void)
                             tracker_break_session(&t, present);
                             last_activity_mono =
                                 (loop_boot_delta >= idle_secs) ? mono_now : 0;
+                            wake_anchor =
+                                (loop_boot_delta >= idle_secs) ? 1 : 0;
                         }
                     }
                 }
@@ -875,11 +883,14 @@ int run_daemon(void)
                             tracker_break_session(&t, present);
                             last_activity_mono =
                                 (loop_boot_delta >= idle_secs) ? mono_now : 0;
+                            wake_anchor =
+                                (loop_boot_delta >= idle_secs) ? 1 : 0;
                         } else if (t.cur_book > 0
                                    && cpu_delta >= READER_ACTIVITY_JIFFIES
                                    && last_activity_mono > 0 && gap > 0) {
                             present += gap;
                             last_activity_mono = mono_now;
+                            wake_anchor = 0;
                             (void)tracker_note_activity(&t, present,
                                                         (int64_t)time(NULL));
                         }
@@ -889,11 +900,21 @@ int run_daemon(void)
                              * stayed open: set wake anchor, wait for real
                              * page-turn CPU work before crediting. */
                             last_activity_mono = mono_now;
+                            wake_anchor = 1;
                         } else {
-                            if (last_activity_mono > 0 && gap >= idle_secs)
+                            if (last_activity_mono > 0 && gap >= idle_secs) {
                                 last_activity_mono = 0;
+                                wake_anchor = 0;
+                            }
+                            /* Ignore 1-jiffy firmware resume/suspend blips
+                             * within 2 s of an hourly RTC wakeup so locked
+                             * overnight alarms never create 1-second rows. */
+                            const int wake_housekeeping =
+                                (wake_anchor && last_activity_mono > 0
+                                 && gap <= 2 && cpu_delta < 2);
                             if (t.cur_book > 0
-                                && cpu_delta >= READER_ACTIVITY_JIFFIES) {
+                                && cpu_delta >= READER_ACTIVITY_JIFFIES
+                                && !wake_housekeeping) {
                                 const int64_t credited =
                                     (last_activity_mono > 0 && gap > 0
                                      && gap < idle_secs)
@@ -901,6 +922,7 @@ int run_daemon(void)
                                         : 0;
                                 present += credited;
                                 last_activity_mono = mono_now;
+                                wake_anchor = 0;
                                 (void)tracker_note_activity(&t, present,
                                                             (int64_t)time(NULL));
                             }
@@ -931,6 +953,7 @@ int run_daemon(void)
                 was_active = 0;
             }
             last_activity_mono = 0;
+            wake_anchor = 0;
             has_db_sig = 0;
             has_reader_cpu = 0;
             last_reader_cpu = 0;

@@ -802,6 +802,15 @@ int tracker_note_activity(tracker *t, int64_t present, int64_t wall_now)
     if (wall_now <= 0)
         wall_now = prev_end;
 
+    /* If wall_now is more than PRESENCE_GAP_SECONDS past the adopted row's
+     * latest endpoint (e.g., daemon restarted hours after explorer-3.db was
+     * last flushed), never stretch yesterday's closed row across hours or
+     * midnight: break cleanly and start a fresh session row at wall_now. */
+    if (!t->session_broken && prev_end > 0
+        && wall_now - prev_end > PRESENCE_GAP_SECONDS) {
+        tracker_break_session(t, t->cur_last_present);
+    }
+
     if (t->session_broken) {
         /* Reader stayed open across a > PRESENCE_GAP_SECONDS lock/idle break
          * and the user resumed turning pages while explorer-3.db is still
