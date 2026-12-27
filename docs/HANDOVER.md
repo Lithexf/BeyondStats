@@ -7,7 +7,7 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
-## `BeyondStats-f114` live build & overnight RTC / stale-restart polish (2026-12-27, `5a24ba9`, `9971d27`, `b22960e`)
+## `BeyondStats-f114` live build & overnight RTC / stale-restart polish (2026-12-27, `5a24ba9`, `9971d27`, `b22960e`, `000e191`, `66c98ab`)
 
 - **24.6-hour PB619 validation (`f112-syslog`, 648 JSONL lines):**
   - **Reading-time accuracy confirmed:** A ~1.5-hour reading day (`DanMachi - Vol. 02`, pages `97 → 115`) recorded `81.8 min` (`2,704 s / 2,706 s = 99.9%` across a continuous 45-minute sitting; `539 s + 676 s = 100%` the prior afternoon).
@@ -19,6 +19,9 @@
   - Archived `BeyondStats-f110` to `to_install/archive/BeyondStats-f110/` (`5a24ba9`), passed full `make check` + isolated `syslog` ASan/UBSan tests + 50-line JSONL validation.
   - Built & shipped **`BeyondStats-f114`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f114.zip` (SHA-256 `c235feace9ebe96cd1dd1843646aa6462d5aa1d00550d6c132f79c32ae21a8b0`, `9971d27`).
   - Built & shipped **`BeyondStats-f116-syslog`** in `to_install/to_syslog/BeyondStats-f116-syslog.zip` (SHA-256 `03bc3db5944f49368fad024c5b8d51cbeeebcba2e155855c99f4ebd0c9d2bd5b`) and deployed it to the USB-mounted PB619 (replacing old `f112` + old `syslog.jsonl` while keeping `system/beyondstats/beyondstats.db` untouched).
+- **Code-only Repomix snapshot & PB619 device-log archive (`000e191`, `66c98ab`):**
+  - Tightened `repomix.config.json` to exclude all `**/*.md`, `docs/**`, `packaging/INSTALL.txt`, `LICENSE`, `repomix.config.json`, `vendor/**`, `to_install/**`, `audit/**`, and `syslog/**` while keeping `CMakeLists.txt` and all production/test/build code, and regenerated `docs/repomix-output.xml` (**61 pure code/build/test files**, 175,318 tokens, Secretlint clean).
+  - Created `syslog/device_logs/` with `README.md` (cross-run summary table) and preserved PB619 logs from Runs 1–3 (`f103`, `f108`, `f112`) for future regression comparisons.
 
 ## `BeyondStats-f110` live build & 1-jiffy PB619 buffered-reading fix (2026-12-26, `20564c9`, `ad72854`, `b2cd5c7`)
 

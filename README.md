@@ -109,7 +109,7 @@ BeyondStats
 +-- vendor/                    bundled SQLite & miniz
 +-- docs/                      BUILDING, HANDOVER, KOREADER, repomix-output.xml, screenshots
 +-- audit/                     audit reports & remediation plans
-+-- syslog/                    separate, test-only diagnostic logger variant (not in main build)
++-- syslog/                    separate, test-only diagnostic logger variant & archived test logs (not in main build)
 \-- to_install/                prebuilt bundles
     +-- live/                  <-- latest ready-to-install main bundle (BeyondStats-f114, zero telemetry)
     +-- to_syslog/             separate test-only diagnostic logger bundle
@@ -125,7 +125,7 @@ records live in `docs/` and `audit/`:
 - [docs/BUILDING.md](docs/BUILDING.md) — architecture, runtime data flow, cross-builds, packaging, and local `make check`
 - [docs/HANDOVER.md](docs/HANDOVER.md) — internal workings, lifecycle, and engineering history
 - [docs/KOREADER.md](docs/KOREADER.md) — coexistence notes if you also use KOReader
-- [docs/repomix-output.xml](docs/repomix-output.xml) — summed codebase XML snapshot (regenerate with `repomix`)
+- [docs/repomix-output.xml](docs/repomix-output.xml) — code-only XML snapshot of the source, build, and test files (excludes docs/READMEs; regenerate with `repomix`)
 - [audit/](audit/) — code audit reports, remediation plans, and closure verification
 
 ## Credits and license
