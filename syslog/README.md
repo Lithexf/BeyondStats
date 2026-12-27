@@ -10,6 +10,7 @@ The compiled, ready-to-install PocketBook bundle lives in [`../to_install/to_sys
 - `daemon.c`, `stats_bridge.cpp`, `inkview_main.c` — instrumented counterparts compiled instead of the clean originals only for this variant.
 - `CMakeLists.txt` — standalone softfp Qt + InkView build referencing untouched shared modules from `../src/`, `../qt/`, and `../vendor/`.
 - `test_telemetry.c` — unit test verifying JSON escaping, system snapshot parsing, and SQLite `json_valid()` compliance.
+- `device_logs/` — archived PB619 on-device logs and cross-run comparison table ([`device_logs/README.md`](device_logs/README.md)).
 
 ## Where logs are written on the PocketBook
 

@@ -1,0 +1,474 @@
+Installed version: f112
+Log exists: True, size: 377633 bytes
+Total valid JSONL lines: 648
+Event counts: {'daemon_start': 2, 'env_probe': 4, 'book_open': 13, 'buffered_activity': 152, 'wakeup': 302, 'page_turn': 14, 'ui_launch': 6, 'ui_state': 11, 'ui_exit': 5, 'unlock_or_wake_from_suspend': 114, 'session_break_idle_lock': 13, 'session_resume_buffered': 9, 'book_close': 2, 'session_resume_after_lock': 1}
+Sources: {'daemon': 626, 'qt': 20, 'inkview': 2}
+
+=== OVERALL (2026-12-26T13:42:52+0100 -> 2026-12-27T14:18:36+0100, 24.60 h) ===
+Boot: 88546s, Awake(mono): 920s (15.3 min), Deep sleep: 87626s (98.961%)
+Daemon CPU: 3670 ms (149.2 ms/hr)
+Battery: 99%(4183mV) -> 86%(4193mV)
+RSS min/max: 5028 / 5256 KB
+
+=== ALL NON-TRIVIAL EVENTS (compact) ===
+001 12-26T13:42:52 daemon daemon_start             bat= 99%(4183mV) cpu=  80ms | {"inotify_ok": true, "poll_secs": 30, "idle_secs": 300, "active_sample_secs": 1, "cpu_threshold_jiffies": 1, "explorer_db": "/mnt/ext1/system/explorer-3/explorer-3.db"}
+002 12-26T13:42:52 daemon env_probe                bat= 99%(4183mV) cpu=  90ms | {"reason": "startup", "tmp_entries": ["beyondstats.pid", "lock", "netagent.log", "logo.store.lock", "desktop_update.cfg.back", "desktop_update.cfg", "bookshelf.self.check.back", "bookshelf.self.check", "fonts", ".orientation.lock", "test"], "power_supplies": ["ac", "usb", "battery"]}
+003 12-26T13:42:52 daemon book_open                bat= 99%(4183mV) cpu= 120ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 89, "npage": 205, "opentime": 1798288972, "position_ts": 1798288972, "gap_sec": 0, "credited_sec": 0, "present_total_sec": 0, "reader_pid": 853, "pidfd_active": false, "reader_cpu_jiffies": 474}
+004 12-26T13:42:53 daemon buffered_activity        bat= 99%(4183mV) cpu= 130ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 2, "reader_cpu_jiffies": 475, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+006 12-26T13:42:58 daemon wakeup                   bat= 99%(4183mV) cpu= 150ms | rsn=inotify_db wait=2s awake=3s susp=0s brk=False jif=475 trig=explorer-3.db-wal sup=2
+007 12-26T13:42:58 daemon book_open                bat= 99%(4183mV) cpu= 200ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 89, "npage": 205, "opentime": 1798288976, "position_ts": 1798288976, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 7, "reader_pid": 853, "pidfd_active": false, "reader_cpu_jiffies": 475}
+008 12-26T13:43:00 daemon wakeup                   bat= 99%(4183mV) cpu= 200ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=475 trig=explorer-3.db-wal sup=0
+009 12-26T13:43:01 daemon buffered_activity        bat= 99%(4183mV) cpu= 210ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 10, "reader_cpu_jiffies": 476, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+011 12-26T13:43:06 daemon wakeup                   bat= 99%(4131mV) cpu= 230ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=476 trig=explorer-3.db sup=1
+012 12-26T13:43:06 daemon page_turn                bat= 99%(4131mV) cpu= 250ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 89, "npage": 205, "opentime": 1798288976, "position_ts": 1798288984, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 14, "reader_pid": 853, "pidfd_active": false, "reader_cpu_jiffies": 477}
+014 12-26T13:43:07 daemon buffered_activity        bat= 99%(4131mV) cpu= 250ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 16, "reader_cpu_jiffies": 479, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+015 12-26T13:43:08 qt     ui_launch                bat= 99%(4131mV) cpu= 340ms | {"version": "f112", "auto_updates": true}
+017 12-26T13:43:12 qt     ui_state                 bat= 99%(4131mV) cpu=4290ms | {"state": "active", "timers": "resumed"}
+018 12-26T13:43:13 daemon wakeup                   bat= 99%(4137mV) cpu= 280ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=479 trig=explorer-3.db-wal sup=3
+019 12-26T13:43:28 daemon wakeup                   bat= 99%(4182mV) cpu= 300ms | rsn=timeout wait=14s awake=1s susp=13s brk=False jif=479 trig= sup=1
+020 12-26T13:43:30 qt     ui_exit                  bat= 99%(4160mV) cpu=4670ms | {}
+021 12-26T13:43:31 daemon buffered_activity        bat= 99%(4160mV) cpu= 310ms | {"book_id": 139, "gap_sec": 23, "credited_sec": 23, "present_total_sec": 39, "reader_cpu_jiffies": 480, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+023 12-26T13:43:41 daemon buffered_activity        bat= 99%(4181mV) cpu= 370ms | {"book_id": 139, "gap_sec": 11, "credited_sec": 11, "present_total_sec": 50, "reader_cpu_jiffies": 481, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+024 12-26T13:53:51 daemon wakeup                   bat= 99%(4182mV) cpu= 370ms | rsn=timeout wait=609s awake=1s susp=608s brk=False jif=481 trig= sup=7
+026 12-26T13:53:51 daemon env_probe                bat= 99%(4182mV) cpu= 370ms | {"reason": "wake_from_suspend", "tmp_entries": ["update_rects_1021", ".current", "beyondstats.pid", "lock", "netagent.log", "logo.store.lock", "desktop_update.cfg.back", "desktop_update.cfg", "bookshelf.self.check.back", "bookshelf.self.check", "fonts", ".orientation.lock", "test"], "power_supplies": ["ac", "usb", "battery"]}
+027 12-26T13:53:51 daemon session_break_idle_lock  bat= 99%(4182mV) cpu= 390ms | {"book_id": 139, "idle_gap_sec": 609, "present_total_sec": 50, "reader_cpu_delta": 0, "tmp_lock": true, "trigger": "idle_or_lock"}
+028 12-26T14:52:53 daemon wakeup                   bat= 99%(4182mV) cpu= 390ms | rsn=inotify_db wait=3543s awake=2s susp=3541s brk=True jif=481 trig=explorer-3.db-wal sup=0
+030 12-26T15:37:14 daemon wakeup                   bat= 99%(4178mV) cpu= 400ms | rsn=timeout wait=2661s awake=1s susp=2660s brk=True jif=481 trig= sup=0
+032 12-26T15:37:31 daemon wakeup                   bat= 99%(4177mV) cpu= 420ms | rsn=inotify_db wait=14s awake=2s susp=12s brk=True jif=481 trig=explorer-3.db-wal sup=2
+033 12-26T15:37:31 daemon book_open                bat= 99%(4177mV) cpu= 450ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 89, "npage": 205, "opentime": 1798295849, "position_ts": 1798295849, "gap_sec": 16, "credited_sec": 16, "present_total_sec": 66, "reader_pid": 853, "pidfd_active": false, "reader_cpu_jiffies": 483}
+035 12-26T15:37:35 daemon wakeup                   bat= 99%(4177mV) cpu= 470ms | rsn=inotify_db wait=3s awake=2s susp=1s brk=False jif=483 trig=explorer-3.db-wal sup=1
+036 12-26T15:37:35 daemon book_open                bat= 99%(4177mV) cpu= 510ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 89, "npage": 205, "opentime": 1798295853, "position_ts": 1798295853, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 71, "reader_pid": 853, "pidfd_active": false, "reader_cpu_jiffies": 483}
+037 12-26T15:37:37 daemon wakeup                   bat= 99%(4177mV) cpu= 510ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=483 trig=explorer-3.db-wal sup=0
+038 12-26T15:37:38 daemon buffered_activity        bat= 99%(4177mV) cpu= 520ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 74, "reader_cpu_jiffies": 484, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+040 12-26T15:37:45 daemon buffered_activity        bat= 99%(4173mV) cpu= 550ms | {"book_id": 139, "gap_sec": 7, "credited_sec": 7, "present_total_sec": 81, "reader_cpu_jiffies": 485, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+041 12-26T15:38:13 daemon wakeup                   bat= 99%(4175mV) cpu= 550ms | rsn=timeout wait=27s awake=1s susp=26s brk=False jif=485 trig= sup=2
+042 12-26T15:39:42 daemon wakeup                   bat= 99%(4175mV) cpu= 560ms | rsn=timeout wait=89s awake=1s susp=88s brk=False jif=485 trig= sup=1
+044 12-26T15:39:42 daemon buffered_activity        bat= 99%(4175mV) cpu= 570ms | {"book_id": 139, "gap_sec": 117, "credited_sec": 117, "present_total_sec": 198, "reader_cpu_jiffies": 486, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+045 12-26T15:41:26 daemon wakeup                   bat= 99%(4175mV) cpu= 590ms | rsn=timeout wait=104s awake=1s susp=103s brk=False jif=486 trig= sup=0
+047 12-26T15:41:26 daemon buffered_activity        bat= 99%(4175mV) cpu= 590ms | {"book_id": 139, "gap_sec": 104, "credited_sec": 104, "present_total_sec": 302, "reader_cpu_jiffies": 487, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+048 12-26T15:41:58 daemon wakeup                   bat= 99%(4175mV) cpu= 590ms | rsn=timeout wait=31s awake=1s susp=30s brk=False jif=487 trig= sup=0
+050 12-26T15:41:58 daemon buffered_activity        bat= 99%(4175mV) cpu= 590ms | {"book_id": 139, "gap_sec": 31, "credited_sec": 31, "present_total_sec": 333, "reader_cpu_jiffies": 489, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+052 12-26T15:42:31 daemon wakeup                   bat= 99%(4175mV) cpu= 610ms | rsn=timeout wait=33s awake=1s susp=32s brk=False jif=489 trig= sup=0
+054 12-26T15:43:20 daemon wakeup                   bat= 99%(4175mV) cpu= 610ms | rsn=timeout wait=48s awake=1s susp=47s brk=False jif=489 trig= sup=0
+056 12-26T15:43:53 daemon wakeup                   bat= 99%(4175mV) cpu= 620ms | rsn=timeout wait=33s awake=1s susp=32s brk=False jif=489 trig= sup=1
+058 12-26T15:43:54 daemon buffered_activity        bat= 99%(4175mV) cpu= 630ms | {"book_id": 139, "gap_sec": 116, "credited_sec": 116, "present_total_sec": 449, "reader_cpu_jiffies": 490, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+059 12-26T15:45:11 daemon wakeup                   bat= 99%(4175mV) cpu= 640ms | rsn=timeout wait=78s awake=1s susp=77s brk=False jif=490 trig= sup=0
+061 12-26T15:45:14 daemon wakeup                   bat= 99%(4175mV) cpu= 650ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=490 trig=explorer-3.db-wal sup=1
+062 12-26T15:45:14 daemon page_turn                bat= 99%(4175mV) cpu= 680ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 92, "npage": 205, "opentime": 1798295853, "position_ts": 1798296312, "gap_sec": 81, "credited_sec": 81, "present_total_sec": 530, "reader_pid": 853, "pidfd_active": false, "reader_cpu_jiffies": 490}
+063 12-26T15:45:20 daemon buffered_activity        bat= 99%(4169mV) cpu= 680ms | {"book_id": 139, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 535, "reader_cpu_jiffies": 491, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+065 12-26T15:45:23 daemon buffered_activity        bat= 99%(4159mV) cpu= 700ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 539, "reader_cpu_jiffies": 492, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+067 12-26T15:45:24 daemon buffered_activity        bat= 99%(4148mV) cpu= 700ms | {"book_id": 139, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 540, "reader_cpu_jiffies": 493, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+069 12-26T15:45:25 daemon buffered_activity        bat= 99%(4148mV) cpu= 720ms | {"book_id": 139, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 541, "reader_cpu_jiffies": 494, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+071 12-26T15:45:38 daemon wakeup                   bat= 99%(4169mV) cpu= 740ms | rsn=timeout wait=12s awake=1s susp=11s brk=False jif=494 trig= sup=0
+072 12-26T15:45:38 daemon buffered_activity        bat= 99%(4169mV) cpu= 740ms | {"book_id": 139, "gap_sec": 13, "credited_sec": 13, "present_total_sec": 554, "reader_cpu_jiffies": 495, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+074 12-26T15:45:41 daemon buffered_activity        bat= 99%(4167mV) cpu= 740ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 556, "reader_cpu_jiffies": 496, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+076 12-26T15:45:45 daemon buffered_activity        bat= 99%(4167mV) cpu= 760ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 560, "reader_cpu_jiffies": 497, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+078 12-26T15:45:47 daemon buffered_activity        bat= 99%(4167mV) cpu= 780ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 562, "reader_cpu_jiffies": 499, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+080 12-26T15:45:53 daemon buffered_activity        bat= 99%(4147mV) cpu= 810ms | {"book_id": 139, "gap_sec": 6, "credited_sec": 6, "present_total_sec": 568, "reader_cpu_jiffies": 500, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+082 12-26T15:46:00 daemon wakeup                   bat= 98%(4136mV) cpu= 850ms | rsn=timeout wait=2s awake=1s susp=1s brk=False jif=500 trig= sup=4
+083 12-26T15:46:02 daemon buffered_activity        bat= 98%(4136mV) cpu= 870ms | {"book_id": 139, "gap_sec": 9, "credited_sec": 9, "present_total_sec": 577, "reader_cpu_jiffies": 501, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+085 12-26T15:46:05 daemon buffered_activity        bat= 98%(4164mV) cpu= 880ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 580, "reader_cpu_jiffies": 502, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+087 12-26T15:46:08 daemon buffered_activity        bat= 98%(4164mV) cpu= 900ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 583, "reader_cpu_jiffies": 503, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+089 12-26T15:46:10 daemon buffered_activity        bat= 98%(4164mV) cpu= 910ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 585, "reader_cpu_jiffies": 504, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+091 12-26T15:46:16 daemon buffered_activity        bat= 98%(4130mV) cpu= 960ms | {"book_id": 139, "gap_sec": 7, "credited_sec": 7, "present_total_sec": 592, "reader_cpu_jiffies": 505, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+092 12-26T15:46:16 qt     ui_launch                bat= 98%(4130mV) cpu= 360ms | {"version": "f112", "auto_updates": true}
+094 12-26T15:46:18 daemon buffered_activity        bat= 98%(4130mV) cpu= 970ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 594, "reader_cpu_jiffies": 506, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+096 12-26T15:46:20 qt     ui_state                 bat= 98%(4130mV) cpu=4400ms | {"state": "active", "timers": "resumed"}
+097 12-26T15:46:24 daemon wakeup                   bat= 98%(4162mV) cpu= 980ms | rsn=inotify_db wait=4s awake=3s susp=1s brk=False jif=506 trig=explorer-3.db-wal sup=0
+098 12-26T15:46:31 qt     ui_exit                  bat= 98%(4163mV) cpu=4810ms | {}
+099 12-26T15:46:31 daemon wakeup                   bat= 98%(4163mV) cpu= 990ms | rsn=timeout wait=7s awake=1s susp=6s brk=False jif=506 trig= sup=1
+100 12-26T15:46:35 daemon wakeup                   bat= 98%(4163mV) cpu=1010ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=506 trig=explorer-3.db-wal sup=1
+101 12-26T15:46:35 daemon book_open                bat= 98%(4163mV) cpu=1050ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 92, "npage": 205, "opentime": 1798296393, "position_ts": 1798296393, "gap_sec": 16, "credited_sec": 16, "present_total_sec": 610, "reader_pid": 853, "pidfd_active": false, "reader_cpu_jiffies": 509}
+102 12-26T15:47:09 daemon wakeup                   bat= 98%(4164mV) cpu=1050ms | rsn=inotify_db wait=34s awake=2s susp=32s brk=False jif=509 trig=explorer-3.db-wal sup=0
+104 12-26T15:47:47 daemon wakeup                   bat= 98%(4165mV) cpu=1060ms | rsn=timeout wait=38s awake=1s susp=37s brk=False jif=509 trig= sup=1
+106 12-26T15:48:28 daemon wakeup                   bat= 98%(4166mV) cpu=1070ms | rsn=timeout wait=40s awake=1s susp=39s brk=False jif=509 trig= sup=0
+108 12-26T15:48:29 daemon buffered_activity        bat= 98%(4166mV) cpu=1080ms | {"book_id": 139, "gap_sec": 114, "credited_sec": 114, "present_total_sec": 724, "reader_cpu_jiffies": 510, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+109 12-26T15:49:20 daemon wakeup                   bat= 98%(4165mV) cpu=1080ms | rsn=timeout wait=52s awake=1s susp=51s brk=False jif=510 trig= sup=1
+111 12-26T15:49:26 daemon buffered_activity        bat= 98%(4165mV) cpu=1120ms | {"book_id": 139, "gap_sec": 58, "credited_sec": 58, "present_total_sec": 782, "reader_cpu_jiffies": 511, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+113 12-26T15:49:35 daemon buffered_activity        bat= 98%(4139mV) cpu=1190ms | {"book_id": 139, "gap_sec": 8, "credited_sec": 8, "present_total_sec": 790, "reader_cpu_jiffies": 512, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+114 12-26T15:49:50 daemon wakeup                   bat= 98%(4164mV) cpu=1190ms | rsn=timeout wait=15s awake=1s susp=14s brk=False jif=512 trig= sup=7
+115 12-26T15:49:58 daemon wakeup                   bat= 98%(4164mV) cpu=1210ms | rsn=timeout wait=8s awake=1s susp=7s brk=False jif=512 trig= sup=1
+116 12-26T15:50:51 daemon wakeup                   bat= 98%(4164mV) cpu=1210ms | rsn=timeout wait=52s awake=1s susp=51s brk=False jif=512 trig= sup=0
+118 12-26T15:51:34 daemon wakeup                   bat= 98%(4164mV) cpu=1230ms | rsn=timeout wait=43s awake=1s susp=42s brk=False jif=512 trig= sup=1
+120 12-26T15:51:34 daemon buffered_activity        bat= 98%(4164mV) cpu=1230ms | {"book_id": 139, "gap_sec": 120, "credited_sec": 120, "present_total_sec": 910, "reader_cpu_jiffies": 513, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+121 12-26T15:52:21 daemon wakeup                   bat= 98%(4164mV) cpu=1240ms | rsn=timeout wait=47s awake=1s susp=46s brk=False jif=513 trig= sup=0
+123 12-26T15:52:22 daemon buffered_activity        bat= 98%(4164mV) cpu=1250ms | {"book_id": 139, "gap_sec": 48, "credited_sec": 48, "present_total_sec": 958, "reader_cpu_jiffies": 514, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+125 12-26T15:52:52 daemon wakeup                   bat= 98%(4164mV) cpu=1260ms | rsn=timeout wait=29s awake=1s susp=28s brk=False jif=514 trig= sup=0
+126 12-26T15:52:52 daemon buffered_activity        bat= 98%(4164mV) cpu=1270ms | {"book_id": 139, "gap_sec": 30, "credited_sec": 30, "present_total_sec": 988, "reader_cpu_jiffies": 515, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+127 12-26T15:53:34 daemon wakeup                   bat= 98%(4164mV) cpu=1280ms | rsn=timeout wait=41s awake=1s susp=40s brk=False jif=515 trig= sup=0
+129 12-26T15:56:21 daemon wakeup                   bat= 98%(4163mV) cpu=1290ms | rsn=timeout wait=167s awake=1s susp=166s brk=False jif=515 trig= sup=1
+131 12-26T15:56:21 daemon buffered_activity        bat= 98%(4163mV) cpu=1300ms | {"book_id": 139, "gap_sec": 209, "credited_sec": 209, "present_total_sec": 1197, "reader_cpu_jiffies": 516, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+132 12-26T15:57:01 daemon wakeup                   bat= 98%(4163mV) cpu=1310ms | rsn=timeout wait=39s awake=1s susp=38s brk=False jif=516 trig= sup=0
+134 12-26T15:57:01 daemon buffered_activity        bat= 98%(4163mV) cpu=1310ms | {"book_id": 139, "gap_sec": 39, "credited_sec": 39, "present_total_sec": 1236, "reader_cpu_jiffies": 517, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+135 12-26T15:57:33 daemon wakeup                   bat= 98%(4162mV) cpu=1310ms | rsn=timeout wait=32s awake=1s susp=31s brk=False jif=517 trig= sup=0
+137 12-26T15:57:34 daemon buffered_activity        bat= 98%(4162mV) cpu=1330ms | {"book_id": 139, "gap_sec": 33, "credited_sec": 33, "present_total_sec": 1269, "reader_cpu_jiffies": 518, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+139 12-26T15:57:51 daemon wakeup                   bat= 98%(4162mV) cpu=1340ms | rsn=inotify_db wait=13s awake=2s susp=11s brk=False jif=518 trig=explorer-3.db-wal sup=1
+140 12-26T15:57:51 daemon page_turn                bat= 98%(4162mV) cpu=1370ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 96, "npage": 205, "opentime": 1798296393, "position_ts": 1798297069, "gap_sec": 17, "credited_sec": 17, "present_total_sec": 1286, "reader_pid": 853, "pidfd_active": false, "reader_cpu_jiffies": 519}
+142 12-26T16:08:06 daemon wakeup                   bat= 98%(4162mV) cpu=1420ms | rsn=timeout wait=610s awake=1s susp=609s brk=False jif=519 trig= sup=5
+144 12-26T16:08:06 daemon session_break_idle_lock  bat= 98%(4162mV) cpu=1440ms | {"book_id": 139, "idle_gap_sec": 616, "present_total_sec": 1286, "reader_cpu_delta": 1, "tmp_lock": true, "trigger": "idle_or_lock"}
+145 12-26T16:37:13 daemon wakeup                   bat= 97%(4161mV) cpu=1450ms | rsn=inotify_db wait=1746s awake=2s susp=1744s brk=True jif=520 trig=explorer-3.db-wal sup=0
+147 12-26T16:37:17 daemon session_resume_buffered  bat= 97%(4159mV) cpu=1470ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 1290, "reader_cpu_jiffies": 521, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+148 12-26T16:37:42 daemon wakeup                   bat= 97%(4158mV) cpu=1480ms | rsn=timeout wait=25s awake=1s susp=24s brk=False jif=521 trig= sup=2
+149 12-26T16:37:44 daemon wakeup                   bat= 97%(4158mV) cpu=1480ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=521 trig=explorer-3.db-wal sup=0
+150 12-26T16:37:44 daemon page_turn                bat= 97%(4158mV) cpu=1510ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 96, "npage": 205, "opentime": 1798296393, "position_ts": 1798299462, "gap_sec": 27, "credited_sec": 27, "present_total_sec": 1317, "reader_pid": 853, "pidfd_active": false, "reader_cpu_jiffies": 521}
+151 12-26T16:37:47 daemon buffered_activity        bat= 97%(4158mV) cpu=1530ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 1320, "reader_cpu_jiffies": 522, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+153 12-26T16:39:29 daemon wakeup                   bat= 97%(4164mV) cpu=1550ms | rsn=timeout wait=101s awake=1s susp=100s brk=False jif=522 trig= sup=0
+155 12-26T16:41:17 daemon wakeup                   bat= 97%(4156mV) cpu=1560ms | rsn=timeout wait=106s awake=1s susp=105s brk=False jif=522 trig= sup=2
+157 12-26T16:42:53 daemon wakeup                   bat= 97%(4156mV) cpu=1570ms | rsn=timeout wait=95s awake=1s susp=94s brk=False jif=522 trig= sup=0
+159 12-26T16:42:53 daemon session_break_idle_lock  bat= 97%(4156mV) cpu=1590ms | {"book_id": 139, "idle_gap_sec": 306, "present_total_sec": 1320, "reader_cpu_delta": 0, "tmp_lock": true, "trigger": "idle_or_lock"}
+160 12-26T16:42:55 daemon wakeup                   bat= 97%(4156mV) cpu=1590ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=True jif=522 trig=explorer-3.db-wal sup=0
+161 12-26T16:42:55 daemon session_resume_buffered  bat= 97%(4156mV) cpu=1610ms | {"book_id": 139, "gap_sec": 0, "credited_sec": 0, "present_total_sec": 1320, "reader_cpu_jiffies": 523, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+163 12-26T16:42:58 daemon buffered_activity        bat= 97%(4156mV) cpu=1630ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 1323, "reader_cpu_jiffies": 524, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+165 12-26T16:53:09 daemon wakeup                   bat= 97%(4158mV) cpu=1640ms | rsn=timeout wait=610s awake=1s susp=609s brk=False jif=524 trig= sup=0
+167 12-26T16:53:10 daemon session_break_idle_lock  bat= 97%(4158mV) cpu=1670ms | {"book_id": 139, "idle_gap_sec": 612, "present_total_sec": 1323, "reader_cpu_delta": 0, "tmp_lock": true, "trigger": "idle_or_lock"}
+168 12-26T18:44:43 daemon wakeup                   bat= 96%(4152mV) cpu=1670ms | rsn=inotify_db wait=6693s awake=2s susp=6691s brk=True jif=524 trig=explorer-3.db-wal sup=0
+170 12-26T18:44:44 daemon session_resume_buffered  bat= 96%(4152mV) cpu=1690ms | {"book_id": 139, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 1324, "reader_cpu_jiffies": 525, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+172 12-26T18:45:28 daemon wakeup                   bat= 96%(4145mV) cpu=1730ms | rsn=timeout wait=39s awake=1s susp=38s brk=False jif=525 trig= sup=4
+174 12-26T18:45:31 daemon buffered_activity        bat= 96%(4128mV) cpu=1750ms | {"book_id": 139, "gap_sec": 47, "credited_sec": 47, "present_total_sec": 1371, "reader_cpu_jiffies": 526, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+175 12-26T18:49:02 daemon wakeup                   bat= 96%(4144mV) cpu=1750ms | rsn=timeout wait=212s awake=1s susp=211s brk=False jif=526 trig= sup=2
+177 12-26T18:49:02 daemon buffered_activity        bat= 96%(4144mV) cpu=1760ms | {"book_id": 139, "gap_sec": 212, "credited_sec": 212, "present_total_sec": 1583, "reader_cpu_jiffies": 527, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+179 12-26T18:49:05 daemon buffered_activity        bat= 96%(4144mV) cpu=1760ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 1585, "reader_cpu_jiffies": 528, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+181 12-26T18:52:16 daemon wakeup                   bat= 96%(4143mV) cpu=1770ms | rsn=timeout wait=191s awake=1s susp=190s brk=False jif=528 trig= sup=0
+183 12-26T18:52:16 daemon buffered_activity        bat= 96%(4143mV) cpu=1780ms | {"book_id": 139, "gap_sec": 192, "credited_sec": 192, "present_total_sec": 1777, "reader_cpu_jiffies": 529, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+184 12-26T18:55:14 daemon wakeup                   bat= 96%(4142mV) cpu=1790ms | rsn=timeout wait=177s awake=1s susp=176s brk=False jif=529 trig= sup=0
+186 12-26T18:55:14 daemon buffered_activity        bat= 96%(4142mV) cpu=1790ms | {"book_id": 139, "gap_sec": 177, "credited_sec": 177, "present_total_sec": 1954, "reader_cpu_jiffies": 530, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+188 12-26T18:55:23 daemon wakeup                   bat= 96%(4141mV) cpu=1810ms | rsn=inotify_db wait=6s awake=3s susp=3s brk=False jif=530 trig=explorer-3.db-wal sup=1
+189 12-26T18:55:23 daemon page_turn                bat= 96%(4141mV) cpu=1840ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 97, "npage": 205, "opentime": 1798296393, "position_ts": 1798307721, "gap_sec": 9, "credited_sec": 9, "present_total_sec": 1963, "reader_pid": 853, "pidfd_active": false, "reader_cpu_jiffies": 530}
+190 12-26T18:55:27 daemon buffered_activity        bat= 96%(4153mV) cpu=1870ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 1967, "reader_cpu_jiffies": 531, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+191 12-26T19:05:36 daemon wakeup                   bat= 96%(4153mV) cpu=1870ms | rsn=timeout wait=610s awake=1s susp=609s brk=False jif=531 trig= sup=4
+193 12-26T19:05:36 daemon session_break_idle_lock  bat= 96%(4153mV) cpu=1900ms | {"book_id": 139, "idle_gap_sec": 610, "present_total_sec": 1967, "reader_cpu_delta": 0, "tmp_lock": true, "trigger": "idle_or_lock"}
+194 12-26T20:04:39 daemon wakeup                   bat= 95%(4147mV) cpu=1900ms | rsn=inotify_db wait=3542s awake=2s susp=3540s brk=True jif=531 trig=explorer-3.db-wal sup=0
+196 12-26T21:03:40 daemon wakeup                   bat= 95%(4144mV) cpu=1910ms | rsn=timeout wait=3542s awake=1s susp=3541s brk=True jif=531 trig= sup=0
+198 12-26T21:21:53 daemon wakeup                   bat= 95%(4142mV) cpu=1920ms | rsn=timeout wait=1092s awake=1s susp=1091s brk=True jif=531 trig= sup=0
+200 12-26T21:21:54 daemon session_resume_buffered  bat= 95%(4142mV) cpu=1940ms | {"book_id": 139, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 1968, "reader_cpu_jiffies": 532, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+202 12-26T21:21:59 daemon wakeup                   bat= 95%(4142mV) cpu=1960ms | rsn=inotify_db wait=2s awake=3s susp=0s brk=False jif=532 trig=explorer-3.db sup=1
+203 12-26T21:22:00 daemon buffered_activity        bat= 95%(4142mV) cpu=1970ms | {"book_id": 139, "gap_sec": 6, "credited_sec": 6, "present_total_sec": 1974, "reader_cpu_jiffies": 533, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+204 12-26T21:22:00 qt     ui_launch                bat= 95%(4142mV) cpu= 350ms | {"version": "f112", "auto_updates": true}
+206 12-26T21:22:04 qt     ui_state                 bat= 95%(4098mV) cpu=4270ms | {"state": "active", "timers": "resumed"}
+207 12-26T21:22:06 daemon wakeup                   bat= 95%(4098mV) cpu=1990ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=533 trig=explorer-3.db-wal sup=3
+208 12-26T21:22:07 daemon buffered_activity        bat= 95%(4098mV) cpu=2010ms | {"book_id": 139, "gap_sec": 7, "credited_sec": 7, "present_total_sec": 1981, "reader_cpu_jiffies": 534, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+209 12-26T21:22:29 daemon wakeup                   bat= 95%(4133mV) cpu=2010ms | rsn=inotify_db wait=23s awake=2s susp=21s brk=False jif=534 trig=explorer-3.db-wal sup=1
+210 12-26T21:22:37 daemon wakeup                   bat= 95%(4127mV) cpu=2020ms | rsn=inotify_db wait=4s awake=2s susp=2s brk=False jif=534 trig=explorer-3.db-wal sup=1
+211 12-26T21:22:44 daemon buffered_activity        bat= 95%(4121mV) cpu=2050ms | {"book_id": 139, "gap_sec": 38, "credited_sec": 38, "present_total_sec": 2019, "reader_cpu_jiffies": 535, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+213 12-26T21:22:54 daemon buffered_activity        bat= 95%(4101mV) cpu=2100ms | {"book_id": 139, "gap_sec": 10, "credited_sec": 10, "present_total_sec": 2029, "reader_cpu_jiffies": 537, "reader_cpu_delta": 2, "persisted": true, "tmp_lock": true}
+214 12-26T21:22:58 daemon wakeup                   bat= 95%(4103mV) cpu=2100ms | rsn=inotify_db wait=3s awake=2s susp=1s brk=False jif=537 trig=explorer-3.db-wal sup=6
+215 12-26T21:23:17 daemon wakeup                   bat= 95%(4132mV) cpu=2120ms | rsn=timeout wait=18s awake=1s susp=17s brk=False jif=537 trig= sup=1
+216 12-26T21:23:19 daemon wakeup                   bat= 95%(4120mV) cpu=2120ms | rsn=inotify_db wait=3s awake=2s susp=1s brk=False jif=537 trig=explorer-3.db-wal sup=0
+217 12-26T21:23:23 qt     ui_state                 bat= 95%(4131mV) cpu=8540ms | {"state": "background", "timers": "paused"}
+218 12-26T21:23:24 daemon buffered_activity        bat= 95%(4131mV) cpu=2140ms | {"book_id": 139, "gap_sec": 29, "credited_sec": 29, "present_total_sec": 2058, "reader_cpu_jiffies": 538, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+220 12-26T21:33:38 daemon wakeup                   bat= 95%(4137mV) cpu=2180ms | rsn=timeout wait=609s awake=1s susp=608s brk=False jif=538 trig= sup=5
+222 12-26T21:33:38 daemon session_break_idle_lock  bat= 95%(4137mV) cpu=2210ms | {"book_id": 139, "idle_gap_sec": 615, "present_total_sec": 2058, "reader_cpu_delta": 1, "tmp_lock": true, "trigger": "idle_or_lock"}
+223 12-26T23:31:42 daemon wakeup                   bat= 94%(4136mV) cpu=2210ms | rsn=inotify_db wait=7083s awake=3s susp=7080s brk=True jif=539 trig=explorer-3.db-wal sup=0
+225 12-27T00:30:44 daemon wakeup                   bat= 94%(4130mV) cpu=2230ms | rsn=timeout wait=3542s awake=1s susp=3541s brk=True jif=539 trig= sup=1
+227 12-27T01:29:46 daemon wakeup                   bat= 93%(4129mV) cpu=2230ms | rsn=timeout wait=3541s awake=1s susp=3540s brk=True jif=539 trig= sup=0
+229 12-27T02:28:48 daemon wakeup                   bat= 93%(4128mV) cpu=2240ms | rsn=timeout wait=3542s awake=1s susp=3541s brk=True jif=539 trig= sup=0
+231 12-27T02:28:49 daemon session_resume_buffered  bat= 93%(4128mV) cpu=2260ms | {"book_id": 139, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 2059, "reader_cpu_jiffies": 540, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+232 12-27T04:26:52 daemon wakeup                   bat= 92%(4122mV) cpu=2270ms | rsn=inotify_db wait=7084s awake=2s susp=7082s brk=False jif=540 trig=explorer-3.db-wal sup=1
+234 12-27T04:26:52 daemon session_break_idle_lock  bat= 92%(4122mV) cpu=2290ms | {"book_id": 139, "idle_gap_sec": 7084, "present_total_sec": 2059, "reader_cpu_delta": 0, "tmp_lock": true, "trigger": "idle_or_lock"}
+235 12-27T06:24:56 daemon wakeup                   bat= 92%(4114mV) cpu=2290ms | rsn=inotify_db wait=7083s awake=2s susp=7081s brk=True jif=540 trig=explorer-3.db-wal sup=0
+237 12-27T06:24:57 daemon session_resume_buffered  bat= 92%(4114mV) cpu=2310ms | {"book_id": 139, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 2060, "reader_cpu_jiffies": 541, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+238 12-27T08:23:00 daemon wakeup                   bat= 91%(4107mV) cpu=2320ms | rsn=inotify_db wait=7084s awake=3s susp=7081s brk=False jif=541 trig=explorer-3.db-wal sup=1
+240 12-27T08:23:00 daemon session_break_idle_lock  bat= 91%(4107mV) cpu=2340ms | {"book_id": 139, "idle_gap_sec": 7084, "present_total_sec": 2060, "reader_cpu_delta": 0, "tmp_lock": true, "trigger": "idle_or_lock"}
+241 12-27T09:54:26 daemon wakeup                   bat= 90%(4104mV) cpu=2340ms | rsn=inotify_db wait=5485s awake=2s susp=5483s brk=True jif=541 trig=explorer-3.db-wal sup=0
+243 12-27T09:54:26 qt     ui_state                 bat= 90%(4104mV) cpu=9850ms | {"state": "active", "timers": "resumed"}
+244 12-27T09:54:28 qt     ui_exit                  bat= 90%(4104mV) cpu=10180ms | {}
+245 12-27T09:54:29 daemon session_resume_buffered  bat= 90%(4104mV) cpu=2370ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 2063, "reader_cpu_jiffies": 544, "reader_cpu_delta": 3, "persisted": true, "tmp_lock": true}
+247 12-27T09:54:41 daemon buffered_activity        bat= 90%(4098mV) cpu=2440ms | {"book_id": 139, "gap_sec": 13, "credited_sec": 13, "present_total_sec": 2076, "reader_cpu_jiffies": 546, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+249 12-27T09:54:43 daemon buffered_activity        bat= 90%(4098mV) cpu=2460ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 2078, "reader_cpu_jiffies": 547, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+251 12-27T09:54:47 daemon buffered_activity        bat= 90%(4029mV) cpu=2490ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 2082, "reader_cpu_jiffies": 548, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+253 12-27T09:54:54 daemon wakeup                   bat= 90%(4029mV) cpu=2520ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=548 trig=explorer-3.db sup=4
+254 12-27T09:54:53 daemon buffered_activity        bat= 90%(4018mV) cpu=2530ms | {"book_id": 139, "gap_sec": 8, "credited_sec": 8, "present_total_sec": 2090, "reader_cpu_jiffies": 549, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+256 12-27T09:54:56 daemon buffered_activity        bat= 90%(4018mV) cpu=2540ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 2093, "reader_cpu_jiffies": 550, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+258 12-27T09:55:01 daemon buffered_activity        bat= 90%(4018mV) cpu=2580ms | {"book_id": 139, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 2098, "reader_cpu_jiffies": 551, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+260 12-27T09:55:06 daemon buffered_activity        bat= 90%(4064mV) cpu=2610ms | {"book_id": 139, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 2103, "reader_cpu_jiffies": 552, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+262 12-27T09:55:10 daemon buffered_activity        bat= 90%(4064mV) cpu=2640ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 2107, "reader_cpu_jiffies": 553, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+264 12-27T09:55:17 daemon buffered_activity        bat= 90%(4035mV) cpu=2680ms | {"book_id": 139, "gap_sec": 7, "credited_sec": 7, "present_total_sec": 2114, "reader_cpu_jiffies": 554, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+266 12-27T09:55:24 daemon buffered_activity        bat= 90%(4062mV) cpu=2730ms | {"book_id": 139, "gap_sec": 7, "credited_sec": 7, "present_total_sec": 2121, "reader_cpu_jiffies": 555, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+268 12-27T09:55:27 daemon buffered_activity        bat= 90%(4062mV) cpu=2760ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 2124, "reader_cpu_jiffies": 561, "reader_cpu_delta": 6, "persisted": true, "tmp_lock": true}
+270 12-27T09:55:30 daemon buffered_activity        bat= 90%(4062mV) cpu=2780ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 2127, "reader_cpu_jiffies": 562, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+272 12-27T09:55:37 daemon buffered_activity        bat= 90%(4062mV) cpu=2830ms | {"book_id": 139, "gap_sec": 7, "credited_sec": 7, "present_total_sec": 2134, "reader_cpu_jiffies": 563, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+274 12-27T09:56:16 daemon wakeup                   bat= 90%(4100mV) cpu=2880ms | rsn=timeout wait=33s awake=1s susp=32s brk=False jif=563 trig= sup=5
+276 12-27T09:56:18 daemon buffered_activity        bat= 90%(4105mV) cpu=2900ms | {"book_id": 139, "gap_sec": 41, "credited_sec": 41, "present_total_sec": 2175, "reader_cpu_jiffies": 564, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+278 12-27T09:56:22 daemon buffered_activity        bat= 90%(4105mV) cpu=2930ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 2179, "reader_cpu_jiffies": 565, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+279 12-27T09:56:25 daemon wakeup                   bat= 90%(4105mV) cpu=2930ms | rsn=inotify_db wait=3s awake=2s susp=1s brk=False jif=565 trig=explorer-3.db sup=3
+280 12-27T09:56:25 daemon book_close               bat= 90%(4105mV) cpu=2940ms | {"book_id": 139, "final_gap_sec": 3, "present_total_sec": 2182, "entering_infinite_sleep": true}
+281 12-27T09:57:50 daemon daemon_start             bat= 91%(4107mV) cpu=  80ms | {"inotify_ok": true, "poll_secs": 30, "idle_secs": 300, "active_sample_secs": 1, "cpu_threshold_jiffies": 1, "explorer_db": "/mnt/ext1/system/explorer-3/explorer-3.db"}
+282 12-27T09:57:50 daemon env_probe                bat= 91%(4107mV) cpu=  90ms | {"reason": "startup", "tmp_entries": ["desktop_data_sync_lock", "pipes", "pb_dropbox_sync_lock", "legal_lock", "services_download_status", "send_to_pb_lock", "known_networks.cfg.back", "known_networks.cfg", "net_status.cfg.back", "net_status.cfg", "update_rects_1906", "update_rects_1334", "adobe-de", "update_rects_814", "update_rects_1021", "beyondstats.pid", "lock", "netagent.log", "logo.store.lock", "desktop_update.cfg.back", "desktop_update.cfg", "bookshelf.self.check.back", "bookshelf.self.check", "fonts", ".orientation.lock", "test"], "power_supplies": ["ac", "usb", "battery"]}
+283 12-27T09:57:50 daemon book_open                bat= 91%(4107mV) cpu= 110ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 97, "npage": 205, "opentime": 1798296393, "position_ts": 1798307721, "gap_sec": 0, "credited_sec": 0, "present_total_sec": 0, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 444}
+284 12-27T09:57:59 daemon buffered_activity        bat= 91%(4107mV) cpu= 160ms | {"book_id": 139, "gap_sec": 9, "credited_sec": 9, "present_total_sec": 9, "reader_cpu_jiffies": 445, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+286 12-27T09:58:03 daemon wakeup                   bat= 91%(4059mV) cpu= 170ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=445 trig=explorer-3.db-wal sup=1
+287 12-27T09:58:08 daemon buffered_activity        bat= 91%(4059mV) cpu= 210ms | {"book_id": 139, "gap_sec": 9, "credited_sec": 9, "present_total_sec": 18, "reader_cpu_jiffies": 446, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+289 12-27T09:58:14 daemon buffered_activity        bat= 91%(4043mV) cpu= 260ms | {"book_id": 139, "gap_sec": 6, "credited_sec": 6, "present_total_sec": 24, "reader_cpu_jiffies": 447, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+291 12-27T09:58:24 daemon buffered_activity        bat= 91%(4061mV) cpu= 290ms | {"book_id": 139, "gap_sec": 9, "credited_sec": 9, "present_total_sec": 33, "reader_cpu_jiffies": 449, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+293 12-27T09:58:29 daemon buffered_activity        bat= 91%(4057mV) cpu= 310ms | {"book_id": 139, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 38, "reader_cpu_jiffies": 450, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+295 12-27T09:58:36 daemon wakeup                   bat= 91%(4098mV) cpu= 330ms | rsn=timeout wait=6s awake=1s susp=5s brk=False jif=450 trig= sup=1
+296 12-27T09:58:38 daemon buffered_activity        bat= 91%(4057mV) cpu= 340ms | {"book_id": 139, "gap_sec": 10, "credited_sec": 10, "present_total_sec": 48, "reader_cpu_jiffies": 451, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+298 12-27T09:58:44 daemon buffered_activity        bat= 91%(4086mV) cpu= 370ms | {"book_id": 139, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 53, "reader_cpu_jiffies": 452, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+300 12-27T09:58:50 daemon buffered_activity        bat= 91%(4095mV) cpu= 400ms | {"book_id": 139, "gap_sec": 7, "credited_sec": 7, "present_total_sec": 60, "reader_cpu_jiffies": 454, "reader_cpu_delta": 2, "persisted": true, "tmp_lock": true}
+302 12-27T09:58:52 daemon buffered_activity        bat= 91%(4055mV) cpu= 410ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 62, "reader_cpu_jiffies": 455, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+304 12-27T09:58:54 daemon buffered_activity        bat= 91%(4059mV) cpu= 420ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 64, "reader_cpu_jiffies": 456, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+305 12-27T09:58:56 daemon wakeup                   bat= 90%(4075mV) cpu= 430ms | rsn=timeout wait=2s awake=1s susp=1s brk=False jif=456 trig= sup=1
+306 12-27T09:59:02 daemon buffered_activity        bat= 90%(4088mV) cpu= 450ms | {"book_id": 139, "gap_sec": 7, "credited_sec": 7, "present_total_sec": 71, "reader_cpu_jiffies": 458, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+308 12-27T09:59:10 daemon buffered_activity        bat= 90%(4071mV) cpu= 510ms | {"book_id": 139, "gap_sec": 9, "credited_sec": 9, "present_total_sec": 80, "reader_cpu_jiffies": 459, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+309 12-27T09:59:12 daemon wakeup                   bat= 90%(4071mV) cpu= 510ms | rsn=inotify_db wait=2s awake=3s susp=0s brk=False jif=459 trig=explorer-3.db-wal sup=7
+310 12-27T09:59:12 daemon book_open                bat= 90%(4071mV) cpu= 550ms | {"book_id": 198, "title": "Omniscient Reader's Viewpoint [Main Story]", "cpage": 10, "npage": 3592, "opentime": 1798361883, "position_ts": 1798361950, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 82, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 459}
+311 12-27T09:59:14 daemon wakeup                   bat= 90%(4071mV) cpu= 560ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=459 trig=explorer-3.db-wal sup=0
+312 12-27T09:59:15 daemon page_turn                bat= 90%(4071mV) cpu= 590ms | {"book_id": 198, "title": "Omniscient Reader's Viewpoint [Main Story]", "cpage": 10, "npage": 3592, "opentime": 1798361883, "position_ts": 1798361953, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 84, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 459}
+313 12-27T09:59:16 daemon buffered_activity        bat= 90%(4071mV) cpu= 590ms | {"book_id": 198, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 85, "reader_cpu_jiffies": 460, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+315 12-27T09:59:21 daemon wakeup                   bat= 90%(4056mV) cpu= 620ms | rsn=inotify_db wait=3s awake=2s susp=1s brk=False jif=460 trig=explorer-3.db sup=2
+316 12-27T09:59:21 daemon page_turn                bat= 90%(4056mV) cpu= 640ms | {"book_id": 198, "title": "Omniscient Reader's Viewpoint [Main Story]", "cpage": 10, "npage": 3592, "opentime": 1798361883, "position_ts": 1798361959, "gap_sec": 6, "credited_sec": 6, "present_total_sec": 91, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 460}
+317 12-27T09:59:22 daemon buffered_activity        bat= 90%(4056mV) cpu= 650ms | {"book_id": 198, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 92, "reader_cpu_jiffies": 461, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+319 12-27T09:59:27 daemon buffered_activity        bat= 90%(4050mV) cpu= 690ms | {"book_id": 198, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 97, "reader_cpu_jiffies": 462, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+321 12-27T09:59:36 daemon buffered_activity        bat= 90%(4100mV) cpu= 740ms | {"book_id": 198, "gap_sec": 8, "credited_sec": 8, "present_total_sec": 105, "reader_cpu_jiffies": 463, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+322 12-27T10:09:43 daemon wakeup                   bat= 90%(4100mV) cpu= 750ms | rsn=timeout wait=608s awake=1s susp=607s brk=False jif=463 trig= sup=7
+324 12-27T10:09:43 daemon env_probe                bat= 90%(4100mV) cpu= 750ms | {"reason": "wake_from_suspend", "tmp_entries": [".current", "desktop_data_sync_lock", "pipes", "pb_dropbox_sync_lock", "legal_lock", "services_download_status", "send_to_pb_lock", "known_networks.cfg.back", "known_networks.cfg", "net_status.cfg.back", "net_status.cfg", "update_rects_1906", "update_rects_1334", "adobe-de", "update_rects_814", "update_rects_1021", "beyondstats.pid", "lock", "netagent.log", "logo.store.lock", "desktop_update.cfg.back", "desktop_update.cfg", "bookshelf.self.check.back", "bookshelf.self.check", "fonts", ".orientation.lock", "test"], "power_supplies": ["ac", "usb", "battery"]}
+325 12-27T10:09:43 daemon session_break_idle_lock  bat= 90%(4100mV) cpu= 780ms | {"book_id": 198, "idle_gap_sec": 608, "present_total_sec": 105, "reader_cpu_delta": 0, "tmp_lock": true, "trigger": "idle_or_lock"}
+326 12-27T10:14:57 daemon wakeup                   bat= 90%(4106mV) cpu= 780ms | rsn=inotify_db wait=314s awake=2s susp=312s brk=True jif=463 trig=explorer-3.db-wal sup=0
+328 12-27T10:15:00 daemon wakeup                   bat= 90%(4106mV) cpu= 800ms | rsn=inotify_db wait=2s awake=3s susp=0s brk=True jif=463 trig=explorer-3.db-wal sup=1
+329 12-27T10:15:00 daemon book_open                bat= 90%(4106mV) cpu= 820ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 97, "npage": 205, "opentime": 1798362898, "position_ts": 1798362898, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 108, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 464}
+331 12-27T10:15:01 daemon buffered_activity        bat= 90%(4106mV) cpu= 830ms | {"book_id": 139, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 109, "reader_cpu_jiffies": 465, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+333 12-27T10:15:05 daemon wakeup                   bat= 90%(4106mV) cpu= 840ms | rsn=inotify_db wait=3s awake=2s susp=1s brk=False jif=465 trig=explorer-3.db-wal sup=0
+334 12-27T10:15:05 daemon book_open                bat= 90%(4106mV) cpu= 880ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 97, "npage": 205, "opentime": 1798362903, "position_ts": 1798362903, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 113, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 465}
+335 12-27T10:15:07 daemon wakeup                   bat= 90%(4033mV) cpu= 890ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=465 trig=explorer-3.db-wal sup=0
+336 12-27T10:15:28 daemon wakeup                   bat= 90%(4095mV) cpu= 900ms | rsn=timeout wait=20s awake=1s susp=19s brk=False jif=465 trig= sup=1
+337 12-27T10:15:28 daemon buffered_activity        bat= 90%(4095mV) cpu= 910ms | {"book_id": 139, "gap_sec": 23, "credited_sec": 23, "present_total_sec": 136, "reader_cpu_jiffies": 467, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+339 12-27T10:16:08 daemon wakeup                   bat= 90%(4095mV) cpu= 930ms | rsn=inotify_db wait=38s awake=3s susp=35s brk=False jif=467 trig=explorer-3.db sup=1
+341 12-27T10:16:08 daemon page_turn                bat= 90%(4095mV) cpu= 960ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 97, "npage": 205, "opentime": 1798362903, "position_ts": 1798362966, "gap_sec": 40, "credited_sec": 40, "present_total_sec": 176, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 468}
+343 12-27T10:16:12 daemon buffered_activity        bat= 90%(4095mV) cpu= 990ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 180, "reader_cpu_jiffies": 469, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+345 12-27T10:16:21 daemon buffered_activity        bat= 90%(4093mV) cpu=1030ms | {"book_id": 139, "gap_sec": 9, "credited_sec": 9, "present_total_sec": 189, "reader_cpu_jiffies": 470, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+347 12-27T10:16:23 qt     ui_launch                bat= 90%(4093mV) cpu= 360ms | {"version": "f112", "auto_updates": true}
+348 12-27T10:16:27 qt     ui_state                 bat= 90%(4093mV) cpu=4330ms | {"state": "active", "timers": "resumed"}
+349 12-27T10:16:42 daemon wakeup                   bat= 90%(4092mV) cpu=1060ms | rsn=inotify_db wait=16s awake=3s susp=13s brk=False jif=470 trig=explorer-3.db-wal sup=3
+350 12-27T10:16:42 daemon buffered_activity        bat= 90%(4092mV) cpu=1060ms | {"book_id": 139, "gap_sec": 20, "credited_sec": 20, "present_total_sec": 209, "reader_cpu_jiffies": 472, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+351 12-27T10:17:14 daemon wakeup                   bat= 90%(4094mV) cpu=1070ms | rsn=inotify_db wait=33s awake=2s susp=31s brk=False jif=472 trig=explorer-3.db-wal sup=0
+353 12-27T10:17:26 daemon wakeup                   bat= 90%(4093mV) cpu=1080ms | rsn=inotify_db wait=11s awake=3s susp=8s brk=False jif=472 trig=explorer-3.db-wal sup=1
+354 12-27T10:17:45 daemon wakeup                   bat= 90%(4093mV) cpu=1090ms | rsn=timeout wait=18s awake=1s susp=17s brk=False jif=472 trig= sup=0
+355 12-27T10:17:46 qt     ui_exit                  bat= 90%(4093mV) cpu=6380ms | {}
+356 12-27T10:17:52 daemon buffered_activity        bat= 90%(4092mV) cpu=1130ms | {"book_id": 139, "gap_sec": 71, "credited_sec": 71, "present_total_sec": 280, "reader_cpu_jiffies": 474, "reader_cpu_delta": 2, "persisted": true, "tmp_lock": true}
+358 12-27T10:17:55 daemon buffered_activity        bat= 90%(4079mV) cpu=1140ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 283, "reader_cpu_jiffies": 479, "reader_cpu_delta": 5, "persisted": false, "tmp_lock": true}
+360 12-27T10:17:56 daemon buffered_activity        bat= 90%(4079mV) cpu=1140ms | {"book_id": 139, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 284, "reader_cpu_jiffies": 490, "reader_cpu_delta": 11, "persisted": false, "tmp_lock": true}
+362 12-27T10:17:57 daemon buffered_activity        bat= 90%(4079mV) cpu=1150ms | {"book_id": 139, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 285, "reader_cpu_jiffies": 491, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+364 12-27T10:17:58 daemon buffered_activity        bat= 90%(4079mV) cpu=1160ms | {"book_id": 139, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 286, "reader_cpu_jiffies": 492, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+366 12-27T10:18:01 daemon buffered_activity        bat= 90%(4070mV) cpu=1180ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 289, "reader_cpu_jiffies": 493, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+368 12-27T10:18:47 daemon wakeup                   bat= 90%(4093mV) cpu=1200ms | rsn=timeout wait=43s awake=1s susp=42s brk=False jif=493 trig= sup=1
+370 12-27T10:18:51 daemon wakeup                   bat= 90%(4061mV) cpu=1210ms | rsn=inotify_db wait=3s awake=2s susp=1s brk=False jif=493 trig=explorer-3.db-wal sup=1
+371 12-27T10:18:51 daemon book_open                bat= 90%(4061mV) cpu=1260ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 97, "npage": 205, "opentime": 1798363129, "position_ts": 1798363129, "gap_sec": 49, "credited_sec": 49, "present_total_sec": 338, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 495}
+372 12-27T10:18:53 daemon wakeup                   bat= 90%(4061mV) cpu=1260ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=495 trig=explorer-3.db-wal sup=0
+373 12-27T10:18:55 daemon wakeup                   bat= 90%(4061mV) cpu=1270ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=495 trig=explorer-3.db-wal sup=0
+374 12-27T10:18:55 daemon book_open                bat= 90%(4061mV) cpu=1310ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 97, "npage": 205, "opentime": 1798363133, "position_ts": 1798363133, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 343, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 495}
+375 12-27T10:18:57 daemon wakeup                   bat= 90%(4061mV) cpu=1310ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=495 trig=explorer-3.db-wal sup=0
+376 12-27T10:19:17 daemon wakeup                   bat= 90%(4090mV) cpu=1330ms | rsn=timeout wait=19s awake=1s susp=18s brk=False jif=495 trig= sup=1
+377 12-27T10:19:24 daemon buffered_activity        bat= 90%(4088mV) cpu=1370ms | {"book_id": 139, "gap_sec": 28, "credited_sec": 28, "present_total_sec": 371, "reader_cpu_jiffies": 496, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+379 12-27T10:19:31 daemon buffered_activity        bat= 90%(4076mV) cpu=1390ms | {"book_id": 139, "gap_sec": 7, "credited_sec": 7, "present_total_sec": 378, "reader_cpu_jiffies": 497, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+381 12-27T10:19:35 daemon buffered_activity        bat= 90%(4087mV) cpu=1400ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 382, "reader_cpu_jiffies": 498, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+383 12-27T10:19:40 daemon buffered_activity        bat= 90%(4071mV) cpu=1430ms | {"book_id": 139, "gap_sec": 6, "credited_sec": 6, "present_total_sec": 388, "reader_cpu_jiffies": 499, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+385 12-27T10:19:48 daemon wakeup                   bat= 89%(4065mV) cpu=1470ms | rsn=timeout wait=1s awake=1s susp=0s brk=False jif=499 trig= sup=5
+386 12-27T10:19:49 daemon buffered_activity        bat= 89%(4065mV) cpu=1480ms | {"book_id": 139, "gap_sec": 9, "credited_sec": 9, "present_total_sec": 397, "reader_cpu_jiffies": 500, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+388 12-27T10:19:54 daemon wakeup                   bat= 89%(4065mV) cpu=1500ms | rsn=inotify_db wait=3s awake=3s susp=0s brk=False jif=500 trig=explorer-3.db-wal sup=1
+389 12-27T10:19:54 daemon page_turn                bat= 89%(4065mV) cpu=1520ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 97, "npage": 205, "opentime": 1798363133, "position_ts": 1798363192, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 402, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 501}
+391 12-27T10:19:59 daemon buffered_activity        bat= 89%(4027mV) cpu=1560ms | {"book_id": 139, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 407, "reader_cpu_jiffies": 502, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+393 12-27T10:20:06 daemon buffered_activity        bat= 89%(4027mV) cpu=1600ms | {"book_id": 139, "gap_sec": 7, "credited_sec": 7, "present_total_sec": 414, "reader_cpu_jiffies": 503, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+395 12-27T10:21:07 daemon wakeup                   bat= 89%(4088mV) cpu=1630ms | rsn=timeout wait=56s awake=1s susp=55s brk=False jif=503 trig= sup=3
+397 12-27T10:21:18 daemon wakeup                   bat= 89%(4088mV) cpu=1640ms | rsn=timeout wait=11s awake=1s susp=10s brk=False jif=503 trig= sup=1
+398 12-27T10:21:18 daemon buffered_activity        bat= 89%(4088mV) cpu=1640ms | {"book_id": 139, "gap_sec": 72, "credited_sec": 72, "present_total_sec": 486, "reader_cpu_jiffies": 504, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+399 12-27T10:21:30 daemon wakeup                   bat= 89%(4088mV) cpu=1650ms | rsn=timeout wait=12s awake=1s susp=11s brk=False jif=504 trig= sup=0
+400 12-27T10:21:30 daemon buffered_activity        bat= 89%(4088mV) cpu=1650ms | {"book_id": 139, "gap_sec": 12, "credited_sec": 12, "present_total_sec": 498, "reader_cpu_jiffies": 505, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+402 12-27T10:21:31 daemon buffered_activity        bat= 89%(4088mV) cpu=1660ms | {"book_id": 139, "gap_sec": 1, "credited_sec": 1, "present_total_sec": 499, "reader_cpu_jiffies": 507, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+404 12-27T10:21:50 daemon wakeup                   bat= 89%(4093mV) cpu=1720ms | rsn=timeout wait=7s awake=1s susp=6s brk=False jif=507 trig= sup=8
+405 12-27T10:21:51 daemon buffered_activity        bat= 89%(4093mV) cpu=1740ms | {"book_id": 139, "gap_sec": 20, "credited_sec": 20, "present_total_sec": 519, "reader_cpu_jiffies": 508, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+407 12-27T10:21:54 daemon buffered_activity        bat= 89%(4065mV) cpu=1750ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 521, "reader_cpu_jiffies": 509, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+409 12-27T10:21:58 daemon buffered_activity        bat= 89%(4065mV) cpu=1780ms | {"book_id": 139, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 526, "reader_cpu_jiffies": 510, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+411 12-27T10:22:05 daemon buffered_activity        bat= 89%(4084mV) cpu=1810ms | {"book_id": 139, "gap_sec": 7, "credited_sec": 7, "present_total_sec": 533, "reader_cpu_jiffies": 513, "reader_cpu_delta": 3, "persisted": false, "tmp_lock": true}
+413 12-27T10:24:55 daemon wakeup                   bat= 89%(4096mV) cpu=1870ms | rsn=timeout wait=161s awake=1s susp=160s brk=False jif=513 trig= sup=6
+415 12-27T10:25:01 daemon buffered_activity        bat= 89%(4096mV) cpu=1880ms | {"book_id": 139, "gap_sec": 175, "credited_sec": 175, "present_total_sec": 708, "reader_cpu_jiffies": 514, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+416 12-27T10:25:03 daemon wakeup                   bat= 89%(4096mV) cpu=1890ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=514 trig=explorer-3.db-wal sup=2
+417 12-27T10:25:03 daemon page_turn                bat= 89%(4096mV) cpu=1920ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 96, "npage": 205, "opentime": 1798363133, "position_ts": 1798363501, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 710, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 514}
+418 12-27T10:25:16 daemon wakeup                   bat= 89%(4095mV) cpu=1940ms | rsn=timeout wait=9s awake=1s susp=8s brk=False jif=514 trig= sup=3
+419 12-27T10:25:18 daemon buffered_activity        bat= 89%(4095mV) cpu=1950ms | {"book_id": 139, "gap_sec": 15, "credited_sec": 15, "present_total_sec": 725, "reader_cpu_jiffies": 515, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+421 12-27T10:25:44 daemon wakeup                   bat= 89%(4096mV) cpu=1970ms | rsn=timeout wait=26s awake=1s susp=25s brk=False jif=515 trig= sup=0
+422 12-27T10:25:48 daemon buffered_activity        bat= 89%(4073mV) cpu=1990ms | {"book_id": 139, "gap_sec": 31, "credited_sec": 31, "present_total_sec": 756, "reader_cpu_jiffies": 517, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+424 12-27T10:27:47 daemon wakeup                   bat= 89%(4096mV) cpu=2020ms | rsn=inotify_db wait=111s awake=2s susp=109s brk=False jif=517 trig=explorer-3.db-wal sup=3
+426 12-27T10:27:47 daemon page_turn                bat= 89%(4096mV) cpu=2050ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 96, "npage": 205, "opentime": 1798363133, "position_ts": 1798363665, "gap_sec": 118, "credited_sec": 118, "present_total_sec": 874, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 517}
+427 12-27T10:29:10 daemon wakeup                   bat= 89%(4097mV) cpu=2080ms | rsn=timeout wait=79s awake=1s susp=78s brk=False jif=517 trig= sup=3
+429 12-27T10:29:12 daemon buffered_activity        bat= 89%(4097mV) cpu=2100ms | {"book_id": 139, "gap_sec": 85, "credited_sec": 85, "present_total_sec": 959, "reader_cpu_jiffies": 518, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+430 12-27T10:29:24 daemon wakeup                   bat= 89%(4096mV) cpu=2100ms | rsn=timeout wait=12s awake=1s susp=11s brk=False jif=518 trig= sup=2
+431 12-27T10:29:26 daemon buffered_activity        bat= 89%(4062mV) cpu=2120ms | {"book_id": 139, "gap_sec": 15, "credited_sec": 15, "present_total_sec": 974, "reader_cpu_jiffies": 519, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+433 12-27T10:29:30 daemon buffered_activity        bat= 89%(4070mV) cpu=2150ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 978, "reader_cpu_jiffies": 520, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+434 12-27T10:30:19 daemon wakeup                   bat= 89%(4095mV) cpu=2150ms | rsn=timeout wait=48s awake=1s susp=47s brk=False jif=520 trig= sup=3
+436 12-27T10:30:19 daemon buffered_activity        bat= 89%(4095mV) cpu=2160ms | {"book_id": 139, "gap_sec": 48, "credited_sec": 48, "present_total_sec": 1026, "reader_cpu_jiffies": 521, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+438 12-27T10:31:23 daemon wakeup                   bat= 89%(4096mV) cpu=2170ms | rsn=timeout wait=64s awake=1s susp=63s brk=False jif=521 trig= sup=0
+440 12-27T10:32:20 daemon wakeup                   bat= 89%(4096mV) cpu=2180ms | rsn=timeout wait=57s awake=1s susp=56s brk=False jif=521 trig= sup=0
+442 12-27T10:32:20 daemon buffered_activity        bat= 89%(4096mV) cpu=2180ms | {"book_id": 139, "gap_sec": 122, "credited_sec": 122, "present_total_sec": 1148, "reader_cpu_jiffies": 522, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+444 12-27T10:33:16 daemon wakeup                   bat= 89%(4095mV) cpu=2190ms | rsn=timeout wait=54s awake=1s susp=53s brk=False jif=522 trig= sup=0
+446 12-27T10:33:17 daemon buffered_activity        bat= 89%(4095mV) cpu=2200ms | {"book_id": 139, "gap_sec": 56, "credited_sec": 56, "present_total_sec": 1204, "reader_cpu_jiffies": 523, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+447 12-27T10:35:27 daemon wakeup                   bat= 89%(4095mV) cpu=2210ms | rsn=timeout wait=131s awake=1s susp=130s brk=False jif=523 trig= sup=1
+449 12-27T10:35:27 daemon buffered_activity        bat= 89%(4095mV) cpu=2220ms | {"book_id": 139, "gap_sec": 131, "credited_sec": 131, "present_total_sec": 1335, "reader_cpu_jiffies": 524, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+450 12-27T10:36:27 daemon wakeup                   bat= 89%(4095mV) cpu=2220ms | rsn=timeout wait=60s awake=1s susp=59s brk=False jif=524 trig= sup=0
+452 12-27T10:37:45 daemon wakeup                   bat= 89%(4095mV) cpu=2230ms | rsn=timeout wait=77s awake=1s susp=76s brk=False jif=524 trig= sup=0
+454 12-27T10:37:45 daemon buffered_activity        bat= 89%(4095mV) cpu=2240ms | {"book_id": 139, "gap_sec": 137, "credited_sec": 137, "present_total_sec": 1472, "reader_cpu_jiffies": 525, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+456 12-27T10:37:49 daemon buffered_activity        bat= 89%(4059mV) cpu=2260ms | {"book_id": 139, "gap_sec": 5, "credited_sec": 5, "present_total_sec": 1477, "reader_cpu_jiffies": 527, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+458 12-27T10:38:56 daemon wakeup                   bat= 89%(4095mV) cpu=2280ms | rsn=timeout wait=61s awake=1s susp=60s brk=False jif=527 trig= sup=3
+460 12-27T10:38:57 daemon buffered_activity        bat= 89%(4095mV) cpu=2300ms | {"book_id": 139, "gap_sec": 67, "credited_sec": 67, "present_total_sec": 1544, "reader_cpu_jiffies": 528, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+461 12-27T10:39:56 daemon wakeup                   bat= 89%(4095mV) cpu=2300ms | rsn=timeout wait=60s awake=1s susp=59s brk=False jif=528 trig= sup=1
+463 12-27T10:41:16 daemon wakeup                   bat= 89%(4095mV) cpu=2310ms | rsn=timeout wait=80s awake=1s susp=79s brk=False jif=528 trig= sup=0
+465 12-27T10:42:27 daemon wakeup                   bat= 89%(4095mV) cpu=2310ms | rsn=timeout wait=70s awake=1s susp=69s brk=False jif=528 trig= sup=0
+467 12-27T10:42:28 daemon buffered_activity        bat= 89%(4095mV) cpu=2330ms | {"book_id": 139, "gap_sec": 211, "credited_sec": 211, "present_total_sec": 1755, "reader_cpu_jiffies": 529, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+468 12-27T10:43:46 daemon wakeup                   bat= 89%(4095mV) cpu=2330ms | rsn=timeout wait=79s awake=1s susp=78s brk=False jif=529 trig= sup=1
+470 12-27T10:43:46 daemon buffered_activity        bat= 89%(4095mV) cpu=2340ms | {"book_id": 139, "gap_sec": 79, "credited_sec": 79, "present_total_sec": 1834, "reader_cpu_jiffies": 530, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+471 12-27T10:45:28 daemon wakeup                   bat= 89%(4094mV) cpu=2340ms | rsn=timeout wait=102s awake=1s susp=101s brk=False jif=530 trig= sup=0
+473 12-27T10:45:28 daemon buffered_activity        bat= 89%(4094mV) cpu=2350ms | {"book_id": 139, "gap_sec": 102, "credited_sec": 102, "present_total_sec": 1936, "reader_cpu_jiffies": 531, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+474 12-27T10:47:23 daemon wakeup                   bat= 89%(4094mV) cpu=2360ms | rsn=timeout wait=114s awake=1s susp=113s brk=False jif=531 trig= sup=0
+476 12-27T10:48:35 daemon wakeup                   bat= 89%(4094mV) cpu=2370ms | rsn=timeout wait=72s awake=1s susp=71s brk=False jif=531 trig= sup=1
+478 12-27T10:48:35 daemon buffered_activity        bat= 89%(4094mV) cpu=2380ms | {"book_id": 139, "gap_sec": 187, "credited_sec": 187, "present_total_sec": 2123, "reader_cpu_jiffies": 532, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+479 12-27T10:49:19 daemon wakeup                   bat= 89%(4094mV) cpu=2390ms | rsn=timeout wait=44s awake=1s susp=43s brk=False jif=532 trig= sup=0
+481 12-27T10:50:32 daemon wakeup                   bat= 89%(4094mV) cpu=2390ms | rsn=timeout wait=72s awake=1s susp=71s brk=False jif=532 trig= sup=0
+483 12-27T10:50:33 daemon buffered_activity        bat= 89%(4094mV) cpu=2410ms | {"book_id": 139, "gap_sec": 117, "credited_sec": 117, "present_total_sec": 2240, "reader_cpu_jiffies": 533, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+484 12-27T10:51:14 daemon wakeup                   bat= 89%(4094mV) cpu=2410ms | rsn=timeout wait=41s awake=1s susp=40s brk=False jif=533 trig= sup=1
+486 12-27T10:52:21 daemon wakeup                   bat= 89%(4094mV) cpu=2420ms | rsn=timeout wait=67s awake=1s susp=66s brk=False jif=533 trig= sup=0
+488 12-27T10:53:48 daemon wakeup                   bat= 88%(4094mV) cpu=2430ms | rsn=timeout wait=86s awake=1s susp=85s brk=False jif=533 trig= sup=0
+490 12-27T10:55:22 daemon wakeup                   bat= 88%(4094mV) cpu=2440ms | rsn=timeout wait=94s awake=1s susp=93s brk=False jif=533 trig= sup=1
+492 12-27T10:55:22 daemon buffered_activity        bat= 88%(4094mV) cpu=2450ms | {"book_id": 139, "gap_sec": 290, "credited_sec": 290, "present_total_sec": 2530, "reader_cpu_jiffies": 534, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+493 12-27T10:56:13 daemon wakeup                   bat= 88%(4094mV) cpu=2450ms | rsn=timeout wait=51s awake=1s susp=50s brk=False jif=534 trig= sup=0
+495 12-27T10:56:13 daemon buffered_activity        bat= 88%(4094mV) cpu=2450ms | {"book_id": 139, "gap_sec": 51, "credited_sec": 51, "present_total_sec": 2581, "reader_cpu_jiffies": 536, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+496 12-27T10:57:18 daemon wakeup                   bat= 88%(4094mV) cpu=2460ms | rsn=timeout wait=64s awake=1s susp=63s brk=False jif=536 trig= sup=0
+498 12-27T10:58:57 daemon wakeup                   bat= 88%(4094mV) cpu=2470ms | rsn=timeout wait=99s awake=1s susp=98s brk=False jif=536 trig= sup=1
+500 12-27T10:58:57 daemon buffered_activity        bat= 88%(4094mV) cpu=2480ms | {"book_id": 139, "gap_sec": 164, "credited_sec": 164, "present_total_sec": 2745, "reader_cpu_jiffies": 537, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+501 12-27T10:59:48 daemon wakeup                   bat= 88%(4093mV) cpu=2490ms | rsn=timeout wait=51s awake=1s susp=50s brk=False jif=537 trig= sup=0
+503 12-27T11:00:34 daemon wakeup                   bat= 88%(4093mV) cpu=2490ms | rsn=timeout wait=45s awake=1s susp=44s brk=False jif=537 trig= sup=0
+505 12-27T11:00:34 daemon buffered_activity        bat= 88%(4093mV) cpu=2500ms | {"book_id": 139, "gap_sec": 96, "credited_sec": 96, "present_total_sec": 2841, "reader_cpu_jiffies": 538, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+507 12-27T11:00:45 daemon wakeup                   bat= 88%(4093mV) cpu=2510ms | rsn=inotify_db wait=10s awake=2s susp=8s brk=False jif=538 trig=explorer-3.db-wal sup=0
+508 12-27T11:00:45 daemon page_turn                bat= 88%(4093mV) cpu=2540ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 106, "npage": 205, "opentime": 1798363133, "position_ts": 1798365643, "gap_sec": 11, "credited_sec": 11, "present_total_sec": 2852, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 538}
+509 12-27T11:00:48 daemon buffered_activity        bat= 88%(4093mV) cpu=2560ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 2856, "reader_cpu_jiffies": 539, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+510 12-27T11:00:58 daemon wakeup                   bat= 88%(4093mV) cpu=2570ms | rsn=timeout wait=9s awake=1s susp=8s brk=False jif=539 trig= sup=3
+511 12-27T11:00:59 daemon buffered_activity        bat= 88%(4093mV) cpu=2580ms | {"book_id": 139, "gap_sec": 10, "credited_sec": 10, "present_total_sec": 2866, "reader_cpu_jiffies": 540, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+512 12-27T11:03:59 daemon wakeup                   bat= 88%(4090mV) cpu=2580ms | rsn=timeout wait=181s awake=1s susp=180s brk=False jif=540 trig= sup=1
+514 12-27T11:03:59 daemon buffered_activity        bat= 88%(4090mV) cpu=2590ms | {"book_id": 139, "gap_sec": 181, "credited_sec": 181, "present_total_sec": 3047, "reader_cpu_jiffies": 541, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+515 12-27T11:10:58 daemon wakeup                   bat= 88%(4094mV) cpu=2590ms | rsn=timeout wait=418s awake=1s susp=417s brk=False jif=541 trig= sup=0
+517 12-27T11:10:58 daemon session_break_idle_lock  bat= 88%(4094mV) cpu=2610ms | {"book_id": 139, "idle_gap_sec": 418, "present_total_sec": 3047, "reader_cpu_delta": 1, "tmp_lock": true, "trigger": "idle_or_lock"}
+518 12-27T12:10:00 daemon wakeup                   bat= 88%(4088mV) cpu=2610ms | rsn=inotify_db wait=3543s awake=2s susp=3541s brk=True jif=542 trig=explorer-3.db-wal sup=0
+520 12-27T13:09:02 daemon wakeup                   bat= 87%(4082mV) cpu=2620ms | rsn=timeout wait=3542s awake=1s susp=3541s brk=True jif=542 trig= sup=0
+522 12-27T13:11:56 daemon wakeup                   bat= 87%(4088mV) cpu=2630ms | rsn=timeout wait=173s awake=1s susp=172s brk=True jif=542 trig= sup=0
+524 12-27T13:11:57 daemon session_resume_buffered  bat= 87%(4088mV) cpu=2650ms | {"book_id": 139, "gap_sec": 174, "credited_sec": 174, "present_total_sec": 3221, "reader_cpu_jiffies": 544, "reader_cpu_delta": 2, "persisted": true, "tmp_lock": true}
+526 12-27T13:12:59 daemon wakeup                   bat= 87%(4086mV) cpu=2680ms | rsn=timeout wait=57s awake=1s susp=56s brk=False jif=544 trig= sup=4
+528 12-27T13:12:59 daemon buffered_activity        bat= 87%(4086mV) cpu=2690ms | {"book_id": 139, "gap_sec": 62, "credited_sec": 62, "present_total_sec": 3283, "reader_cpu_jiffies": 545, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+530 12-27T13:13:01 daemon buffered_activity        bat= 87%(4057mV) cpu=2710ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 3286, "reader_cpu_jiffies": 547, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+531 12-27T13:13:48 daemon wakeup                   bat= 87%(4086mV) cpu=2710ms | rsn=timeout wait=47s awake=1s susp=46s brk=False jif=547 trig= sup=1
+533 12-27T13:13:48 daemon buffered_activity        bat= 87%(4086mV) cpu=2720ms | {"book_id": 139, "gap_sec": 47, "credited_sec": 47, "present_total_sec": 3333, "reader_cpu_jiffies": 548, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+535 12-27T13:14:28 daemon wakeup                   bat= 87%(4086mV) cpu=2730ms | rsn=timeout wait=39s awake=1s susp=38s brk=False jif=548 trig= sup=0
+537 12-27T13:15:20 daemon wakeup                   bat= 87%(4086mV) cpu=2740ms | rsn=timeout wait=52s awake=1s susp=51s brk=False jif=548 trig= sup=0
+539 12-27T13:15:22 daemon wakeup                   bat= 87%(4086mV) cpu=2740ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=548 trig=explorer-3.db-wal sup=0
+540 12-27T13:15:22 daemon book_open                bat= 87%(4086mV) cpu=2800ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 107, "npage": 205, "opentime": 1798373722, "position_ts": 1798373722, "gap_sec": 94, "credited_sec": 94, "present_total_sec": 3427, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 548}
+541 12-27T13:15:24 daemon wakeup                   bat= 87%(4086mV) cpu=2800ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=548 trig=explorer-3.db-wal sup=0
+542 12-27T13:15:24 daemon buffered_activity        bat= 87%(4086mV) cpu=2810ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 3429, "reader_cpu_jiffies": 549, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+543 12-27T13:16:22 daemon wakeup                   bat= 87%(4085mV) cpu=2810ms | rsn=timeout wait=58s awake=1s susp=57s brk=False jif=549 trig= sup=0
+545 12-27T13:17:28 daemon wakeup                   bat= 87%(4085mV) cpu=2820ms | rsn=timeout wait=66s awake=1s susp=65s brk=False jif=549 trig= sup=0
+547 12-27T13:18:35 daemon wakeup                   bat= 87%(4085mV) cpu=2830ms | rsn=timeout wait=66s awake=1s susp=65s brk=False jif=549 trig= sup=0
+549 12-27T13:18:36 daemon buffered_activity        bat= 87%(4085mV) cpu=2840ms | {"book_id": 139, "gap_sec": 191, "credited_sec": 191, "present_total_sec": 3620, "reader_cpu_jiffies": 550, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+550 12-27T13:19:16 daemon wakeup                   bat= 87%(4085mV) cpu=2840ms | rsn=timeout wait=41s awake=1s susp=40s brk=False jif=550 trig= sup=1
+552 12-27T13:20:16 daemon wakeup                   bat= 87%(4085mV) cpu=2850ms | rsn=timeout wait=60s awake=1s susp=59s brk=False jif=550 trig= sup=0
+554 12-27T13:21:56 daemon wakeup                   bat= 87%(4085mV) cpu=2860ms | rsn=timeout wait=99s awake=1s susp=98s brk=False jif=550 trig= sup=0
+556 12-27T13:21:57 daemon buffered_activity        bat= 87%(4085mV) cpu=2870ms | {"book_id": 139, "gap_sec": 201, "credited_sec": 201, "present_total_sec": 3821, "reader_cpu_jiffies": 551, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+557 12-27T13:23:14 daemon wakeup                   bat= 87%(4085mV) cpu=2880ms | rsn=timeout wait=78s awake=1s susp=77s brk=False jif=551 trig= sup=1
+559 12-27T13:24:12 daemon wakeup                   bat= 87%(4085mV) cpu=2880ms | rsn=timeout wait=58s awake=1s susp=57s brk=False jif=551 trig= sup=0
+561 12-27T13:24:12 daemon buffered_activity        bat= 87%(4085mV) cpu=2890ms | {"book_id": 139, "gap_sec": 136, "credited_sec": 136, "present_total_sec": 3957, "reader_cpu_jiffies": 552, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+563 12-27T13:24:15 daemon buffered_activity        bat= 87%(4073mV) cpu=2910ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 3959, "reader_cpu_jiffies": 553, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+565 12-27T13:24:31 daemon wakeup                   bat= 87%(4084mV) cpu=2940ms | rsn=timeout wait=12s awake=1s susp=11s brk=False jif=553 trig= sup=2
+566 12-27T13:24:31 daemon buffered_activity        bat= 87%(4084mV) cpu=2940ms | {"book_id": 139, "gap_sec": 17, "credited_sec": 17, "present_total_sec": 3976, "reader_cpu_jiffies": 554, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+567 12-27T13:25:11 daemon wakeup                   bat= 87%(4085mV) cpu=2940ms | rsn=timeout wait=40s awake=1s susp=39s brk=False jif=554 trig= sup=0
+569 12-27T13:25:13 daemon buffered_activity        bat= 87%(4085mV) cpu=2960ms | {"book_id": 139, "gap_sec": 42, "credited_sec": 42, "present_total_sec": 4018, "reader_cpu_jiffies": 555, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+571 12-27T13:25:22 daemon buffered_activity        bat= 87%(4043mV) cpu=3020ms | {"book_id": 139, "gap_sec": 8, "credited_sec": 8, "present_total_sec": 4026, "reader_cpu_jiffies": 556, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+573 12-27T13:25:30 daemon buffered_activity        bat= 87%(4074mV) cpu=3040ms | {"book_id": 139, "gap_sec": 9, "credited_sec": 9, "present_total_sec": 4035, "reader_cpu_jiffies": 557, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+575 12-27T13:25:47 daemon wakeup                   bat= 87%(4077mV) cpu=3060ms | rsn=timeout wait=13s awake=1s susp=12s brk=False jif=557 trig= sup=2
+576 12-27T13:25:47 daemon buffered_activity        bat= 87%(4077mV) cpu=3070ms | {"book_id": 139, "gap_sec": 16, "credited_sec": 16, "present_total_sec": 4051, "reader_cpu_jiffies": 558, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+578 12-27T13:26:46 daemon wakeup                   bat= 87%(4084mV) cpu=3080ms | rsn=timeout wait=59s awake=1s susp=58s brk=False jif=558 trig= sup=0
+580 12-27T13:31:13 daemon wakeup                   bat= 87%(4084mV) cpu=3080ms | rsn=inotify_db wait=267s awake=3s susp=264s brk=False jif=558 trig=explorer-3.db-wal sup=0
+582 12-27T13:31:13 daemon session_break_idle_lock  bat= 87%(4084mV) cpu=3130ms | {"book_id": 139, "idle_gap_sec": 327, "present_total_sec": 4051, "trigger": "db_after_gap"}
+583 12-27T13:31:13 daemon session_resume_after_lock bat= 87%(4084mV) cpu=3140ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 112, "npage": 205, "opentime": 1798373722, "position_ts": 1798374647, "gap_sec": 327, "credited_sec": 0, "present_total_sec": 4051, "reader_pid": 3118, "pidfd_active": false}
+584 12-27T13:34:53 daemon wakeup                   bat= 87%(4084mV) cpu=3140ms | rsn=inotify_db wait=219s awake=2s susp=217s brk=False jif=559 trig=explorer-3.db-wal sup=0
+586 12-27T13:34:54 daemon buffered_activity        bat= 87%(4084mV) cpu=3150ms | {"book_id": 139, "gap_sec": 220, "credited_sec": 220, "present_total_sec": 4271, "reader_cpu_jiffies": 560, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+587 12-27T13:36:32 daemon wakeup                   bat= 87%(4084mV) cpu=3160ms | rsn=timeout wait=99s awake=1s susp=98s brk=False jif=560 trig= sup=1
+589 12-27T13:37:53 daemon wakeup                   bat= 87%(4083mV) cpu=3190ms | rsn=timeout wait=77s awake=1s susp=76s brk=False jif=560 trig= sup=4
+591 12-27T13:37:53 daemon buffered_activity        bat= 87%(4083mV) cpu=3200ms | {"book_id": 139, "gap_sec": 180, "credited_sec": 180, "present_total_sec": 4451, "reader_cpu_jiffies": 561, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+592 12-27T13:37:55 daemon wakeup                   bat= 87%(4083mV) cpu=3200ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=561 trig=explorer-3.db-wal sup=0
+593 12-27T13:37:55 daemon book_open                bat= 87%(4083mV) cpu=3240ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 113, "npage": 205, "opentime": 1798375075, "position_ts": 1798375075, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 4453, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 562}
+594 12-27T13:37:57 daemon wakeup                   bat= 87%(4083mV) cpu=3250ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=562 trig=explorer-3.db-wal sup=0
+595 12-27T13:38:50 daemon wakeup                   bat= 87%(4083mV) cpu=3250ms | rsn=timeout wait=53s awake=1s susp=52s brk=False jif=562 trig= sup=0
+597 12-27T13:39:57 daemon wakeup                   bat= 87%(4083mV) cpu=3260ms | rsn=timeout wait=67s awake=1s susp=66s brk=False jif=562 trig= sup=0
+599 12-27T13:39:57 daemon buffered_activity        bat= 87%(4083mV) cpu=3270ms | {"book_id": 139, "gap_sec": 122, "credited_sec": 122, "present_total_sec": 4575, "reader_cpu_jiffies": 563, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+600 12-27T13:40:33 daemon wakeup                   bat= 87%(4082mV) cpu=3270ms | rsn=timeout wait=35s awake=1s susp=34s brk=False jif=563 trig= sup=0
+602 12-27T13:41:26 daemon wakeup                   bat= 87%(4079mV) cpu=3280ms | rsn=timeout wait=53s awake=1s susp=52s brk=False jif=563 trig= sup=1
+604 12-27T13:41:26 daemon buffered_activity        bat= 87%(4079mV) cpu=3290ms | {"book_id": 139, "gap_sec": 89, "credited_sec": 89, "present_total_sec": 4664, "reader_cpu_jiffies": 565, "reader_cpu_delta": 2, "persisted": true, "tmp_lock": true}
+605 12-27T13:42:19 daemon wakeup                   bat= 87%(4081mV) cpu=3290ms | rsn=timeout wait=53s awake=1s susp=52s brk=False jif=565 trig= sup=0
+607 12-27T13:43:56 daemon wakeup                   bat= 87%(4082mV) cpu=3300ms | rsn=timeout wait=96s awake=1s susp=95s brk=False jif=565 trig= sup=0
+609 12-27T13:44:32 daemon wakeup                   bat= 87%(4079mV) cpu=3310ms | rsn=inotify_db wait=35s awake=3s susp=32s brk=False jif=565 trig=explorer-3.db-wal sup=1
+611 12-27T13:44:32 daemon page_turn                bat= 87%(4079mV) cpu=3340ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 115, "npage": 205, "opentime": 1798375075, "position_ts": 1798375470, "gap_sec": 185, "credited_sec": 185, "present_total_sec": 4849, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 565}
+612 12-27T13:44:34 daemon buffered_activity        bat= 87%(4079mV) cpu=3360ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 4852, "reader_cpu_jiffies": 567, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+614 12-27T13:54:46 daemon wakeup                   bat= 86%(4083mV) cpu=3400ms | rsn=timeout wait=607s awake=1s susp=606s brk=False jif=567 trig= sup=4
+616 12-27T13:54:46 daemon session_break_idle_lock  bat= 86%(4083mV) cpu=3420ms | {"book_id": 139, "idle_gap_sec": 612, "present_total_sec": 4852, "reader_cpu_delta": 0, "tmp_lock": true, "trigger": "idle_or_lock"}
+617 12-27T14:09:12 daemon wakeup                   bat= 86%(4083mV) cpu=3430ms | rsn=inotify_db wait=866s awake=2s susp=864s brk=True jif=567 trig=explorer-3.db-wal sup=0
+619 12-27T14:09:16 daemon wakeup                   bat= 86%(4015mV) cpu=3450ms | rsn=inotify_db wait=3s awake=3s susp=0s brk=True jif=567 trig=explorer-3.db sup=1
+620 12-27T14:09:16 daemon session_resume_buffered  bat= 86%(4015mV) cpu=3460ms | {"book_id": 139, "gap_sec": 4, "credited_sec": 4, "present_total_sec": 4856, "reader_cpu_jiffies": 568, "reader_cpu_delta": 1, "persisted": true, "tmp_lock": true}
+622 12-27T14:09:18 daemon buffered_activity        bat= 86%(4037mV) cpu=3470ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 4858, "reader_cpu_jiffies": 569, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+624 12-27T14:09:27 daemon buffered_activity        bat= 86%(4039mV) cpu=3520ms | {"book_id": 139, "gap_sec": 9, "credited_sec": 9, "present_total_sec": 4867, "reader_cpu_jiffies": 571, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+625 12-27T14:09:29 daemon wakeup                   bat= 86%(4039mV) cpu=3530ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=False jif=571 trig=explorer-3.db sup=7
+626 12-27T14:09:29 daemon page_turn                bat= 86%(4039mV) cpu=3550ms | {"book_id": 139, "title": "DanMachi - Vol. 02", "cpage": 115, "npage": 205, "opentime": 1798375075, "position_ts": 1798376967, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 4869, "reader_pid": 3118, "pidfd_active": false, "reader_cpu_jiffies": 572}
+628 12-27T14:09:31 daemon buffered_activity        bat= 86%(4039mV) cpu=3560ms | {"book_id": 139, "gap_sec": 2, "credited_sec": 2, "present_total_sec": 4871, "reader_cpu_jiffies": 573, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+629 12-27T14:09:31 qt     ui_launch                bat= 86%(4039mV) cpu= 350ms | {"version": "f112", "auto_updates": true}
+631 12-27T14:09:34 daemon buffered_activity        bat= 86%(4022mV) cpu=3580ms | {"book_id": 139, "gap_sec": 3, "credited_sec": 3, "present_total_sec": 4874, "reader_cpu_jiffies": 574, "reader_cpu_delta": 1, "persisted": false, "tmp_lock": true}
+632 12-27T14:09:35 qt     ui_state                 bat= 86%(4022mV) cpu=4370ms | {"state": "active", "timers": "resumed"}
+633 12-27T14:09:37 daemon wakeup                   bat= 86%(4022mV) cpu=3590ms | rsn=inotify_db wait=2s awake=3s susp=0s brk=False jif=574 trig=explorer-3.db-wal sup=2
+634 12-27T14:09:51 qt     ui_state                 bat= 86%(4072mV) cpu=4500ms | {"state": "background", "timers": "paused"}
+635 12-27T14:09:51 daemon wakeup                   bat= 86%(4072mV) cpu=3600ms | rsn=timeout wait=14s awake=1s susp=13s brk=False jif=574 trig= sup=1
+636 12-27T14:09:54 daemon buffered_activity        bat= 86%(4072mV) cpu=3630ms | {"book_id": 139, "gap_sec": 20, "credited_sec": 20, "present_total_sec": 4894, "reader_cpu_jiffies": 576, "reader_cpu_delta": 2, "persisted": false, "tmp_lock": true}
+638 12-27T14:18:22 daemon wakeup                   bat= 86%(4076mV) cpu=3650ms | rsn=timeout wait=506s awake=1s susp=505s brk=False jif=576 trig= sup=1
+640 12-27T14:18:22 daemon session_break_idle_lock  bat= 86%(4076mV) cpu=3660ms | {"book_id": 139, "idle_gap_sec": 508, "present_total_sec": 4894, "reader_cpu_delta": 0, "tmp_lock": true, "trigger": "idle_or_lock"}
+641 12-27T14:18:22 qt     ui_state                 bat= 86%(4076mV) cpu=4810ms | {"state": "active", "timers": "resumed"}
+642 12-27T14:18:24 daemon wakeup                   bat= 86%(4076mV) cpu=3670ms | rsn=inotify_db wait=2s awake=2s susp=0s brk=True jif=576 trig=explorer-3.db-wal sup=0
+643 12-27T14:18:31 qt     ui_state                 bat= 86%(4200mV) cpu=4920ms | {"state": "background", "timers": "paused"}
+644 12-27T14:18:34 qt     ui_exit                  bat= 86%(4200mV) cpu=5150ms | {}
+645 12-27T14:18:34 inkview ui_launch                bat= 86%(4200mV) cpu= 150ms | {"version": "f112", "autostart": true}
+646 12-27T14:18:34 inkview ui_state                 bat= 86%(4200mV) cpu= 150ms | {"state": "foreground", "timers": "resumed"}
+647 12-27T14:18:36 daemon wakeup                   bat= 86%(4193mV) cpu=3730ms | rsn=inotify_db wait=2s awake=3s susp=0s brk=True jif=576 trig=explorer-3.db-wal sup=8
+648 12-27T14:18:36 daemon book_close               bat= 86%(4193mV) cpu=3750ms | {"book_id": 139, "final_gap_sec": 0, "present_total_sec": 4894, "entering_infinite_sleep": true}
+
+=== BEYONDSTATS.DB (Dec 26-27 sessions) ===
+(139, 'DanMachi - Vol. 02', '2026-12-26 11:50:36', '2026-12-26 11:50:39', 3, 4, 77, 77, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 11:50:40', '2026-12-26 11:52:43', 123, 122, 77, 78, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 12:09:33', '2026-12-26 12:18:37', 544, 249, 78, 85, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 12:24:00', '2026-12-26 12:24:00', 0, 0, 85, 85, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 12:45:42', '2026-12-26 12:52:08', 386, 365, 85, 89, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 13:42:52', '2026-12-26 13:42:55', 3, 4, 89, 89, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 13:42:56', '2026-12-26 13:43:40', 44, 43, 89, 89, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 15:37:29', '2026-12-26 15:37:32', 3, 4, 89, 89, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 15:37:33', '2026-12-26 15:46:32', 539, 539, 89, 92, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 15:46:33', '2026-12-26 15:57:49', 676, 676, 92, 96, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 16:37:13', '2026-12-26 16:37:45', 32, 33, 96, 96, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 16:42:55', '2026-12-26 16:42:58', 3, 3, 96, 96, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 18:44:43', '2026-12-26 23:59:59', 18916, 663, 96, 97, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-26 21:21:53', '2026-12-26 21:23:23', 90, 91, 97, 97, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 00:00:00', '2026-12-27 09:58:50', 35930, 62, 97, 97, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 02:28:48', '2026-12-27 02:28:49', 1, 1, 97, 97, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 06:24:56', '2026-12-27 06:24:57', 1, 1, 97, 97, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 09:54:26', '2026-12-27 09:56:25', 119, 120, 97, 97, 0, 0)
+(198, "Omniscient Reader's Viewpoint [Main Story]", '2026-12-27 09:58:03', '2026-12-27 09:59:33', 90, 23, 10, 10, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 10:14:58', '2026-12-27 10:15:02', 4, 5, 97, 97, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 10:15:03', '2026-12-27 10:18:48', 225, 225, 97, 97, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 10:18:49', '2026-12-27 10:18:52', 3, 4, 97, 97, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 10:18:53', '2026-12-27 11:03:59', 2706, 2704, 97, 106, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 13:09:03', '2026-12-27 13:15:21', 378, 300, 106, 106, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 13:15:22', '2026-12-27 13:25:46', 624, 624, 106, 112, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 13:30:47', '2026-12-27 13:37:54', 427, 402, 112, 112, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 13:37:55', '2026-12-27 13:44:33', 398, 399, 112, 115, 0, 0)
+(139, 'DanMachi - Vol. 02', '2026-12-27 14:09:12', '2026-12-27 14:09:52', 40, 41, 115, 115, 0, 0)
+
+=== DAILY TOTALS (Dec 25-27) ===
+('2026-12-25', 9, 416, 6.9)
+('2026-12-26', 14, 2796, 46.6)
+('2026-12-27', 14, 4911, 81.8)
+
+=== EXPLORER-3.DB (recent books) ===
+(139, 'DanMachi - Vol. 02', 115, 205, 0, '2026-12-27 13:37:55', '2026-12-27 14:09:27')
+(198, "Omniscient Reader's Viewpoint [Main Story]", 10, 3592, 0, '2026-12-27 09:58:03', '2026-12-27 09:59:19')
+(197, 'README_LOGS', None, None, None, '2026-12-25 17:11:49', '2026-12-25 17:12:00')
+(152, 'DanMachi: Sword Oratoria - Vol. 01', None, None, None, '2026-12-22 08:22:06', '2026-12-22 08:23:18')
+(138, 'DanMachi - Vol. 01', 180, 180, 1, '2026-12-21 15:42:29', '2026-12-21 16:40:47')
