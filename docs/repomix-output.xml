@@ -32,7 +32,7 @@ The content is organized as follows:
 <notes>
 - Some files may have been excluded based on .gitignore rules and Repomix's configuration
 - Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
-- Files matching these patterns are excluded: vendor/**, to_install/**, third_party/**, build*/**, audit/**, syslog/**, docs/**, **/*.md, **/*.txt, LICENSE, repomix.config.json, src/app_icons_data.h, qt/qml/*.bmp
+- Files matching these patterns are excluded: vendor/**, to_install/**, third_party/**, build*/**, audit/**, syslog/**, docs/**, **/*.md, packaging/INSTALL.txt, LICENSE, repomix.config.json, src/app_icons_data.h, qt/qml/*.bmp
 - Files matching patterns in .gitignore are excluded
 - Files matching default ignore patterns are excluded
 - Files are sorted by Git change count (files with more changes are at the bottom)
@@ -110,6 +110,7 @@ tools/
 .dockerignore
 .gitattributes
 .gitignore
+CMakeLists.txt
 Makefile
 VERSION
 </directory_structure>
@@ -8450,6 +8451,85 @@ int main(void)
     puts("all consistency tests ok");
     return 0;
 }
+</file>
+
+<file path="CMakeLists.txt">
+cmake_minimum_required(VERSION 3.21)
+project(beyondstats CXX C)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options(-Wall -Wextra)
+endif()
+
+add_subdirectory(third_party/pocketbook-sdk-qt6)
+
+pocketbook_add_app(BeyondStats
+  SOURCES
+    qt/src/main.cpp
+    qt/src/inkview_bridge.cpp
+    qt/src/stats_bridge.cpp
+    qt/src/installer.cpp
+    src/tracker.c
+    src/stats_db.c
+    src/stats_model.c
+    src/daemon.c
+    src/paths.c
+    src/file_handler_config.c
+    src/autostart.c
+    src/app_icons.c
+    src/updater.c
+    src/bs_validate.c
+    vendor/sqlite3.c
+    vendor/miniz.c
+  QRC qt/qml/beyondstats.qrc
+)
+
+set_target_properties(BeyondStats PROPERTIES
+  OUTPUT_NAME "beyondstats-qt-softfp"
+  SUFFIX ""
+)
+
+target_include_directories(BeyondStats PRIVATE vendor src qt/src)
+target_compile_definitions(BeyondStats PRIVATE
+  SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
+  )
+target_link_libraries(BeyondStats PRIVATE m pthread dl)
+
+# Qt-free fallback and daemon. The default builder produces the classic
+# PocketBook softfp ABI; the hardfp target builds the same source list separately.
+add_executable(BeyondStatsInkView
+  inkview/main.c
+  src/tracker.c
+  src/stats_db.c
+  src/stats_model.c
+  src/daemon.c
+  src/paths.c
+  src/file_handler_config.c
+  src/autostart.c
+  src/app_icons.c
+  src/updater.c
+  src/bs_validate.c
+  vendor/sqlite3.c
+  vendor/miniz.c
+)
+set_target_properties(BeyondStatsInkView PROPERTIES
+  OUTPUT_NAME "beyondstats-inkview-softfp"
+  SUFFIX ""
+)
+target_include_directories(BeyondStatsInkView PRIVATE vendor src)
+target_compile_definitions(BeyondStatsInkView PRIVATE
+  SQLITE_DQS=0 SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1
+  )
+target_link_libraries(BeyondStatsInkView PRIVATE PocketBook::InkView m pthread dl)
+
+# Keep warnings actionable: third-party amalgamations are not project code.
+set_source_files_properties(vendor/sqlite3.c vendor/miniz.c
+  PROPERTIES COMPILE_OPTIONS "-w")
 </file>
 
 <file path="qt/src/stats_bridge.cpp">

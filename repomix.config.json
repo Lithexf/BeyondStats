@@ -34,7 +34,7 @@
       "syslog/**",
       "docs/**",
       "**/*.md",
-      "**/*.txt",
+      "packaging/INSTALL.txt",
       "LICENSE",
       "repomix.config.json",
       "src/app_icons_data.h",
