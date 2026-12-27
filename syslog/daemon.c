@@ -802,6 +802,7 @@ int run_daemon(void)
     const int poll_secs = configured_poll_seconds(&poll_override);
     const int64_t idle_secs = configured_idle_seconds();
     int64_t last_activity_mono = 0;
+    int wake_anchor = 0;
     int64_t prev_loop_mono = 0;
     int64_t present = 0;
     int was_active = 0;
@@ -910,6 +911,7 @@ int run_daemon(void)
                         int obs = tracker_observe(&t, &s, present);
                         if (obs > 0) {
                             last_activity_mono = mono_now;
+                            wake_anchor = 0;
 #ifdef BEYONDSTATS_SYSLOG
                             char title_esc[256], data[512];
                             bs_telemetry_escape(s.title, title_esc, sizeof(title_esc));
@@ -931,6 +933,8 @@ int run_daemon(void)
                         } else {
                             last_activity_mono =
                                 (loop_boot_delta >= idle_secs) ? mono_now : 0;
+                            wake_anchor =
+                                (loop_boot_delta >= idle_secs) ? 1 : 0;
                         }
                     } else {
                         const int64_t credited = gap > 0 ? gap : 0;
@@ -939,6 +943,7 @@ int run_daemon(void)
                         if (obs > 0) {
                             present = candidate;
                             last_activity_mono = mono_now;
+                            wake_anchor = 0;
 #ifdef BEYONDSTATS_SYSLOG
                             char title_esc[256], data[512];
                             bs_telemetry_escape(s.title, title_esc, sizeof(title_esc));
@@ -978,6 +983,8 @@ int run_daemon(void)
 #endif
                             last_activity_mono =
                                 (loop_boot_delta >= idle_secs) ? mono_now : 0;
+                            wake_anchor =
+                                (loop_boot_delta >= idle_secs) ? 1 : 0;
                         }
                     }
                 }
@@ -1019,11 +1026,14 @@ int run_daemon(void)
 #endif
                             last_activity_mono =
                                 (loop_boot_delta >= idle_secs) ? mono_now : 0;
+                            wake_anchor =
+                                (loop_boot_delta >= idle_secs) ? 1 : 0;
                         } else if (t.cur_book > 0
                                    && cpu_delta >= READER_ACTIVITY_JIFFIES
                                    && last_activity_mono > 0 && gap > 0) {
                             present += gap;
                             last_activity_mono = mono_now;
+                            wake_anchor = 0;
                             int act_rc = tracker_note_activity(
                                 &t, present, (int64_t)time(NULL));
 #ifdef BEYONDSTATS_SYSLOG
@@ -1050,11 +1060,18 @@ int run_daemon(void)
                     } else {
                         if (loop_boot_delta >= idle_secs) {
                             last_activity_mono = mono_now;
+                            wake_anchor = 1;
                         } else {
-                            if (last_activity_mono > 0 && gap >= idle_secs)
+                            if (last_activity_mono > 0 && gap >= idle_secs) {
                                 last_activity_mono = 0;
+                                wake_anchor = 0;
+                            }
+                            const int wake_housekeeping =
+                                (wake_anchor && last_activity_mono > 0
+                                 && gap <= 2 && cpu_delta < 2);
                             if (t.cur_book > 0
-                                && cpu_delta >= READER_ACTIVITY_JIFFIES) {
+                                && cpu_delta >= READER_ACTIVITY_JIFFIES
+                                && !wake_housekeeping) {
                                 const int64_t credited =
                                     (last_activity_mono > 0 && gap > 0
                                      && gap < idle_secs)
@@ -1062,6 +1079,7 @@ int run_daemon(void)
                                         : 0;
                                 present += credited;
                                 last_activity_mono = mono_now;
+                                wake_anchor = 0;
                                 int act_rc = tracker_note_activity(
                                     &t, present, (int64_t)time(NULL));
 #ifdef BEYONDSTATS_SYSLOG
@@ -1129,6 +1147,7 @@ int run_daemon(void)
                 was_active = 0;
             }
             last_activity_mono = 0;
+            wake_anchor = 0;
             has_db_sig = 0;
             has_reader_cpu = 0;
             last_reader_cpu = 0;
