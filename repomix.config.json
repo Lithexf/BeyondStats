@@ -32,9 +32,11 @@
       "build*/**",
       "audit/**",
       "syslog/**",
-      "docs/archive/**",
-      "docs/images/**",
-      "docs/repomix-output.*",
+      "docs/**",
+      "**/*.md",
+      "**/*.txt",
+      "LICENSE",
+      "repomix.config.json",
       "src/app_icons_data.h",
       "qt/qml/*.bmp"
     ]
