@@ -1,11 +1,24 @@
 # BeyondStats — Engineering Handover
 
-**Date:** 2026-12-26  
+**Date:** 2026-12-27  
 **Repository:** `https://github.com/Lithexf/BeyondStats`  
 **Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (completed; see [audit/AUDIT_5_CLOSURE.md](../audit/AUDIT_5_CLOSURE.md)),
 [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (completed),
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
+
+## `BeyondStats-f114` live build & overnight RTC / stale-restart polish (2026-12-27, `5a24ba9`, `9971d27`, `b22960e`)
+
+- **24.6-hour PB619 validation (`f112-syslog`, 648 JSONL lines):**
+  - **Reading-time accuracy confirmed:** A ~1.5-hour reading day (`DanMachi - Vol. 02`, pages `97 → 115`) recorded `81.8 min` (`2,704 s / 2,706 s = 99.9%` across a continuous 45-minute sitting; `539 s + 676 s = 100%` the prior afternoon).
+  - **Battery & deep sleep confirmed A+:** Across 10.82 hours overnight locked (`21:33 → 08:23`), **99.96% kernel deep sleep** (`16 s` awake / `38,962 s`), **160 ms** daemon CPU all night, **4% drop (`0.37%/hr`)**, and flat **5.0–5.2 MB RSS** across 24.6 h.
+  - **Two edge cases caught & fixed (`5a24ba9`, `b22960e`):**
+    1. `src/daemon.c` & `syslog/daemon.c`: added `wake_anchor` tracking so a `1`-jiffy `eink-reader` housekeeping tick within `<= 2 s` of an hourly overnight RTC alarm (`>= idle_secs` sleep) is ignored instead of inserting a `1`-second SQLite row overnight (zero extra wakeups, zero impact on real page turns).
+    2. `src/tracker.c` & `test/test_tracker.c`: guarded `tracker_note_activity()` when `wall_now - prev_end > PRESENCE_GAP_SECONDS` so a daemon restart hours after `explorer-3.db` was last flushed breaks cleanly into a fresh Day-2 row instead of stretching yesterday's closed row across midnight.
+- **Bundles built & deployed:**
+  - Archived `BeyondStats-f110` to `to_install/archive/BeyondStats-f110/` (`5a24ba9`), passed full `make check` + isolated `syslog` ASan/UBSan tests + 50-line JSONL validation.
+  - Built & shipped **`BeyondStats-f114`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f114.zip` (SHA-256 `c235feace9ebe96cd1dd1843646aa6462d5aa1d00550d6c132f79c32ae21a8b0`, `9971d27`).
+  - Built & shipped **`BeyondStats-f116-syslog`** in `to_install/to_syslog/BeyondStats-f116-syslog.zip` (SHA-256 `03bc3db5944f49368fad024c5b8d51cbeeebcba2e155855c99f4ebd0c9d2bd5b`) and deployed it to the USB-mounted PB619 (replacing old `f112` + old `syslog.jsonl` while keeping `system/beyondstats/beyondstats.db` untouched).
 
 ## `BeyondStats-f110` live build & 1-jiffy PB619 buffered-reading fix (2026-12-26, `20564c9`, `ad72854`, `b2cd5c7`)
 
