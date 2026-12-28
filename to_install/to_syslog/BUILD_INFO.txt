@@ -1,7 +1,7 @@
-Release: BeyondStats-f116-syslog
+Release: BeyondStats-f127-syslog
 Variant: Isolated diagnostic JSONL telemetry build (built from syslog/)
-Build commit: b22960e
-Version in manifest/current: f116
+Build commit: 2219f8a
+Version in manifest/current: f127
 Log output on device: applications/beyondstats/logs/syslog.jsonl
-Package ZIP: BeyondStats-f116-syslog.zip
-Package ZIP SHA-256: 03bc3db5944f49368fad024c5b8d51cbeeebcba2e155855c99f4ebd0c9d2bd5b
+Package ZIP: BeyondStats-f127-syslog.zip
+Package ZIP SHA-256: 3947d3833da548133c55bb353a382209e8aa12458169cc9fd9f640d6a27c73bd
