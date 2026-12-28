@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Generates the PocketBook launcher icons (8-bit BMP) for BeyondStats.
-The mark combines an open book (reading) with three rising bars (statistics).
+
+The mark is a reading owl with pie-chart eyes, in heavy solid shapes so it
+survives a 106 px e-ink launcher.
 The plain variant is black on white; the _f variant is the firmware's focused
-style, a filled black disc with the glyph knocked out -- a disc, not the full
-canvas, so it matches the round highlight the stock apps use.
+style, a filled black disc with the glyph knocked out.
 
 With a second argument this also emits the C header used by the Qt-free
 InkView icon installer, keeping both frontends and the embedded bytes in sync.
@@ -13,60 +14,74 @@ import sys
 from PIL import Image, ImageDraw
 
 W, H = 106, 128
-SS = 4  # supersampling for smooth edges
+SS = 8  # supersampling for smooth edges
 
 CX, CY = W // 2, H // 2
 RADIUS = 51                     # focus disc: full canvas width, minus a hair
+SCALE = 0.90                    # glyph size relative to the drawing grid
+
+
+def bezier(p0, p1, p2, p3, steps=48):
+    out = []
+    for i in range(steps + 1):
+        t = i / steps
+        u = 1 - t
+        out.append(tuple(u**3 * a + 3 * u*u * t * b + 3 * u * t*t * c + t**3 * e
+                         for a, b, c, e in zip(p0, p1, p2, p3)))
+    return out
 
 
 def draw_icon(focused):
-    """focused=False: black glyph on white. focused=True: white glyph on a
-    black disc, canvas corners left white."""
-    im = Image.new("L", (W * SS, H * SS), 255)
-    d = ImageDraw.Draw(im)
-    s = SS
-    fg = 0
-    cut = 255
+    """An owl (the reader) with pie-chart eyes (the statistics), holding a
+    book. focused=True knocks the owl out of a black disc."""
+    size = (W * SS, H * SS)
+    ink = Image.new("L", size, 0)        # 255 = owl
+    d = ImageDraw.Draw(ink)
 
+    def tr(x, y):
+        return ((CX + (x - CX) * SCALE) * SS, (CY + (y - CY) * SCALE) * SS)
+
+    def shape(coords, fill):
+        d.polygon([tr(x, y) for x, y in coords], fill=fill)
+
+    def box(x, y, r):
+        return [*tr(x - r, y - r), *tr(x + r, y + r)]
+
+    # Body with two ear tufts
+    shape(bezier((22, 24), (32, 36), (43, 38), (53, 38))
+          + bezier((53, 38), (63, 38), (74, 36), (84, 24))
+          + bezier((84, 24), (87, 40), (87, 52), (87, 68))
+          + bezier((87, 68), (87, 92), (73, 106), (53, 106))
+          + bezier((53, 106), (33, 106), (19, 92), (19, 68))
+          + bezier((19, 68), (19, 52), (19, 40), (22, 24)), 255)
+
+    # Eyes: two pie charts, each three quarters read
+    for x in (37.5, 68.5):
+        d.ellipse(box(x, 55, 14), fill=0)
+        d.pieslice(box(x, 55, 9), start=-90, end=180, fill=255)
+
+    # Beak
+    shape([(47, 67), (59, 67), (53, 77)], 0)
+
+    # Open book held against the chest
+    page = (bezier((28, 79), (37, 77), (46, 79), (51.5, 84))
+            + bezier((51.5, 97), (46, 93), (37, 91), (28, 92)))
+    shape(page, 0)
+    shape([(2 * CX - x, y) for x, y in page], 0)
+
+    im = Image.new("L", size, 255)
     if focused:
-        d.ellipse([(CX - RADIUS) * s, (CY - RADIUS) * s,
-                   (CX + RADIUS) * s, (CY + RADIUS) * s], fill=0)
-        fg = 255
-        cut = 0
-
-    def points(coords):
-        return [(int(x * s), int(y * s)) for x, y in coords]
-
-    # Rising bars above the pages. Rounded tops keep the silhouette soft at
-    # the reader's low launcher resolution.
-    bar_w = 12
-    gap = 5
-    heights = [16, 25, 34]
-    base_y = 62
-    xs = CX - (3 * bar_w + 2 * gap) // 2
-    for index, height in enumerate(heights):
-        x = xs + index * (bar_w + gap)
-        d.rounded_rectangle(
-            [x * s, (base_y - height) * s,
-             (x + bar_w - 1) * s, base_y * s],
-            radius=3 * s, fill=fg)
-
-    # Solid open book; the two cuts suggest page edges without thin outline
-    # strokes that disappear on a 106 px e-ink launcher.
-    left = points([(15, 69), (51, 79), (51, 106), (15, 92)])
-    right = points([(91, 69), (55, 79), (55, 106), (91, 92)])
-    d.polygon(left, fill=fg)
-    d.polygon(right, fill=fg)
-    spine = [(CX - 2, 77), (CX + 2, 77), (CX + 2, 108), (CX - 2, 108)]
-    d.polygon(points(spine), fill=cut)
-    for offset in (82, 91):
-        d.line(points([(22, offset), (45, offset + 7)]),
-               fill=cut, width=2 * s)
-        d.line(points([(84, offset), (61, offset + 7)]),
-               fill=cut, width=2 * s)
+        ImageDraw.Draw(im).ellipse(
+            [(CX - RADIUS) * SS, (CY - RADIUS) * SS,
+             (CX + RADIUS) * SS, (CY + RADIUS) * SS], fill=0)
+    im.paste(255 if focused else 0, mask=ink)
 
     im = im.resize((W, H), Image.LANCZOS)
-    return im.convert("P", palette=Image.ADAPTIVE, colors=16)
+    # A fixed 16-step gray ramp matches the e-ink panel's gray levels.
+    im = im.point(lambda v: (v + 8) // 17)
+    out = Image.frombytes("P", im.size, im.tobytes())
+    out.putpalette([c for i in range(16) for c in (i * 17,) * 3])
+    return out
 
 
 def emit_header(bmp_dir, header_path):

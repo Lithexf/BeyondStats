@@ -728,6 +728,150 @@ int main(void)
         tracker_close(&st_tr);
     }
 
+    /* Completed-screen manga cover regressions:
+     * (1) KCC/manga EPUB with numbered images and no "cover" id/href/meta,
+     * (2) EPUB where <meta name="cover"> points to cover.xhtml + stale bad .img,
+     * (3) Windows-packed CBZ with backslash entry paths + NULL fast_hash,
+     * (4) Firmware .jpg cover fallback when file cannot be extracted (.cbr). */
+    {
+        static const unsigned char png1[] = {
+            0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00,0x00,0x00,0x0d,
+            0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,
+            0x08,0x06,0x00,0x00,0x00,0x1f,0x15,0xc4,0x89,0x00,0x00,0x00,
+            0x0d,0x49,0x44,0x41,0x54,0x08,0xd7,0x63,0xf8,0xcf,0xc0,0xf0,
+            0x1f,0x00,0x05,0x00,0x01,0xff,0x89,0x99,0x3d,0x1d,0x00,0x00,
+            0x00,0x00,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82
+        };
+        static const unsigned char jpg1[] = {0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9};
+        const char *kcc_epub = "/tmp/bs_model_medalist7.epub";
+        const char *xhtml_epub = "/tmp/bs_model_medalist8.epub";
+        const char *win_cbz = "/tmp/bs_model_medalist5.cbz";
+        unlink(kcc_epub);
+        unlink(xhtml_epub);
+        unlink(win_cbz);
+        unlink("/tmp/bs_model_cache/covers/70.jpg");
+        unlink("/tmp/bs_model_cache/covers/71.png");
+        unlink("/tmp/bs_model_cache/covers/71.img");
+        unlink("/tmp/bs_model_cache/covers/book_72.jpg");
+        unlink("/tmp/bs_model_firmware_covers/173.jpg");
+
+        /* (1) KCC manga EPUB */
+        {
+            static const char cont[] =
+                "<container><rootfiles><rootfile full-path='OEBPS/content.opf'/>"
+                "</rootfiles></container>";
+            static const char opf[] =
+                "<package><manifest>"
+                "<item id='p1' href='Images/0001.jpg' media-type='image/jpeg'/>"
+                "<item id='p2' href='Images/0002.jpg' media-type='image/jpeg'/>"
+                "</manifest></package>";
+            mz_zip_archive z;
+            memset(&z, 0, sizeof(z));
+            assert(mz_zip_writer_init_file(&z, kcc_epub, 0));
+            assert(mz_zip_writer_add_mem(&z, "META-INF/container.xml", cont, sizeof(cont) - 1, MZ_DEFAULT_COMPRESSION));
+            assert(mz_zip_writer_add_mem(&z, "OEBPS/content.opf", opf, sizeof(opf) - 1, MZ_DEFAULT_COMPRESSION));
+            assert(mz_zip_writer_add_mem(&z, "OEBPS/Images/0001.jpg", jpg1, sizeof(jpg1), MZ_DEFAULT_COMPRESSION));
+            assert(mz_zip_writer_finalize_archive(&z));
+            assert(mz_zip_writer_end(&z));
+        }
+
+        /* (2) XHTML cover wrapper + stale invalid cached .img */
+        {
+            static const char cont[] =
+                "<container><rootfiles><rootfile full-path='OEBPS/content.opf'/>"
+                "</rootfiles></container>";
+            static const char opf[] =
+                "<package><metadata><meta name='cover' content='cover_doc'/></metadata>"
+                "<manifest>"
+                "<item id='cover_doc' href='Text/cover.xhtml' media-type='application/xhtml+xml'/>"
+                "<item id='img0' href='Images/front.png' media-type='image/png'/>"
+                "</manifest></package>";
+            static const char xhtml[] =
+                "<html><body><img src='../Images/front.png'/></body></html>";
+            mz_zip_archive z;
+            memset(&z, 0, sizeof(z));
+            assert(mz_zip_writer_init_file(&z, xhtml_epub, 0));
+            assert(mz_zip_writer_add_mem(&z, "META-INF/container.xml", cont, sizeof(cont) - 1, MZ_DEFAULT_COMPRESSION));
+            assert(mz_zip_writer_add_mem(&z, "OEBPS/content.opf", opf, sizeof(opf) - 1, MZ_DEFAULT_COMPRESSION));
+            assert(mz_zip_writer_add_mem(&z, "OEBPS/Text/cover.xhtml", xhtml, sizeof(xhtml) - 1, MZ_DEFAULT_COMPRESSION));
+            assert(mz_zip_writer_add_mem(&z, "OEBPS/Images/front.png", png1, sizeof(png1), MZ_DEFAULT_COMPRESSION));
+            assert(mz_zip_writer_finalize_archive(&z));
+            assert(mz_zip_writer_end(&z));
+
+            FILE *bad = fopen("/tmp/bs_model_cache/covers/71.img", "wb");
+            assert(bad);
+            assert(fputs("<html>not an image</html>", bad) >= 0);
+            assert(fclose(bad) == 0);
+        }
+
+        /* (3) Windows backslash CBZ */
+        {
+            mz_zip_archive z;
+            memset(&z, 0, sizeof(z));
+            assert(mz_zip_writer_init_file(&z, win_cbz, 0));
+            assert(mz_zip_writer_add_mem(&z, "Medalist v05\\001.jpg", jpg1, sizeof(jpg1), MZ_DEFAULT_COMPRESSION));
+            assert(mz_zip_writer_finalize_archive(&z));
+            assert(mz_zip_writer_end(&z));
+        }
+
+        /* (4) Firmware .jpg cover */
+        {
+            FILE *fw = fopen("/tmp/bs_model_firmware_covers/173.jpg", "wb");
+            assert(fw);
+            assert(fwrite(jpg1, 1, sizeof(jpg1), fw) == sizeof(jpg1));
+            assert(fclose(fw) == 0);
+        }
+
+        assert(sqlite3_open(explorer_path, &explorer) == SQLITE_OK);
+        sql(explorer,
+            "INSERT INTO books_impl VALUES"
+            " (70,'Medalist Vol. 7','Tsurumaikada'),"
+            " (71,'Medalist Vol. 8','Tsurumaikada'),"
+            " (72,'Medalist v05','Tsurumaikada'),"
+            " (73,'Medalist Vol. 6','Tsurumaikada');"
+            "INSERT INTO files VALUES"
+            " (70,1,x'70',1,'bs_model_medalist7.epub',10),"
+            " (71,1,x'71',1,'bs_model_medalist8.epub',10),"
+            " (72,1,NULL,1,'bs_model_medalist5.cbz',10),"
+            " (73,1,x'73',1,'bs_model_medalist6.cbr',10);"
+            "INSERT INTO books_settings VALUES"
+            " (70,1,'p',0,193,193,0,1,strftime('%s','2026-12-27 10:00:00')),"
+            " (71,1,'p',0,179,179,0,1,strftime('%s','2026-12-27 11:00:00')),"
+            " (72,1,'p',0,170,170,0,1,strftime('%s','2026-12-27 12:00:00')),"
+            " (73,1,'p',0,180,180,0,1,strftime('%s','2026-12-27 13:00:00'));");
+        sqlite3_close(explorer);
+
+        bs_reading_list mdone;
+        assert(bs_load_completed_books(context, &mdone, &error) == 0);
+        int found70 = 0, found71 = 0, found72 = 0, found73 = 0;
+        for (size_t i = 0; i < mdone.count; ++i) {
+            if (strcmp(mdone.books[i].title, "Medalist Vol. 7") == 0) {
+                assert(strcmp(mdone.books[i].cover_path, "/tmp/bs_model_cache/covers/70.jpg") == 0);
+                found70 = 1;
+            } else if (strcmp(mdone.books[i].title, "Medalist Vol. 8") == 0) {
+                assert(strcmp(mdone.books[i].cover_path, "/tmp/bs_model_cache/covers/71.png") == 0);
+                assert(access("/tmp/bs_model_cache/covers/71.img", F_OK) != 0);
+                found71 = 1;
+            } else if (strcmp(mdone.books[i].title, "Medalist v05") == 0) {
+                assert(strcmp(mdone.books[i].cover_path, "/tmp/bs_model_cache/covers/book_72.jpg") == 0);
+                found72 = 1;
+            } else if (strcmp(mdone.books[i].title, "Medalist Vol. 6") == 0) {
+                assert(strcmp(mdone.books[i].cover_path, "/tmp/bs_model_firmware_covers/173.jpg") == 0);
+                found73 = 1;
+            }
+        }
+        assert(found70 && found71 && found72 && found73);
+        bs_reading_list_free(&mdone);
+
+        unlink(kcc_epub);
+        unlink(xhtml_epub);
+        unlink(win_cbz);
+        unlink("/tmp/bs_model_cache/covers/70.jpg");
+        unlink("/tmp/bs_model_cache/covers/71.png");
+        unlink("/tmp/bs_model_cache/covers/book_72.jpg");
+        unlink("/tmp/bs_model_firmware_covers/173.jpg");
+    }
+
     bs_context_close(context);
     unlink("/tmp/bs_model_cache/covers/aa.png");
     unlink("/tmp/bs_model_cache/covers/dd.png");

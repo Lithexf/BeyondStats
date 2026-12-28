@@ -961,9 +961,7 @@ static streak_heatmap_layout streak_layout(int grid_bottom)
 
 static int streak_top_bottom(void)
 {
-    int margin = dp(28);
-    int width = app.width - margin * 2;
-    int cols = width >= dp(460) ? 3 : 2;
+    int cols = 3;
     int rows = (6 + cols - 1) / cols;
     int top = content_top() + dp(12);
     int row_h = dp(84);
@@ -996,24 +994,24 @@ static void draw_streak(void)
     int margin = dp(28);
     int top = content_top() + dp(12);
     int width = app.width - margin * 2;
-    int cols = width >= dp(460) ? 3 : 2;
+    int cols = 3;
     int col_w = width / cols;
     int row_h = dp(84);
 
     char vals[6][32];
     const char *labels[6];
-    snprintf(vals[0], sizeof(vals[0]), "%d", app.year.month_days_read);
-    labels[0] = tr("Lesetage diesen Monat", "Days read this month");
-    format_hours(app.year.month_seconds, vals[1]);
-    labels[1] = tr("Stunden diesen Monat", "Hours read this month");
-    snprintf(vals[2], sizeof(vals[2]), "%d", app.year.days_read);
-    labels[2] = tr("Lesetage dieses Jahr", "Days read this year");
-    format_hours(app.year.year_seconds, vals[3]);
-    labels[3] = tr("Stunden dieses Jahr", "Hours read this year");
-    snprintf(vals[4], sizeof(vals[4]), "%d", app.year.books_finished);
-    labels[4] = tr("Bücher dieses Jahr", "Books read this year");
-    snprintf(vals[5], sizeof(vals[5]), "%d", app.year.longest_streak);
-    labels[5] = tr("Längste Serie (Tage)", "Longest streak (days)");
+    format_hours(app.year.month_seconds, vals[0]);
+    labels[0] = tr("Stunden diesen Monat", "Hours read this month");
+    snprintf(vals[1], sizeof(vals[1]), "%d", app.year.month_days_read);
+    labels[1] = tr("Lesetage diesen Monat", "Days read this month");
+    format_hours(app.year.year_seconds, vals[2]);
+    labels[2] = tr("Stunden dieses Jahr", "Hours read this year");
+    snprintf(vals[3], sizeof(vals[3]), "%d", app.year.days_read);
+    labels[3] = tr("Lesetage dieses Jahr", "Days read this year");
+    snprintf(vals[4], sizeof(vals[4]), "%d", app.year.longest_streak);
+    labels[4] = tr("Längste Serie (Tage)", "Longest streak (days)");
+    snprintf(vals[5], sizeof(vals[5]), "%d", app.year.books_finished);
+    labels[5] = tr("Bücher dieses Jahr", "Books read this year");
 
     int i;
     for (i = 0; i < 6; ++i) {

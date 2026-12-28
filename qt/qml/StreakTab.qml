@@ -214,8 +214,8 @@ Item {
             id: statsGrid
 
             width: parent.width
-            columns: width >= Global.dp(460) ? 3 : 2
-            columnSpacing: Global.dp(12)
+            columns: 3
+            columnSpacing: Global.dp(10)
             rowSpacing: Global.dp(14)
 
             readonly property real cellWidth:
@@ -224,28 +224,28 @@ Item {
             Repeater {
                 model: [
                     {
-                        v: String(Number(tab.yr.monthDaysRead) || 0),
-                        l: Tr.t("Lesetage diesen Monat", "Days read this month")
-                    },
-                    {
                         v: tab.fmtHours(tab.yr.monthHours),
                         l: Tr.t("Stunden diesen Monat", "Hours read this month")
                     },
                     {
-                        v: String(Number(tab.yr.daysRead) || 0),
-                        l: Tr.t("Lesetage dieses Jahr", "Days read this year")
+                        v: String(Number(tab.yr.monthDaysRead) || 0),
+                        l: Tr.t("Lesetage diesen Monat", "Days read this month")
                     },
                     {
                         v: tab.fmtHours(tab.yr.yearHours),
                         l: Tr.t("Stunden dieses Jahr", "Hours read this year")
                     },
                     {
-                        v: String(Number(tab.yr.booksFinished) || 0),
-                        l: Tr.t("Bücher dieses Jahr", "Books read this year")
+                        v: String(Number(tab.yr.daysRead) || 0),
+                        l: Tr.t("Lesetage dieses Jahr", "Days read this year")
                     },
                     {
                         v: String(Number(tab.yr.longestStreak) || 0),
                         l: Tr.t("Längste Serie (Tage)", "Longest streak (days)")
+                    },
+                    {
+                        v: String(Number(tab.yr.booksFinished) || 0),
+                        l: Tr.t("Bücher dieses Jahr", "Books read this year")
                     }
                 ]
 
