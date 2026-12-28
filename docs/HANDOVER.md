@@ -1,11 +1,30 @@
 # BeyondStats — Engineering Handover
 
-**Date:** 2026-12-27  
+**Date:** 2026-12-28  
 **Repository:** `https://github.com/Lithexf/BeyondStats`  
 **Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (completed; see [audit/AUDIT_5_CLOSURE.md](../audit/AUDIT_5_CLOSURE.md)),
 [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (completed),
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
+
+## `BeyondStats-f126` live build, owl icon, 3×2 Streak order & manga cover fixes (2026-12-28, `a516ed0`, `d731e43`, `2219f8a`)
+
+- **New reading-owl launcher icon (`a516ed0`):**
+  - Updated `tools/make_icon.py` to draw a 16-level e-ink gray reading owl with pie-chart eyes holding an open book (`SS = 8`), and regenerated `qt/qml/beyondstats.bmp`, `qt/qml/beyondstats_f.bmp`, and `src/app_icons_data.h` (`106×128`, `13,942` bytes each).
+- **Streak 3×2 stat order (`a516ed0`):**
+  - Locked `qt/qml/StreakTab.qml`, `inkview/main.c` (`draw_streak` + `streak_top_bottom`), and `syslog/inkview_main.c` to 3 columns × 2 rows: Row 1 = Hours read this month / Days read this month / Hours read this year; Row 2 = Days read this year / Longest streak (days) / Books read this year.
+- **Completed-screen & manga cover harvesting fixes (`a516ed0`, `d731e43`):**
+  - Live PB619 inspection showed why completed `Medalist Vol. 7` displayed a white box with `M`: the user had replaced the old EPUB folder with KCC-converted `Manga/Medalist_converted/` titled `Medalist Vol. 07`, so `resolve_cover()`'s exact title match missed it.
+  - Hardened `src/stats_model.c` (with 5 new regression tests in `test/test_stats_model.c` and expanded fuzz targets): zero-padded numeric normalization in `normalize_title()` (`"Vol. 07"` ↔ `"Vol. 7"`) + normalized-title cover fallback, XHTML cover wrapper `<img>`/`<image>` parsing, KCC/manga EPUB `href`/first-image/ZIP fallbacks, Windows backslash CBZ paths, 16 MiB cover limit, `NULL` `fast_hash` synthesized `book_<id>` key, magic-byte validation + self-healing `cached_cover()`, and `.png`/`.jpg`/`.jpeg` firmware cache lookups.
+  - Passed full `make check` (9 tripwires, `sh -n`, 10 normal + 10 ASan/UBSan `-Werror` host suites, normal + ASan fuzz smoke) and isolated `syslog` ASan/UBSan tests + 50-line JSONL validation.
+- **License & PB619 logs (`50dc91b`, `1d2b60e`, `bd5de8b`, `d731e43`):**
+  - Updated `LICENSE` with `Copyright (c) 2026 Lithexf` alongside the original BetterStats MIT notice.
+  - Archived PB619 Run 4 (`run-04_2026-12-28_pb619_f116_syslog.jsonl`, 219 lines — verified 99.96% overnight deep sleep, `0.29%/hr` drain, zero overnight RTC `1 s` rows) and Run 5 (`run-05_2026-12-28_pb619_f116_syslog.jsonl`, 534 lines).
+- **Bundles built & deployed (`2219f8a`):**
+  - Archived `BeyondStats-f114` to `to_install/archive/BeyondStats-f114/`.
+  - Built & shipped **`BeyondStats-f126`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f126.zip` (SHA-256 `d42c4075641a4b95cedf8f719b8e89af9a832adc55ef027bc77bb83f330a8eee`).
+  - Built & shipped **`BeyondStats-f127-syslog`** in `to_install/to_syslog/BeyondStats-f127-syslog.zip` (SHA-256 `3947d3833da548133c55bb353a382209e8aa12458169cc9fd9f640d6a27c73bd`), deployed it to `/media/sallai/PB619/applications/` with the new owl icons, verified all checksums on device, and confirmed `system/beyondstats/beyondstats.db` untouched.
+  - Refreshed code-only `docs/repomix-output.xml`.
 
 ## `BeyondStats-f114` live build & overnight RTC / stale-restart polish (2026-12-27, `5a24ba9`, `9971d27`, `b22960e`, `000e191`, `66c98ab`)
 
