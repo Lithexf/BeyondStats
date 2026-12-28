@@ -828,22 +828,26 @@ int main(void)
             " (70,'Medalist Vol. 7','Tsurumaikada'),"
             " (71,'Medalist Vol. 8','Tsurumaikada'),"
             " (72,'Medalist v05','Tsurumaikada'),"
-            " (73,'Medalist Vol. 6','Tsurumaikada');"
+            " (73,'Medalist Vol. 6','Tsurumaikada'),"
+            " (74,'Medalist Vol. 9','Tsurumaikada'),"
+            " (75,'Medalist Vol. 09','Tsurumaikada');"
             "INSERT INTO files VALUES"
             " (70,1,x'70',1,'bs_model_medalist7.epub',10),"
             " (71,1,x'71',1,'bs_model_medalist8.epub',10),"
             " (72,1,NULL,1,'bs_model_medalist5.cbz',10),"
-            " (73,1,x'73',1,'bs_model_medalist6.cbr',10);"
+            " (73,1,x'73',1,'bs_model_medalist6.cbr',10),"
+            " (75,1,x'75',1,'bs_model_medalist7.epub',10);"
             "INSERT INTO books_settings VALUES"
             " (70,1,'p',0,193,193,0,1,strftime('%s','2026-12-27 10:00:00')),"
             " (71,1,'p',0,179,179,0,1,strftime('%s','2026-12-27 11:00:00')),"
             " (72,1,'p',0,170,170,0,1,strftime('%s','2026-12-27 12:00:00')),"
-            " (73,1,'p',0,180,180,0,1,strftime('%s','2026-12-27 13:00:00'));");
+            " (73,1,'p',0,180,180,0,1,strftime('%s','2026-12-27 13:00:00')),"
+            " (74,1,'p',0,185,185,0,1,strftime('%s','2026-12-27 14:00:00'));");
         sqlite3_close(explorer);
 
         bs_reading_list mdone;
         assert(bs_load_completed_books(context, &mdone, &error) == 0);
-        int found70 = 0, found71 = 0, found72 = 0, found73 = 0;
+        int found70 = 0, found71 = 0, found72 = 0, found73 = 0, found74 = 0;
         for (size_t i = 0; i < mdone.count; ++i) {
             if (strcmp(mdone.books[i].title, "Medalist Vol. 7") == 0) {
                 assert(strcmp(mdone.books[i].cover_path, "/tmp/bs_model_cache/covers/70.jpg") == 0);
@@ -858,9 +862,12 @@ int main(void)
             } else if (strcmp(mdone.books[i].title, "Medalist Vol. 6") == 0) {
                 assert(strcmp(mdone.books[i].cover_path, "/tmp/bs_model_firmware_covers/173.jpg") == 0);
                 found73 = 1;
+            } else if (strcmp(mdone.books[i].title, "Medalist Vol. 9") == 0) {
+                assert(strcmp(mdone.books[i].cover_path, "/tmp/bs_model_cache/covers/75.jpg") == 0);
+                found74 = 1;
             }
         }
-        assert(found70 && found71 && found72 && found73);
+        assert(found70 && found71 && found72 && found73 && found74);
         bs_reading_list_free(&mdone);
 
         unlink(kcc_epub);
@@ -869,6 +876,7 @@ int main(void)
         unlink("/tmp/bs_model_cache/covers/70.jpg");
         unlink("/tmp/bs_model_cache/covers/71.png");
         unlink("/tmp/bs_model_cache/covers/book_72.jpg");
+        unlink("/tmp/bs_model_cache/covers/75.jpg");
         unlink("/tmp/bs_model_firmware_covers/173.jpg");
     }
 

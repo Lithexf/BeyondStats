@@ -225,7 +225,16 @@ static void normalize_title(const char *title, char out[BS_TITLE_MAX])
     const unsigned char *p = (const unsigned char *)title;
     while (*p && at + 1 < BS_TITLE_MAX) {
         unsigned char c = *p++;
-        if (c >= 0x80 || isalnum(c)) {
+        if (isdigit(c)) {
+            /* Canonicalize zero-padded numbers ("Vol. 07" == "Vol. 7") while
+             * preserving standalone "0" and multi-digit numbers like "10". */
+            if (space || (at > 0 && !isdigit((unsigned char)out[at - 1]))) {
+                while (c == '0' && isdigit(*p))
+                    c = *p++;
+            }
+            out[at++] = (char)c;
+            space = 0;
+        } else if (c >= 0x80 || isalpha(c)) {
             out[at++] = c < 0x80 ? (char)tolower(c) : (char)c;
             space = 0;
         } else if (!space) {
@@ -1645,6 +1654,75 @@ static void resolve_cover(sqlite3 *explorer, sqlite3 *stats, int64_t bookid,
                                fallback, out);
         }
         sqlite3_finalize(statement);
+        statement = NULL;
+    }
+
+    /* Normalized-title match when a completed book was re-imported with
+     * slightly different punctuation or zero-padded volume numbering
+     * (e.g. "Medalist Vol. 7" vs "Medalist Vol. 07"). */
+    if (!*out && explorer && title && *title) {
+        char want_norm[BS_TITLE_MAX];
+        normalize_title(title, want_norm);
+        if (*want_norm) {
+            const char *nsql =
+                "SELECT b.id, IFNULL(b.title,''),"
+                " IFNULL(fo.name,'')||'/'||f.filename,"
+                " lower(hex(f.fast_hash)),"
+                " f.storageid||lower(hex(f.fast_hash))"
+                " FROM books_impl b JOIN files f ON f.book_id=b.id"
+                " LEFT JOIN folders fo ON fo.id=f.folder_id"
+                " ORDER BY f.modification_time DESC,f.storageid ASC";
+            if (sqlite3_prepare_v2(explorer, nsql, -1, &statement, NULL)
+                == SQLITE_OK) {
+                while (sqlite3_step(statement) == SQLITE_ROW) {
+                    const char *cand_title =
+                        (const char *)sqlite3_column_text(statement, 1);
+                    if (!cand_title || !*cand_title)
+                        continue;
+                    char cand_norm[BS_TITLE_MAX];
+                    normalize_title(cand_title, cand_norm);
+                    if (!same_book(want_norm, cand_norm))
+                        continue;
+                    int64_t cand_id = sqlite3_column_int64(statement, 0);
+                    const char *path =
+                        (const char *)sqlite3_column_text(statement, 2);
+                    const char *key =
+                        (const char *)sqlite3_column_text(statement, 3);
+                    const char *fw_key =
+                        (const char *)sqlite3_column_text(statement, 4);
+                    char synth_key[64] = "";
+                    if (!safe_cache_key(key) && cand_id > 0) {
+                        snprintf(synth_key, sizeof(synth_key), "book_%lld",
+                                 (long long)cand_id);
+                        key = synth_key;
+                    }
+                    if (!safe_cache_key(key))
+                        continue;
+                    if (safe_cache_key(fw_key))
+                        snprintf(remembered, 128, "%s", fw_key);
+                    snprintf(remembered_hash, 128, "%s", key);
+                    if (!*fallback && !cached_cover(key, fallback))
+                        (void)find_firmware_cover(fw_key, key, fallback);
+                    if (!path || !*path)
+                        continue;
+                    int allow_webp = (*fallback == '\0');
+                    if (ends_with_ci(path, ".fb2")
+                        || ends_with_ci(path, ".fb2.zip")
+                        || ends_with_ci(path, ".fb2.gz")) {
+                        if (extract_fb2_cover(path, key, out))
+                            break;
+                    } else if (ends_with_ci(path, ".cbz")) {
+                        if (extract_cbz_cover(path, key, allow_webp, out))
+                            break;
+                    } else if (ends_with_ci(path, ".epub")) {
+                        if (extract_epub_cover(path, key, allow_webp, out))
+                            break;
+                    }
+                }
+            }
+            sqlite3_finalize(statement);
+            statement = NULL;
+        }
     }
 
     if (!*out && *fallback)
