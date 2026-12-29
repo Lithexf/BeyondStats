@@ -1,11 +1,25 @@
 # BeyondStats — Engineering Handover
 
-**Date:** 2026-12-28  
+**Date:** 2026-12-29  
 **Repository:** `https://github.com/Lithexf/BeyondStats`  
 **Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (completed; see [audit/AUDIT_5_CLOSURE.md](../audit/AUDIT_5_CLOSURE.md)),
 [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (completed),
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
+
+## `BeyondStats-f130` live build & sub-10 ms `voluntary_ctxt_switches` page-turn detection (2026-12-29, `0352674`, `bfa052b`, `4619bf8`)
+
+- **19.7-hour PB619 Run 6 validation (`f127-syslog`, 198 JSONL lines, 0 errors):**
+  - **Battery & deep sleep verified A+:** Overnight locked 12.09 h (`21:55 → 10:00`) achieved **99.96% kernel deep sleep** (`110 ms` daemon CPU = `9.1 ms/hr`, `0.33%/hr` battery drain, zero phantom rows); afternoon locked 5.47 h achieved **99.88% deep sleep** (`0.37%/hr`, zero phantom rows); RSS stayed flat at `4.92–5.15 MB`.
+  - **Medalist cover fix verified on device:** `system/beyondstats/covers/2765940844c1463ac7fa04d5ae2c3762.jpg` (`182,149` bytes) extracted cleanly for completed `Medalist Vol. 7` via normalized-title fallback.
+  - **Sub-10 ms page-turn edge case caught & fixed (`0352674`):** During a continuous `DanMachi - Vol. 02` session (`10:03:40 → 10:12:11`), five real page turns (`43 s`, `105 s`, `56 s`, `42 s`, `57 s`) each used `< 10 ms` CPU (`< 1` Linux 100 Hz jiffy), keeping `reader_cpu_jiffies` flat at `448` for `305 s` until ticking `449` five seconds past `idle_secs = 300`, dropping `8.5 min` via a false `session_break_idle_lock`.
+  - Added RAM-only `read_reader_vcsw()` reading `voluntary_ctxt_switches:` from `/proc/<pid>/status` inside the existing suspend-frozen `CLOCK_MONOTONIC` awake loop (`src/daemon.c` & `syslog/daemon.c`, zero extra wakeups, zero flash I/O): `READER_ACTIVITY_VCSW = 4` keeps active sessions alive across sub-10 ms page turns, `READER_RESUME_VCSW = 8` resumes buffered sessions cleanly, and `READER_WAKE_VCSW = 24` suppresses overnight RTC housekeeping blips inside `wake_anchor`.
+  - Added `test/test_daemon.c` Test 6 covering sub-10 ms page turns (`0` CPU jiffies delta, `+10` `vcsw`), `+1` background noise idle break, `+2` broken-state noise suppression, and `+12` buffered resume. Passed full `make check` and isolated `syslog` ASan/UBSan tests (`65` valid JSONL lines, `31` `reader_vcsw` fields).
+- **Archive, builds & PB619 deploy (`0352674`, `bfa052b`, `4619bf8`):**
+  - Archived PB619 Run 6 (`syslog/device_logs/run-06_2026-12-29_pb619_f127_syslog.jsonl`) and archived `BeyondStats-f126` to `to_install/archive/BeyondStats-f126/`.
+  - Built & shipped **`BeyondStats-f130`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f130.zip` (SHA-256 `b671f8872b1662b1eb5e978b5d33d717465bc990059d781145b9502ce0e78bbf`).
+  - Built & shipped **`BeyondStats-f131-syslog`** in `to_install/to_syslog/BeyondStats-f131-syslog.zip` (SHA-256 `43e161074d8bad240f5b402a90d741f71e6a8d031066089bb13d2ff4b5c518ac`), deployed it to `/media/sallai/PB619/applications/` (replacing `f127-syslog`), verified all checksums on device, and confirmed `system/beyondstats/beyondstats.db` untouched.
+  - Refreshed code-only `docs/repomix-output.xml`.
 
 ## `BeyondStats-f126` live build, owl icon, 3×2 Streak order & manga cover fixes (2026-12-28, `a516ed0`, `d731e43`, `2219f8a`)
 
