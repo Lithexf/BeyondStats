@@ -7,6 +7,18 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f146` live build — Lock Screen Bold Stat Labels & Read Today Row (2026-12-29, `b8b4535`, `a732156`, `330cdbb`)
+
+- **Lock screen card typography & today reading stat (`b8b4535`):**
+  - Added `int64_t today_seconds` to `bs_lockscreen_card` (`src/lockscreen.h`) and wired `top->today_seconds` (the same per-book today total already computed for Overview — zero extra SQLite queries) into `bs_lockscreen_sync()` (`src/lockscreen.c`).
+  - Made all three stat row labels (`Read today` / `Heute gelesen`, `Time read` / `Gelesen`, `Time left` / `Verbleibend`) **bold black** (`f_bold`, matching their values) and placed **`Read today`** directly above **`Time read`** and **`Time left`**.
+  - Included `today_min` in `compute_card_signature()` and bumped `LOCKSCREEN_LAYOUT_REV` to `3u` so upgrading from `f143` automatically regenerates the lock screen BMP once on next launch/book open. Updated `bs_fuzz_lockscreen_render()` and `test/test_lockscreen.c`; passed `tools/check.sh`, ASan/UBSan `-Werror` tests, and visual `758×1024` composite inspection over a simulated book page.
+- **Archive, builds & PB619 deploy (`b8b4535`, `a732156`, `330cdbb`):**
+  - Archived `BeyondStats-f142` to `to_install/archive/BeyondStats-f142/`.
+  - Built & shipped **`BeyondStats-f146`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f146.zip` (SHA-256 `7d32c46cc9a754e216b3c00265594d653f7dc4f650b35c541d48c59e6ff4e408`).
+  - Built & shipped **`BeyondStats-f147-syslog`** in `to_install/to_syslog/BeyondStats-f147-syslog.zip` (SHA-256 `d79307592cc670679b2f13eb1e17bcfac73e35915246b98001437ee94cb84478`) and deployed it to `/media/sallai/PB619/applications/` with all checksums verified and `beyondstats.db` untouched.
+  - Refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f142` live build — Overview Book Summary Cleanup (2026-12-29, `3605f08`, `d2d0d0e`, `f959c07`)
 
 - **Overview UI cleanup (`3605f08`):**
