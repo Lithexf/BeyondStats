@@ -18,6 +18,7 @@
   - Built & shipped **`BeyondStats-f146`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f146.zip` (SHA-256 `7d32c46cc9a754e216b3c00265594d653f7dc4f650b35c541d48c59e6ff4e408`).
   - Built & shipped **`BeyondStats-f147-syslog`** in `to_install/to_syslog/BeyondStats-f147-syslog.zip` (SHA-256 `d79307592cc670679b2f13eb1e17bcfac73e35915246b98001437ee94cb84478`) and deployed it to `/media/sallai/PB619/applications/` with all checksums verified and `beyondstats.db` untouched.
   - Refreshed code-only `docs/repomix-output.xml`.
+  - Replaced outdated BetterStats screenshots in `docs/images/` with updated 1264×1680 lossless grayscale BeyondStats 4-tab captures (`overview.png`, `streak.png`, `calendar.png`, `completed.png`) and updated `README.md` (`a60ad66`).
 
 ## `BeyondStats-f142` live build — Overview Book Summary Cleanup (2026-12-29, `3605f08`, `d2d0d0e`, `f959c07`)
 
