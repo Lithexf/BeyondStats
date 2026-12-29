@@ -212,27 +212,13 @@ Item {
                         }
 
                         StyledText {
-                            visible: (tab.book.priorSecs || 0) > 0
-                            width: parent.width
-                            styledFont: FontStyles.BodyXS
-                            color: GlobalValues.defaultDisabledTextColor
-                            elide: Text.ElideRight
-                            text: (tab.book.bookSecs || 0) > 0
-                                  ? Tr.fmtHM(tab.book.bookSecs)
-                                    + Tr.t(" erfasst · ca. ", " tracked · ~")
-                                    + Tr.fmtHM(tab.book.priorSecs)
-                                    + Tr.t(" davor", " prior")
-                                  : Tr.t("Geschätzt aus Lesetempo",
-                                         "Estimated from reading speed")
-                        }
-
-                        StyledText {
                             visible: (tab.book.leftSecs || 0) > 0
                             width: parent.width
                             styledFont: FontStyles.BodyS
                             color: GlobalValues.defaultDisabledTextColor
                             elide: Text.ElideRight
-                            text: Tr.t("Noch ca. ", "About ") + Tr.fmtHM(tab.book.leftSecs)
+                            text: Tr.t("Bis Ende: ca. ", "Until end: about ")
+                                  + Tr.fmtHM(tab.book.leftSecs)
                         }
                     }
                 }

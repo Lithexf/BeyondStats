@@ -700,39 +700,18 @@ static void draw_overview(void)
                         formatted);
             snprintf(value, sizeof(value), "%s%s",
                      tr("Gelesen: ca. ", "Read: ~"), formatted);
-            text(info_x, line_y, info_w, dp(26), value,
-                 ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-            line_y += dp(26);
-            set_font(app.tiny, 0x888888);
-            if (cur->book_seconds > 0) {
-                char prior_fmt[32];
-                format_time(cur->book_seconds, formatted);
-                format_time(cur->prior_seconds, prior_fmt);
-                snprintf(value, sizeof(value), "%s %s%s%s",
-                         formatted,
-                         tr("erfasst · ca. ", "tracked · ~"),
-                         prior_fmt,
-                         tr(" davor", " prior"));
-            } else {
-                snprintf(value, sizeof(value), "%s",
-                         tr("Geschätzt aus Lesetempo",
-                            "Estimated from reading speed"));
-            }
-            text(info_x, line_y, info_w, dp(22), value,
-                 ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-            line_y += dp(24);
-            set_font(app.small, 0x888888);
         } else {
             format_time(cur->book_seconds, formatted);
             snprintf(value, sizeof(value), "%s: %s",
                      tr("Gelesen", "Read"), formatted);
-            text(info_x, line_y, info_w, dp(28), value,
-                 ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-            line_y += dp(30);
         }
+        text(info_x, line_y, info_w, dp(28), value,
+             ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+        line_y += dp(30);
         if (cur->left_seconds > 0) {
             format_time(cur->left_seconds, formatted);
-            snprintf(value, sizeof(value), "%s %s", tr("Noch ca.", "About"), formatted);
+            snprintf(value, sizeof(value), "%s%s",
+                     tr("Bis Ende: ca. ", "Until end: about "), formatted);
             text(info_x, line_y, info_w, dp(28), value,
                  ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
             line_y += dp(28);
