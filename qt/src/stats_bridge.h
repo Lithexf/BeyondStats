@@ -17,6 +17,7 @@ struct bs_context;
 class StatsBridge : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool inverted READ inverted NOTIFY invertedChanged)
+    Q_PROPERTY(bool lockScreenCardEnabled READ lockScreenCardEnabled NOTIFY lockScreenCardChanged)
     Q_PROPERTY(bool automaticUpdates READ automaticUpdates NOTIFY updateChanged)
     Q_PROPERTY(QString updateState READ updateState NOTIFY updateChanged)
     Q_PROPERTY(QString currentVersion READ currentVersion NOTIFY updateChanged)
@@ -39,10 +40,12 @@ public:
     Q_INVOKABLE QVariantMap autostartStatus();
     Q_INVOKABLE QVariantMap setAutostartEnabled(bool enabled);
     Q_INVOKABLE void rebootDevice();
+    Q_INVOKABLE void setLockScreenCardEnabled(bool enabled);
     Q_INVOKABLE void setAutomaticUpdates(bool enabled);
     Q_INVOKABLE void checkForUpdates();
 
     bool inverted() const;
+    bool lockScreenCardEnabled() const;
     bool automaticUpdates() const;
     QString updateState() const;
     QString currentVersion() const;
@@ -56,6 +59,7 @@ public:
 
 signals:
     void invertedChanged();
+    void lockScreenCardChanged();
     void updateChanged();
     void updateAvailablePrompt();
     void dataChanged();

@@ -3,6 +3,7 @@
 #include "app_icons.h"
 #include "autostart.h"
 #include "daemon.h"
+#include "lockscreen.h"
 #include "stats_model.h"
 #include "updater.h"
 
@@ -140,6 +141,11 @@ typedef struct {
     int autostart_y;
     int autostart_desc_y;
     int autostart_desc_h;
+    int sep_lock_y;
+    int lockscreen_sec_y;
+    int lockscreen_y;
+    int lockscreen_desc_y;
+    int lockscreen_desc_h;
     int sep_y;
     int updates_y;
     int update_y;
@@ -1632,6 +1638,12 @@ static const char *settings_autostart_desc(void)
              "Open BeyondStats once after each restart to start tracking. Books open directly in the stock reader and the G-sensor remains available.");
 }
 
+static const char *settings_lockscreen_desc(void)
+{
+    return tr("Zeigt das aktuelle Buch mit Lesezeit und Restzeit auf dem Sperrbildschirm. Ausschalten stellt das Standardbild wieder her.",
+              "Shows your current book, reading time, and time left on the lock screen. Turning off restores the default lock screen.");
+}
+
 static const char *settings_update_hint(void)
 {
     return tr("Prüft beim Start über bekanntes WLAN, ob eine neue Version auf GitHub verfügbar ist.",
@@ -1681,6 +1693,10 @@ static settings_dialog_layout settings_layout(void)
                                      ALIGN_LEFT | VALIGN_TOP);
     auto_desc_h = imax(dp(24), imin(dp(96), auto_desc_h + dp(4)));
 
+    int lock_desc_h = TextRectHeight(inner_w, settings_lockscreen_desc(),
+                                     ALIGN_LEFT | VALIGN_TOP);
+    lock_desc_h = imax(dp(22), imin(dp(64), lock_desc_h + dp(4)));
+
     int upd_hint_h = TextRectHeight(inner_w, settings_update_hint(),
                                     ALIGN_LEFT | VALIGN_TOP);
     upd_hint_h = imax(dp(22), imin(dp(54), upd_hint_h + dp(4)));
@@ -1690,11 +1706,13 @@ static settings_dialog_layout settings_layout(void)
     status_h = imax(dp(22), imin(dp(44), status_h + dp(2)));
 
     int gap_after_desc = dp(10);
+    int gap_after_lock = dp(10);
     int gap_after_hint = dp(6);
     int gap_after_ver = dp(2);
     int gap_after_status = dp(10);
 
     int total_h = header_h + sec_h + row_h + auto_desc_h + gap_after_desc
+        + sep_gap + sec_h + row_h + lock_desc_h + gap_after_lock
         + sep_gap + sec_h + row_h + upd_hint_h + gap_after_hint
         + ver_h + gap_after_ver + status_h + gap_after_status
         + check_h + bottom_pad;
@@ -1707,13 +1725,17 @@ static settings_dialog_layout settings_layout(void)
         auto_desc_h -= trim;
         overflow -= trim;
 
+        trim = imin(overflow, imax(0, lock_desc_h - dp(20)));
+        lock_desc_h -= trim;
+        overflow -= trim;
+
         trim = imin(overflow, imax(0, upd_hint_h - dp(18)));
         upd_hint_h -= trim;
         overflow -= trim;
 
-        trim = imin(overflow, imax(0, (row_h - dp(36)) * 2));
-        row_h -= trim / 2;
-        overflow -= (trim / 2) * 2;
+        trim = imin(overflow, imax(0, (row_h - dp(36)) * 3));
+        row_h -= trim / 3;
+        overflow -= (trim / 3) * 3;
 
         trim = imin(overflow, imax(0, check_h - dp(34)));
         check_h -= trim;
@@ -1723,9 +1745,12 @@ static settings_dialog_layout settings_layout(void)
             int save = imin(overflow, imax(0, gap_after_desc - dp(4)));
             gap_after_desc -= save;
             overflow -= save;
-            save = imin(overflow, imax(0, sep_gap - dp(4)));
-            sep_gap -= save;
+            save = imin(overflow, imax(0, gap_after_lock - dp(4)));
+            gap_after_lock -= save;
             overflow -= save;
+            save = imin(overflow, imax(0, (sep_gap - dp(4)) * 2));
+            sep_gap -= save / 2;
+            overflow -= (save / 2) * 2;
             save = imin(overflow, imax(0, gap_after_hint - dp(2)));
             gap_after_hint -= save;
             overflow -= save;
@@ -1744,6 +1769,7 @@ static settings_dialog_layout settings_layout(void)
         }
 
         total_h = header_h + sec_h + row_h + auto_desc_h + gap_after_desc
+            + sep_gap + sec_h + row_h + lock_desc_h + gap_after_lock
             + sep_gap + sec_h + row_h + upd_hint_h + gap_after_hint
             + ver_h + gap_after_ver + status_h + gap_after_status
             + check_h + bottom_pad;
@@ -1767,6 +1793,15 @@ static settings_dialog_layout settings_layout(void)
     out.autostart_desc_y = cur;
     out.autostart_desc_h = auto_desc_h;
     cur += auto_desc_h + gap_after_desc;
+    out.sep_lock_y = cur;
+    cur += sep_gap;
+    out.lockscreen_sec_y = cur;
+    cur += sec_h;
+    out.lockscreen_y = cur;
+    cur += out.row_h;
+    out.lockscreen_desc_y = cur;
+    out.lockscreen_desc_h = lock_desc_h;
+    cur += lock_desc_h + gap_after_lock;
     out.sep_y = cur;
     cur += sep_gap;
     out.updates_y = cur;
@@ -1835,6 +1870,26 @@ static void draw_settings_dialog(void)
     text(inner_x, layout.autostart_desc_y,
          inner_w, layout.autostart_desc_h,
          settings_autostart_desc(),
+         ALIGN_LEFT | VALIGN_TOP);
+
+    DrawLine(inner_x, layout.sep_lock_y,
+             layout.x + layout.w - dp(20), layout.sep_lock_y, LGRAY);
+    set_font(app.heading, BLACK);
+    text(inner_x, layout.lockscreen_sec_y, inner_w, dp(26),
+         tr("Sperrbildschirm", "Lock screen"), ALIGN_LEFT | VALIGN_MIDDLE);
+    set_font(app.body, BLACK);
+    text(inner_x, layout.lockscreen_y,
+         inner_w - toggle_w - dp(20), layout.row_h,
+         tr("Lesekarte als Sperrbildschirm",
+            "Reading card on lock screen"),
+         ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+    draw_toggle(layout.x + layout.w - dp(20) - toggle_w,
+                layout.lockscreen_y + (layout.row_h - dp(28)) / 2,
+                1, bs_lockscreen_is_enabled());
+    set_font(app.small, DGRAY);
+    text(inner_x, layout.lockscreen_desc_y,
+         inner_w, layout.lockscreen_desc_h,
+         settings_lockscreen_desc(),
          ALIGN_LEFT | VALIGN_TOP);
 
     DrawLine(inner_x, layout.sep_y,
@@ -2218,6 +2273,25 @@ static void settings_pointer_up(int x, int y)
                     app.autostart.message, 5000);
         return;
     }
+    if (point_in(x, y, inner_x, layout.lockscreen_y,
+                 inner_w, layout.row_h)) {
+        int wanted = !bs_lockscreen_is_enabled();
+        if (wanted) {
+            if (bs_lockscreen_set_enabled(1) != 0)
+                Message(ICON_WARNING, tr("Sperrbildschirm", "Lock screen"),
+                        tr("Einstellung konnte nicht gespeichert werden.",
+                           "The setting could not be saved."), 5000);
+            else {
+                (void)bs_lockscreen_sync(stats_db_path(), explorer_db_path(),
+                                         1, 1, NULL);
+                draw();
+            }
+        } else {
+            (void)bs_lockscreen_unload(1);
+            draw();
+        }
+        return;
+    }
     if (point_in(x, y, inner_x, layout.update_y,
                  inner_w, layout.row_h)) {
         if (bs_update_set_auto_enabled(!bs_update_auto_enabled()) != 0)
@@ -2452,6 +2526,10 @@ static int handler(int type, int par1, int par2)
         bs_context_open(&app.context, stats_db_path(), explorer_db_path(), &app.error);
         bs_autostart_get(&app.autostart);
         bs_update_read_current(&app.update);
+        bs_lockscreen_save_screen_size(app.width, app.height);
+        if (bs_lockscreen_is_enabled())
+            (void)bs_lockscreen_sync(stats_db_path(), explorer_db_path(),
+                                     0, 1, NULL);
         app.data_sig = compute_data_sig();
         return 1;
     }

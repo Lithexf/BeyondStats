@@ -1,0 +1,1468 @@
+#define _GNU_SOURCE
+#include "lockscreen.h"
+#include "daemon.h"
+#include "stats_model.h"
+
+#include "stb_image.h"
+#include "stb_truetype.h"
+
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifdef __linux__
+#include <linux/fb.h>
+#endif
+
+#ifndef GLOBAL_CFG_PATH
+#define GLOBAL_CFG_PATH "/mnt/ext1/system/config/global.cfg"
+#endif
+#ifndef SYSTEM_RESOURCES_DIR
+#define SYSTEM_RESOURCES_DIR "/mnt/ext1/system/resources"
+#endif
+#ifndef LOCKSCREEN_CFG_PATH
+#define LOCKSCREEN_CFG_PATH STATS_DIR "/lockscreen.cfg"
+#endif
+#ifndef IV2SH_PATH
+#define IV2SH_PATH "/ebrmain/bin/iv2sh"
+#endif
+#ifndef PROC_ROOT
+#define PROC_ROOT "/proc"
+#endif
+#ifndef FB_DEVICE_PATH
+#define FB_DEVICE_PATH "/dev/fb0"
+#endif
+
+#define DEFAULT_SCREEN_W 758
+#define DEFAULT_SCREEN_H 1024
+#define MAX_SCREEN_DIM 4096
+#define MIN_SCREEN_DIM 200
+#define MAX_COVER_FILE_BYTES (16u * 1024u * 1024u)
+#define MAX_FONT_FILE_BYTES (4u * 1024u * 1024u)
+#define LOCKSCREEN_MIN_THROTTLE_SEC 300
+
+typedef struct {
+    int enabled;
+    int managed;
+    int screen_w;
+    int screen_h;
+} lockscreen_cfg;
+
+static int has_last_sig = 0;
+static uint64_t last_card_sig = 0;
+static int64_t last_sync_mono = 0;
+
+void bs_lockscreen_reset_cache(void)
+{
+    has_last_sig = 0;
+    last_card_sig = 0;
+    last_sync_mono = 0;
+}
+
+static int64_t mono_seconds(void)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+        return (int64_t)ts.tv_sec;
+    return (int64_t)time(NULL);
+}
+
+static int64_t mono_ms(void)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+        return (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
+    return (int64_t)time(NULL) * 1000;
+}
+
+static int mkdir_p(const char *path)
+{
+    if (!path || !*path)
+        return -1;
+    char tmp[512];
+    int n = snprintf(tmp, sizeof(tmp), "%s", path);
+    if (n <= 0 || (size_t)n >= sizeof(tmp))
+        return -1;
+    for (char *p = tmp + 1; *p; ++p) {
+        if (*p == '/') {
+            *p = '\0';
+            if (mkdir(tmp, 0755) != 0 && errno != EEXIST)
+                return -1;
+            *p = '/';
+        }
+    }
+    if (mkdir(tmp, 0755) != 0 && errno != EEXIST)
+        return -1;
+    return 0;
+}
+
+static void read_cfg(lockscreen_cfg *cfg)
+{
+    cfg->enabled = 1; /* Automatic on first install/launch */
+    cfg->managed = 0;
+    cfg->screen_w = 0;
+    cfg->screen_h = 0;
+
+    FILE *f = fopen(LOCKSCREEN_CFG_PATH, "r");
+    if (!f)
+        return;
+    char line[128];
+    while (fgets(line, sizeof(line), f)) {
+        char *eq = strchr(line, '=');
+        if (!eq)
+            continue;
+        *eq = '\0';
+        long val = strtol(eq + 1, NULL, 10);
+        if (strcmp(line, "enabled") == 0)
+            cfg->enabled = val ? 1 : 0;
+        else if (strcmp(line, "managed") == 0)
+            cfg->managed = val ? 1 : 0;
+        else if (strcmp(line, "screen_w") == 0
+                 && val >= MIN_SCREEN_DIM && val <= MAX_SCREEN_DIM)
+            cfg->screen_w = (int)val;
+        else if (strcmp(line, "screen_h") == 0
+                 && val >= MIN_SCREEN_DIM && val <= MAX_SCREEN_DIM)
+            cfg->screen_h = (int)val;
+    }
+    fclose(f);
+}
+
+static int write_cfg(const lockscreen_cfg *cfg)
+{
+    if (mkdir_p(STATS_DIR) != 0)
+        return -1;
+    char tmp[544];
+    int n = snprintf(tmp, sizeof(tmp), "%s.tmp", LOCKSCREEN_CFG_PATH);
+    if (n <= 0 || (size_t)n >= sizeof(tmp))
+        return -1;
+    FILE *f = fopen(tmp, "wb");
+    if (!f)
+        return -1;
+    int ok = fprintf(f, "enabled=%d\nmanaged=%d\nscreen_w=%d\nscreen_h=%d\n",
+                     cfg->enabled ? 1 : 0, cfg->managed ? 1 : 0,
+                     cfg->screen_w, cfg->screen_h) > 0;
+    if (ok && fflush(f) != 0)
+        ok = 0;
+    if (ok)
+        (void)fsync(fileno(f));
+    if (fclose(f) != 0)
+        ok = 0;
+    if (!ok) {
+        unlink(tmp);
+        return -1;
+    }
+    if (rename(tmp, LOCKSCREEN_CFG_PATH) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+int bs_lockscreen_is_enabled(void)
+{
+    lockscreen_cfg cfg;
+    read_cfg(&cfg);
+    return cfg.enabled;
+}
+
+int bs_lockscreen_set_enabled(int enabled)
+{
+    lockscreen_cfg cfg;
+    read_cfg(&cfg);
+    cfg.enabled = enabled ? 1 : 0;
+    return write_cfg(&cfg);
+}
+
+void bs_lockscreen_save_screen_size(int width, int height)
+{
+    if (width < MIN_SCREEN_DIM || height < MIN_SCREEN_DIM
+        || width > MAX_SCREEN_DIM || height > MAX_SCREEN_DIM)
+        return;
+    int pw = width <= height ? width : height;
+    int ph = width <= height ? height : width;
+    lockscreen_cfg cfg;
+    read_cfg(&cfg);
+    if (cfg.screen_w == pw && cfg.screen_h == ph)
+        return;
+    cfg.screen_w = pw;
+    cfg.screen_h = ph;
+    (void)write_cfg(&cfg);
+}
+
+void bs_lockscreen_detect_screen(int *width_out, int *height_out)
+{
+    int pw = 0, ph = 0;
+
+#ifdef __linux__
+    int fd = open(FB_DEVICE_PATH, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        struct fb_var_screeninfo vinfo;
+        memset(&vinfo, 0, sizeof(vinfo));
+        if (ioctl(fd, FBIOGET_VSCREENINFO, &vinfo) == 0
+            && vinfo.xres >= (unsigned)MIN_SCREEN_DIM
+            && vinfo.yres >= (unsigned)MIN_SCREEN_DIM
+            && vinfo.xres <= (unsigned)MAX_SCREEN_DIM
+            && vinfo.yres <= (unsigned)MAX_SCREEN_DIM) {
+            pw = (int)(vinfo.xres <= vinfo.yres ? vinfo.xres : vinfo.yres);
+            ph = (int)(vinfo.xres <= vinfo.yres ? vinfo.yres : vinfo.xres);
+        }
+        close(fd);
+    }
+#endif
+
+    if (pw == 0 || ph == 0) {
+        lockscreen_cfg cfg;
+        read_cfg(&cfg);
+        if (cfg.screen_w >= MIN_SCREEN_DIM && cfg.screen_h >= MIN_SCREEN_DIM) {
+            pw = cfg.screen_w;
+            ph = cfg.screen_h;
+        }
+    }
+
+    if (pw == 0 || ph == 0) {
+        pw = DEFAULT_SCREEN_W;
+        ph = DEFAULT_SCREEN_H;
+    }
+
+    if (width_out)
+        *width_out = pw;
+    if (height_out)
+        *height_out = ph;
+}
+
+static void read_global_cfg_values(char *theme_out, size_t theme_size,
+                                   int *german_out)
+{
+    if (theme_out && theme_size > 0)
+        snprintf(theme_out, theme_size, "Line");
+    if (german_out)
+        *german_out = 0;
+
+    FILE *f = fopen(GLOBAL_CFG_PATH, "r");
+    if (!f)
+        return;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        size_t len = strlen(line);
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+            line[--len] = '\0';
+        if (theme_out && strncmp(line, "theme=", 6) == 0 && line[6] != '\0') {
+            const char *val = line + 6;
+            int safe = 1;
+            for (const char *p = val; *p; ++p) {
+                if (!isalnum((unsigned char)*p) && *p != '_' && *p != '-') {
+                    safe = 0;
+                    break;
+                }
+            }
+            size_t vlen = len - 6;
+            if (safe && vlen > 0 && vlen < theme_size) {
+                memcpy(theme_out, val, vlen);
+                theme_out[vlen] = '\0';
+            }
+        } else if (german_out && strncmp(line, "language=", 9) == 0) {
+            const char *val = line + 9;
+            *german_out = (tolower((unsigned char)val[0]) == 'd'
+                           && tolower((unsigned char)val[1]) == 'e');
+        }
+    }
+    fclose(f);
+}
+
+static int build_lock_paths(char *dir_out, size_t dir_sz,
+                            char *port_out, size_t port_sz,
+                            char *land_out, size_t land_sz,
+                            int *german_out)
+{
+    char theme[64];
+    read_global_cfg_values(theme, sizeof(theme), german_out);
+    int n1 = snprintf(dir_out, dir_sz, "%s/%s", SYSTEM_RESOURCES_DIR, theme);
+    int n2 = snprintf(port_out, port_sz, "%s/taskmgr_lock_background.bmp",
+                      dir_out);
+    int n3 = snprintf(land_out, land_sz,
+                      "%s/taskmgr_lock_background_landscape.bmp", dir_out);
+    if (n1 <= 0 || (size_t)n1 >= dir_sz
+        || n2 <= 0 || (size_t)n2 >= port_sz
+        || n3 <= 0 || (size_t)n3 >= land_sz)
+        return -1;
+    return 0;
+}
+
+static int copy_file_atomic(const char *src, const char *dst)
+{
+    FILE *in = fopen(src, "rb");
+    if (!in)
+        return -1;
+    char tmp[600];
+    int n = snprintf(tmp, sizeof(tmp), "%s.tmp", dst);
+    if (n <= 0 || (size_t)n >= sizeof(tmp)) {
+        fclose(in);
+        return -1;
+    }
+    FILE *out = fopen(tmp, "wb");
+    if (!out) {
+        fclose(in);
+        return -1;
+    }
+    unsigned char buf[16384];
+    int ok = 1;
+    for (;;) {
+        size_t got = fread(buf, 1, sizeof(buf), in);
+        if (got > 0 && fwrite(buf, 1, got, out) != got) {
+            ok = 0;
+            break;
+        }
+        if (got < sizeof(buf)) {
+            if (ferror(in))
+                ok = 0;
+            break;
+        }
+    }
+    fclose(in);
+    if (ok && fflush(out) != 0)
+        ok = 0;
+    if (ok)
+        (void)fsync(fileno(out));
+    if (fclose(out) != 0)
+        ok = 0;
+    if (!ok) {
+        unlink(tmp);
+        return -1;
+    }
+    if (rename(tmp, dst) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+static void backup_if_unmanaged(const char *path, int managed)
+{
+    if (managed || access(path, F_OK) != 0)
+        return;
+    char bak[600];
+    int n = snprintf(bak, sizeof(bak), "%s.beyondstats-orig", path);
+    if (n <= 0 || (size_t)n >= sizeof(bak))
+        return;
+    if (access(bak, F_OK) == 0)
+        return;
+    (void)copy_file_atomic(path, bak);
+}
+
+static void remove_or_restore(const char *path)
+{
+    char tmp[600];
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) < (int)sizeof(tmp))
+        unlink(tmp);
+
+    char bak[600];
+    int n = snprintf(bak, sizeof(bak), "%s.beyondstats-orig", path);
+    if (n > 0 && (size_t)n < sizeof(bak) && access(bak, F_OK) == 0) {
+        if (rename(bak, path) == 0)
+            return;
+    }
+    unlink(path);
+}
+
+static int is_numeric(const char *s)
+{
+    if (!s || !*s)
+        return 0;
+    while (*s) {
+        if (*s < '0' || *s > '9')
+            return 0;
+        ++s;
+    }
+    return 1;
+}
+
+static int find_taskmgr_pid(void)
+{
+    DIR *dir = opendir(PROC_ROOT);
+    if (!dir)
+        return 0;
+    int found = 0;
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        if (!is_numeric(ent->d_name))
+            continue;
+        long pid = strtol(ent->d_name, NULL, 10);
+        if (pid <= 0 || pid > 2147483647L)
+            continue;
+        char path[128];
+        snprintf(path, sizeof(path), PROC_ROOT "/%ld/comm", pid);
+        FILE *f = fopen(path, "r");
+        if (!f)
+            continue;
+        char comm[64];
+        if (fgets(comm, sizeof(comm), f)) {
+            size_t len = strlen(comm);
+            while (len > 0 && (comm[len - 1] == '\n' || comm[len - 1] == '\r'))
+                comm[--len] = '\0';
+            if (strcmp(comm, "taskmgr.app") == 0) {
+                found = (int)pid;
+                fclose(f);
+                break;
+            }
+        }
+        fclose(f);
+    }
+    closedir(dir);
+    return found;
+}
+
+/* Dispatch EVT_CONFIGCHANGED (154) to taskmgr.app via /ebrmain/bin/iv2sh using
+ * double-fork so the daemon never blocks and never leaves a zombie process. */
+static int notify_taskmgr_reload(void)
+{
+    if (access(IV2SH_PATH, X_OK) != 0)
+        return 0;
+    int pid = find_taskmgr_pid();
+    if (pid <= 0)
+        return 0;
+
+    char pid_str[32];
+    snprintf(pid_str, sizeof(pid_str), "%d", pid);
+
+    pid_t child = fork();
+    if (child < 0)
+        return 0;
+    if (child == 0) {
+        pid_t grand = fork();
+        if (grand == 0) {
+            int devnull = open("/dev/null", O_RDWR);
+            if (devnull >= 0) {
+                dup2(devnull, STDIN_FILENO);
+                dup2(devnull, STDOUT_FILENO);
+                dup2(devnull, STDERR_FILENO);
+                if (devnull > STDERR_FILENO)
+                    close(devnull);
+            }
+            char *argv[] = {
+                (char *)"iv2sh",
+                (char *)"SendEventTo",
+                pid_str,
+                (char *)"154",
+                (char *)"0",
+                NULL
+            };
+            execv(IV2SH_PATH, argv);
+            _exit(127);
+        }
+        _exit(0);
+    }
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR)
+        ;
+    return 1;
+}
+
+/* ---- Pure-C grayscale canvas & TrueType/bitmap renderer ---- */
+
+typedef struct {
+    unsigned char *px; /* W * H grayscale (0 = black, 255 = white) */
+    int w;
+    int h;
+} canvas;
+
+typedef struct {
+    unsigned char *data;
+    stbtt_fontinfo info;
+    int ok;
+} tt_font;
+
+static unsigned char *read_bounded_file(const char *path, size_t max_bytes,
+                                        size_t *size_out)
+{
+    if (!path || !*path || !size_out)
+        return NULL;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    struct stat st;
+    if (fstat(fileno(f), &st) != 0 || !S_ISREG(st.st_mode)
+        || st.st_size <= 0 || (uint64_t)st.st_size > max_bytes) {
+        fclose(f);
+        return NULL;
+    }
+    size_t sz = (size_t)st.st_size;
+    unsigned char *buf = (unsigned char *)malloc(sz);
+    if (!buf) {
+        fclose(f);
+        return NULL;
+    }
+    if (fread(buf, 1, sz, f) != sz) {
+        free(buf);
+        fclose(f);
+        return NULL;
+    }
+    fclose(f);
+    *size_out = sz;
+    return buf;
+}
+
+static void load_font_from_candidates(tt_font *font,
+                                      const char *const *paths, size_t count)
+{
+    memset(font, 0, sizeof(*font));
+    for (size_t i = 0; i < count; ++i) {
+        size_t sz = 0;
+        unsigned char *data =
+            read_bounded_file(paths[i], MAX_FONT_FILE_BYTES, &sz);
+        if (!data)
+            continue;
+        int offset = stbtt_GetFontOffsetForIndex(data, 0);
+        if (offset >= 0 && stbtt_InitFont(&font->info, data, offset)) {
+            font->data = data;
+            font->ok = 1;
+            return;
+        }
+        free(data);
+    }
+}
+
+static void free_font(tt_font *font)
+{
+    free(font->data);
+    font->data = NULL;
+    font->ok = 0;
+}
+
+static inline void blend_pixel(canvas *c, int x, int y,
+                               unsigned char gray, unsigned char alpha)
+{
+    if (x < 0 || y < 0 || x >= c->w || y >= c->h || alpha == 0)
+        return;
+    unsigned char *dst = &c->px[(size_t)y * (size_t)c->w + (size_t)x];
+    if (alpha == 255) {
+        *dst = gray;
+    } else {
+        unsigned int inv = 255u - (unsigned int)alpha;
+        *dst = (unsigned char)(((unsigned int)gray * (unsigned int)alpha
+                                + (unsigned int)(*dst) * inv + 127u) / 255u);
+    }
+}
+
+static void fill_rect(canvas *c, int x, int y, int w, int h, unsigned char gray)
+{
+    if (w <= 0 || h <= 0)
+        return;
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = x + w > c->w ? c->w : x + w;
+    int y1 = y + h > c->h ? c->h : y + h;
+    for (int yy = y0; yy < y1; ++yy)
+        memset(c->px + (size_t)yy * (size_t)c->w + (size_t)x0, gray,
+               (size_t)(x1 - x0));
+}
+
+static void draw_rect_outline(canvas *c, int x, int y, int w, int h,
+                              int thick, unsigned char gray)
+{
+    if (w <= 0 || h <= 0 || thick <= 0)
+        return;
+    fill_rect(c, x, y, w, thick, gray);
+    fill_rect(c, x, y + h - thick, w, thick, gray);
+    fill_rect(c, x, y, thick, h, gray);
+    fill_rect(c, x + w - thick, y, thick, h, gray);
+}
+
+/* Crisp anti-aliased rounded rectangle outline on a white canvas. */
+static void draw_round_rect_border(canvas *c, int x, int y, int w, int h,
+                                   int radius, int thick, unsigned char gray)
+{
+    if (w <= 0 || h <= 0 || thick <= 0)
+        return;
+    if (radius <= 0) {
+        draw_rect_outline(c, x, y, w, h, thick, gray);
+        return;
+    }
+    if (radius * 2 > w)
+        radius = w / 2;
+    if (radius * 2 > h)
+        radius = h / 2;
+
+    const double r_out = (double)radius;
+    const double r_in = (double)(radius > thick ? radius - thick : 0);
+
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = x + w > c->w ? c->w : x + w;
+    int y1 = y + h > c->h ? c->h : y + h;
+
+    for (int py = y0; py < y1; ++py) {
+        int dy_top = (y + radius) - py;
+        int dy_bot = py - (y + h - 1 - radius);
+        int cy = dy_top > 0 ? dy_top : (dy_bot > 0 ? dy_bot : 0);
+        if (cy == 0) {
+            /* Middle vertical band: only left and right straight edges. */
+            fill_rect(c, x, py, thick, 1, gray);
+            fill_rect(c, x + w - thick, py, thick, 1, gray);
+            continue;
+        }
+        /* Top/bottom straight band between the two rounded corners. */
+        if (py < y + thick || py >= y + h - thick)
+            fill_rect(c, x + radius, py, w - radius * 2, 1, gray);
+
+        /* Only evaluate distance formula inside the left & right corner boxes. */
+        int bands[2][2] = {
+            { x0, x + radius < x1 ? x + radius : x1 },
+            { x + w - radius > x0 ? x + w - radius : x0, x1 }
+        };
+        for (int b = 0; b < 2; ++b) {
+            for (int px = bands[b][0]; px < bands[b][1]; ++px) {
+                int dx_left = (x + radius) - px;
+                int dx_right = px - (x + w - 1 - radius);
+                int cx = dx_left > 0 ? dx_left : (dx_right > 0 ? dx_right : 0);
+                double dist = sqrt((double)cx * (double)cx
+                                   + (double)cy * (double)cy);
+                if (dist <= r_out + 0.5 && dist >= r_in - 0.5) {
+                    double cov_out = r_out + 0.5 - dist;
+                    double cov_in = dist - (r_in - 0.5);
+                    if (cov_out > 1.0)
+                        cov_out = 1.0;
+                    if (cov_in > 1.0)
+                        cov_in = 1.0;
+                    double cov = cov_out < cov_in ? cov_out : cov_in;
+                    if (cov > 0.0)
+                        blend_pixel(c, px, py, gray,
+                                    (unsigned char)(cov * 255.0 + 0.5));
+                }
+            }
+        }
+    }
+}
+
+/* Decode next UTF-8 codepoint; advances *p. Returns 0 at NUL. */
+static uint32_t utf8_next(const char **p)
+{
+    const unsigned char *s = (const unsigned char *)*p;
+    if (!s || !*s)
+        return 0;
+    unsigned char c0 = s[0];
+    if (c0 < 0x80) {
+        *p += 1;
+        return c0;
+    }
+    if ((c0 & 0xE0) == 0xC0 && (s[1] & 0xC0) == 0x80) {
+        *p += 2;
+        return ((uint32_t)(c0 & 0x1F) << 6) | (uint32_t)(s[1] & 0x3F);
+    }
+    if ((c0 & 0xF0) == 0xE0 && (s[1] & 0xC0) == 0x80 && (s[2] & 0xC0) == 0x80) {
+        *p += 3;
+        return ((uint32_t)(c0 & 0x0F) << 12) | ((uint32_t)(s[1] & 0x3F) << 6)
+             | (uint32_t)(s[2] & 0x3F);
+    }
+    if ((c0 & 0xF8) == 0xF0 && (s[1] & 0xC0) == 0x80
+        && (s[2] & 0xC0) == 0x80 && (s[3] & 0xC0) == 0x80) {
+        *p += 4;
+        return ((uint32_t)(c0 & 0x07) << 18) | ((uint32_t)(s[1] & 0x3F) << 12)
+             | ((uint32_t)(s[2] & 0x3F) << 6) | (uint32_t)(s[3] & 0x3F);
+    }
+    *p += 1;
+    return '?';
+}
+
+/* Tiny 5x7 fallback glyph renderer when no TTF is present (headless host tests). */
+static void draw_fallback_char(canvas *c, int x, int y, int px_size,
+                               uint32_t cp, unsigned char gray)
+{
+    int scale = px_size / 8;
+    if (scale < 1)
+        scale = 1;
+    if (cp == ' ')
+        return;
+    /* Draw a clean geometric block glyph proportional to px_size. */
+    int w = 4 * scale;
+    int h = 6 * scale;
+    draw_rect_outline(c, x, y, w, h, scale, gray);
+}
+
+static int measure_text_width(const tt_font *font, float px_size,
+                              const char *text, size_t max_bytes)
+{
+    if (!text || !*text)
+        return 0;
+    if (!font || !font->ok) {
+        int chars = 0;
+        const char *p = text;
+        const char *end = max_bytes ? text + max_bytes : NULL;
+        while (*p && (!end || p < end)) {
+            (void)utf8_next(&p);
+            ++chars;
+        }
+        int step = (int)(px_size * 0.6f);
+        return chars * (step > 4 ? step : 4);
+    }
+
+    float scale = stbtt_ScaleForPixelHeight(&font->info, px_size);
+    float width = 0.0f;
+    uint32_t prev = 0;
+    const char *p = text;
+    const char *end = max_bytes ? text + max_bytes : NULL;
+    while (*p && (!end || p < end)) {
+        uint32_t cp = utf8_next(&p);
+        if (prev)
+            width += (float)stbtt_GetCodepointKernAdvance(&font->info,
+                                                          (int)prev, (int)cp)
+                   * scale;
+        int adv = 0, lsb = 0;
+        stbtt_GetCodepointHMetrics(&font->info, (int)cp, &adv, &lsb);
+        width += (float)adv * scale;
+        prev = cp;
+    }
+    return (int)ceilf(width);
+}
+
+static void draw_text_line(canvas *c, const tt_font *font, float px_size,
+                           int x, int top_y, const char *text,
+                           unsigned char gray)
+{
+    if (!text || !*text)
+        return;
+    if (!font || !font->ok) {
+        int step = (int)(px_size * 0.6f);
+        if (step < 4)
+            step = 4;
+        const char *p = text;
+        int cur_x = x;
+        while (*p) {
+            uint32_t cp = utf8_next(&p);
+            draw_fallback_char(c, cur_x, top_y, (int)px_size, cp, gray);
+            cur_x += step;
+        }
+        return;
+    }
+
+    float scale = stbtt_ScaleForPixelHeight(&font->info, px_size);
+    int ascent = 0, descent = 0, line_gap = 0;
+    stbtt_GetFontVMetrics(&font->info, &ascent, &descent, &line_gap);
+    float baseline = (float)top_y + (float)ascent * scale;
+
+    float cur_x = (float)x;
+    uint32_t prev = 0;
+    const char *p = text;
+    while (*p) {
+        uint32_t cp = utf8_next(&p);
+        if (prev)
+            cur_x += (float)stbtt_GetCodepointKernAdvance(&font->info,
+                                                          (int)prev, (int)cp)
+                   * scale;
+        int adv = 0, lsb = 0;
+        stbtt_GetCodepointHMetrics(&font->info, (int)cp, &adv, &lsb);
+
+        int ix0 = 0, iy0 = 0, ix1 = 0, iy1 = 0;
+        stbtt_GetCodepointBitmapBoxSubpixel(&font->info, (int)cp, scale, scale,
+                                            0.0f, 0.0f, &ix0, &iy0, &ix1, &iy1);
+        int gw = ix1 - ix0;
+        int gh = iy1 - iy0;
+        if (gw > 0 && gh > 0 && gw <= 512 && gh <= 512) {
+            unsigned char *bmp = (unsigned char *)malloc((size_t)gw * (size_t)gh);
+            if (bmp) {
+                stbtt_MakeCodepointBitmapSubpixel(&font->info, bmp, gw, gh, gw,
+                                                  scale, scale, 0.0f, 0.0f,
+                                                  (int)cp);
+                int gx0 = (int)floorf(cur_x) + ix0;
+                int gy0 = (int)floorf(baseline) + iy0;
+                for (int gy = 0; gy < gh; ++gy) {
+                    for (int gx = 0; gx < gw; ++gx) {
+                        unsigned char a = bmp[(size_t)gy * (size_t)gw + (size_t)gx];
+                        if (a > 0)
+                            blend_pixel(c, gx0 + gx, gy0 + gy, gray, a);
+                    }
+                }
+                free(bmp);
+            }
+        }
+        cur_x += (float)adv * scale;
+        prev = cp;
+    }
+}
+
+/* Word-wrap UTF-8 text into up to max_lines lines fitting within max_w px.
+ * Truncates the final line cleanly with UTF-8 ellipsis "..." if overflowed. */
+static int wrap_text(const tt_font *font, float px_size, const char *src,
+                     int max_w, int max_lines, char lines[][256])
+{
+    if (!src || !*src || max_lines <= 0 || max_w <= 16)
+        return 0;
+
+    int count = 0;
+    const char *p = src;
+    while (*p && count < max_lines) {
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+            ++p;
+        if (!*p)
+            break;
+
+        const char *line_start = p;
+        const char *last_fit = p;
+        const char *last_space = NULL;
+        int overflow = 0;
+
+        while (*p) {
+            if (*p == '\n' || *p == '\r')
+                break;
+            const char *next = p;
+            (void)utf8_next(&next);
+            size_t seg_len = (size_t)(next - line_start);
+            if (seg_len >= 250) {
+                overflow = 1;
+                break;
+            }
+            int w = measure_text_width(font, px_size, line_start, seg_len);
+            if (w > max_w) {
+                overflow = 1;
+                break;
+            }
+            last_fit = next;
+            if (*p == ' ')
+                last_space = p;
+            p = next;
+        }
+
+        const char *cut = last_fit;
+        if (overflow && last_space && last_space > line_start)
+            cut = last_space;
+        if (cut == line_start && *p) {
+            /* Force at least one codepoint so we always make progress. */
+            const char *next = p;
+            (void)utf8_next(&next);
+            cut = next;
+        }
+
+        size_t out_len = (size_t)(cut - line_start);
+        while (out_len > 0 && line_start[out_len - 1] == ' ')
+            --out_len;
+        if (out_len > 250)
+            out_len = 250;
+        memcpy(lines[count], line_start, out_len);
+        lines[count][out_len] = '\0';
+
+        p = cut;
+        while (*p == ' ' || *p == '\t')
+            ++p;
+        if (*p == '\r' || *p == '\n')
+            ++p;
+
+        /* If this is the last line and text remains, append UTF-8 ellipsis. */
+        if (count == max_lines - 1 && *p) {
+            static const char ell[] = "\xE2\x80\xA6"; /* U+2026 */
+            while (out_len > 0) {
+                char probe[256];
+                snprintf(probe, sizeof(probe), "%.*s%s",
+                         (int)out_len, lines[count], ell);
+                if (measure_text_width(font, px_size, probe, 0) <= max_w) {
+                    snprintf(lines[count], 256, "%s", probe);
+                    break;
+                }
+                /* Step back one UTF-8 codepoint */
+                --out_len;
+                while (out_len > 0
+                       && (((unsigned char)lines[count][out_len]) & 0xC0) == 0x80)
+                    --out_len;
+                while (out_len > 0 && lines[count][out_len - 1] == ' ')
+                    --out_len;
+            }
+            if (out_len == 0)
+                snprintf(lines[count], 256, "%s", ell);
+        }
+        ++count;
+    }
+    return count;
+}
+
+static void format_duration_hm(int64_t secs, char *out, size_t out_sz)
+{
+    if (secs <= 0) {
+        snprintf(out, out_sz, "0m");
+        return;
+    }
+    if (secs < 60) {
+        snprintf(out, out_sz, "< 1m");
+        return;
+    }
+    int64_t total_min = (secs + 30) / 60;
+    int64_t hours = total_min / 60;
+    int64_t mins = total_min % 60;
+    if (hours > 0 && mins > 0)
+        snprintf(out, out_sz, "%lldh %lldm",
+                 (long long)hours, (long long)mins);
+    else if (hours > 0)
+        snprintf(out, out_sz, "%lldh", (long long)hours);
+    else
+        snprintf(out, out_sz, "%lldm", (long long)mins);
+}
+
+/* Decode cached cover (JPG/PNG) into grayscale and draw aspect-preserved with
+ * area-averaging box downscale inside (box_x, box_y, box_w, box_h).
+ * Returns 1 if drawn, 0 to fall back to monogram box. */
+static int draw_cover_image(canvas *c, const char *cover_path,
+                            int box_x, int box_y, int box_w, int box_h)
+{
+    if (!cover_path || !*cover_path || box_w <= 4 || box_h <= 4)
+        return 0;
+    size_t fsize = 0;
+    unsigned char *raw =
+        read_bounded_file(cover_path, MAX_COVER_FILE_BYTES, &fsize);
+    if (!raw)
+        return 0;
+
+    int iw = 0, ih = 0, comp = 0;
+    unsigned char *img =
+        stbi_load_from_memory(raw, (int)fsize, &iw, &ih, &comp, 1);
+    free(raw);
+    if (!img || iw <= 0 || ih <= 0) {
+        stbi_image_free(img);
+        return 0;
+    }
+
+    double sx = (double)box_w / (double)iw;
+    double sy = (double)box_h / (double)ih;
+    double sc = sx < sy ? sx : sy;
+    int dw = (int)floor((double)iw * sc + 0.5);
+    int dh = (int)floor((double)ih * sc + 0.5);
+    if (dw < 1)
+        dw = 1;
+    if (dh < 1)
+        dh = 1;
+    if (dw > box_w)
+        dw = box_w;
+    if (dh > box_h)
+        dh = box_h;
+
+    int ox = box_x + (box_w - dw) / 2;
+    int oy = box_y + (box_h - dh) / 2;
+
+    for (int dy = 0; dy < dh; ++dy) {
+        int y0 = (int)floor((double)dy * (double)ih / (double)dh);
+        int y1 = (int)ceil((double)(dy + 1) * (double)ih / (double)dh);
+        if (y0 < 0)
+            y0 = 0;
+        if (y1 > ih)
+            y1 = ih;
+        if (y1 <= y0)
+            y1 = y0 + 1 <= ih ? y0 + 1 : ih;
+
+        for (int dx = 0; dx < dw; ++dx) {
+            int x0 = (int)floor((double)dx * (double)iw / (double)dw);
+            int x1 = (int)ceil((double)(dx + 1) * (double)iw / (double)dw);
+            if (x0 < 0)
+                x0 = 0;
+            if (x1 > iw)
+                x1 = iw;
+            if (x1 <= x0)
+                x1 = x0 + 1 <= iw ? x0 + 1 : iw;
+
+            unsigned long sum = 0;
+            unsigned long cnt = 0;
+            for (int sy_i = y0; sy_i < y1; ++sy_i) {
+                const unsigned char *row = img + (size_t)sy_i * (size_t)iw;
+                for (int sx_i = x0; sx_i < x1; ++sx_i) {
+                    sum += row[sx_i];
+                    ++cnt;
+                }
+            }
+            unsigned char g = cnt ? (unsigned char)(sum / cnt) : 255;
+            blend_pixel(c, ox + dx, oy + dy, g, 255);
+        }
+    }
+
+    draw_rect_outline(c, ox, oy, dw, dh, 1, 0x44);
+    stbi_image_free(img);
+    return 1;
+}
+
+static void draw_cover_monogram(canvas *c, const tt_font *bold,
+                                const char *title,
+                                int box_x, int box_y, int box_w, int box_h)
+{
+    fill_rect(c, box_x, box_y, box_w, box_h, 0xF5);
+    draw_rect_outline(c, box_x, box_y, box_w, box_h, 2, 0x33);
+
+    char initial[8] = "?";
+    if (title && *title) {
+        const char *p = title;
+        while (*p == ' ' || *p == '\t')
+            ++p;
+        if (*p) {
+            const char *next = p;
+            (void)utf8_next(&next);
+            size_t len = (size_t)(next - p);
+            if (len > 0 && len < sizeof(initial)) {
+                memcpy(initial, p, len);
+                initial[len] = '\0';
+                if (len == 1)
+                    initial[0] = (char)toupper((unsigned char)initial[0]);
+            }
+        }
+    }
+    float fsz = (float)box_w * 0.42f;
+    int tw = measure_text_width(bold, fsz, initial, 0);
+    int tx = box_x + (box_w - tw) / 2;
+    int ty = box_y + (box_h - (int)fsz) / 2;
+    draw_text_line(c, bold, fsz, tx, ty, initial, 0x22);
+}
+
+static void write_le16(unsigned char *p, uint16_t v)
+{
+    p[0] = (unsigned char)(v & 0xFFu);
+    p[1] = (unsigned char)((v >> 8) & 0xFFu);
+}
+
+static void write_le32(unsigned char *p, uint32_t v)
+{
+    p[0] = (unsigned char)(v & 0xFFu);
+    p[1] = (unsigned char)((v >> 8) & 0xFFu);
+    p[2] = (unsigned char)((v >> 16) & 0xFFu);
+    p[3] = (unsigned char)((v >> 24) & 0xFFu);
+}
+
+/* Write uncompressed 24-bit Windows BMP atomically via tmp + rename. */
+static int write_bmp24_atomic(const canvas *c, const char *out_path,
+                              size_t *bytes_out)
+{
+    if (!c || !c->px || c->w <= 0 || c->h <= 0 || !out_path || !*out_path)
+        return -1;
+
+    const size_t row_raw = (size_t)c->w * 3u;
+    const size_t row_stride = (row_raw + 3u) & ~3u;
+    const size_t pixel_bytes = row_stride * (size_t)c->h;
+    const size_t total_bytes = 54u + pixel_bytes;
+
+    char tmp[600];
+    int n = snprintf(tmp, sizeof(tmp), "%s.tmp", out_path);
+    if (n <= 0 || (size_t)n >= sizeof(tmp))
+        return -1;
+
+    FILE *f = fopen(tmp, "wb");
+    if (!f)
+        return -1;
+
+    unsigned char hdr[54];
+    memset(hdr, 0, sizeof(hdr));
+    hdr[0] = 'B';
+    hdr[1] = 'M';
+    write_le32(hdr + 2, (uint32_t)total_bytes);
+    write_le32(hdr + 10, 54u);
+    write_le32(hdr + 14, 40u);
+    write_le32(hdr + 18, (uint32_t)c->w);
+    write_le32(hdr + 22, (uint32_t)c->h);
+    write_le16(hdr + 26, 1u);
+    write_le16(hdr + 28, 24u);
+    write_le32(hdr + 34, (uint32_t)pixel_bytes);
+    /* 212 DPI (~8346 px/m) nominal e-ink metadata */
+    write_le32(hdr + 38, 8346u);
+    write_le32(hdr + 42, 8346u);
+
+    unsigned char *row = (unsigned char *)calloc(1, row_stride);
+    if (!row) {
+        fclose(f);
+        unlink(tmp);
+        return -1;
+    }
+
+    int ok = (fwrite(hdr, 1, sizeof(hdr), f) == sizeof(hdr));
+    for (int y = c->h - 1; ok && y >= 0; --y) {
+        const unsigned char *src = c->px + (size_t)y * (size_t)c->w;
+        for (int x = 0; x < c->w; ++x) {
+            /* Snap cleanly to 16-level e-ink grayscale ramp (0, 17, ..., 255). */
+            unsigned char g = (unsigned char)(((unsigned int)src[x] + 8u) / 17u * 17u);
+            row[(size_t)x * 3u + 0u] = g;
+            row[(size_t)x * 3u + 1u] = g;
+            row[(size_t)x * 3u + 2u] = g;
+        }
+        if (fwrite(row, 1, row_stride, f) != row_stride)
+            ok = 0;
+    }
+    free(row);
+
+    if (ok && fflush(f) != 0)
+        ok = 0;
+    if (ok)
+        (void)fsync(fileno(f));
+    if (fclose(f) != 0)
+        ok = 0;
+    if (!ok) {
+        unlink(tmp);
+        return -1;
+    }
+    if (rename(tmp, out_path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    if (bytes_out)
+        *bytes_out = total_bytes;
+    return 0;
+}
+
+int bs_lockscreen_render_card_bmp(const bs_lockscreen_card *card,
+                                  int width, int height,
+                                  const char *out_path,
+                                  size_t *bytes_out)
+{
+    if (!card || !out_path || !*out_path
+        || width < MIN_SCREEN_DIM || height < MIN_SCREEN_DIM
+        || width > MAX_SCREEN_DIM || height > MAX_SCREEN_DIM)
+        return -1;
+
+    canvas c;
+    c.w = width;
+    c.h = height;
+    c.px = (unsigned char *)malloc((size_t)width * (size_t)height);
+    if (!c.px)
+        return -1;
+    memset(c.px, 255, (size_t)width * (size_t)height); /* Pure white background */
+
+    static const char *const bold_fonts[] = {
+        "/ebrmain/fonts/Roboto-Bold.ttf",
+        "/mnt/ext1/system/fonts/Roboto-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"
+    };
+    static const char *const reg_fonts[] = {
+        "/ebrmain/fonts/Roboto-Regular.ttf",
+        "/mnt/ext1/system/fonts/Roboto-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf"
+    };
+    tt_font bold, reg;
+    load_font_from_candidates(&bold, bold_fonts,
+                              sizeof(bold_fonts) / sizeof(bold_fonts[0]));
+    load_font_from_candidates(&reg, reg_fonts,
+                              sizeof(reg_fonts) / sizeof(reg_fonts[0]));
+    const tt_font *f_bold = bold.ok ? &bold : (reg.ok ? &reg : NULL);
+    const tt_font *f_reg = reg.ok ? &reg : f_bold;
+
+    const double short_side = (double)(width < height ? width : height);
+    const double s = short_side / 758.0;
+    const int is_landscape = (width > height);
+
+    const int card_w = (int)floor((double)width * (is_landscape ? 0.70 : 0.88) + 0.5);
+    const int pad = (int)floor(28.0 * s + 0.5);
+    const int col_gap = (int)floor(26.0 * s + 0.5);
+    const int cov_w = (int)floor(148.0 * s + 0.5);
+    const int cov_h = (int)floor(222.0 * s + 0.5);
+    const int text_w = card_w - pad * 2 - cov_w - col_gap;
+
+    const float title_px = (float)(29.0 * s);
+    const float author_px = (float)(21.0 * s);
+    const float label_px = (float)(20.0 * s);
+    const float val_px = (float)(23.0 * s);
+
+    const int title_lh = (int)floor(title_px * 1.24f + 0.5f);
+    const int author_lh = (int)floor(author_px * 1.28f + 0.5f);
+    const int stat_lh = (int)floor(val_px * 1.48f + 0.5f);
+
+    const char *title_str = (card->title && *card->title) ? card->title : "Untitled";
+    const char *author_str = (card->author && *card->author) ? card->author : "";
+
+    char title_lines[3][256];
+    int n_title = wrap_text(f_bold, title_px, title_str, text_w, 3, title_lines);
+    char author_lines[2][256];
+    int n_author = author_str[0]
+        ? wrap_text(f_reg, author_px, author_str, text_w, 2, author_lines)
+        : 0;
+
+    const int gap_title_author = (int)floor(8.0 * s + 0.5);
+    const int gap_before_div = (int)floor(16.0 * s + 0.5);
+    const int gap_after_div = (int)floor(16.0 * s + 0.5);
+    const int gap_stats = (int)floor(8.0 * s + 0.5);
+
+    int text_h = n_title * title_lh;
+    if (n_author > 0)
+        text_h += gap_title_author + n_author * author_lh;
+    text_h += gap_before_div + 2 + gap_after_div + stat_lh + gap_stats + stat_lh;
+
+    const int inner_h = text_h > cov_h ? text_h : cov_h;
+    const int card_h = inner_h + pad * 2;
+    const int card_x = (width - card_w) / 2;
+    const int card_y = (height - card_h) / 2;
+    const int border_thick = (int)floor(2.5 * s + 0.5);
+    const int border_radius = (int)floor(14.0 * s + 0.5);
+
+    /* Crisp white card with pure-black rounded border. */
+    draw_round_rect_border(&c, card_x, card_y, card_w, card_h, border_radius,
+                           border_thick > 2 ? border_thick : 2, 0x00);
+
+    /* Left column: small book cover centered vertically inside card. */
+    const int cov_x = card_x + pad;
+    const int cov_y = card_y + (card_h - cov_h) / 2;
+    if (!draw_cover_image(&c, card->cover_path, cov_x, cov_y, cov_w, cov_h))
+        draw_cover_monogram(&c, f_bold, title_str, cov_x, cov_y, cov_w, cov_h);
+
+    /* Right column: title, author, divider, time read, time remaining. */
+    const int tx = cov_x + cov_w + col_gap;
+    int ty = card_y + (card_h - text_h) / 2;
+
+    for (int i = 0; i < n_title; ++i) {
+        draw_text_line(&c, f_bold, title_px, tx, ty, title_lines[i], 0x00);
+        ty += title_lh;
+    }
+    if (n_author > 0) {
+        ty += gap_title_author;
+        for (int i = 0; i < n_author; ++i) {
+            draw_text_line(&c, f_reg, author_px, tx, ty, author_lines[i], 0x33);
+            ty += author_lh;
+        }
+    }
+
+    ty += gap_before_div;
+    fill_rect(&c, tx, ty, text_w, 2, 0x99);
+    ty += 2 + gap_after_div;
+
+    char read_buf[48];
+    char left_buf[48];
+    format_duration_hm(card->total_seconds, read_buf, sizeof(read_buf));
+    if (card->left_seconds > 0)
+        format_duration_hm(card->left_seconds, left_buf, sizeof(left_buf));
+    else
+        snprintf(left_buf, sizeof(left_buf), "\xE2\x80\x94"); /* em-dash */
+
+    const char *lbl_read = card->german ? "Gelesen" : "Time read";
+    const char *lbl_left = card->german ? "Verbleibend" : "Time left";
+
+    int read_vw = measure_text_width(f_bold, val_px, read_buf, 0);
+    int left_vw = measure_text_width(f_bold, val_px, left_buf, 0);
+
+    int label_y_off = (int)floor((val_px - label_px) * 0.5f + 0.5f);
+    draw_text_line(&c, f_reg, label_px, tx, ty + label_y_off, lbl_read, 0x33);
+    draw_text_line(&c, f_bold, val_px, tx + text_w - read_vw, ty, read_buf, 0x00);
+    ty += stat_lh + gap_stats;
+
+    draw_text_line(&c, f_reg, label_px, tx, ty + label_y_off, lbl_left, 0x33);
+    draw_text_line(&c, f_bold, val_px, tx + text_w - left_vw, ty, left_buf, 0x00);
+
+    int rc = write_bmp24_atomic(&c, out_path, bytes_out);
+    free_font(&bold);
+    free_font(&reg);
+    free(c.px);
+    return rc;
+}
+
+static uint64_t fnv1a_bytes(uint64_t h, const void *data, size_t len)
+{
+    const unsigned char *p = (const unsigned char *)data;
+    for (size_t i = 0; i < len; ++i) {
+        h ^= (uint64_t)p[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static uint64_t compute_card_signature(const bs_lockscreen_card *card,
+                                       int w, int h)
+{
+    uint64_t hval = 14695981039346656037ULL;
+    int64_t read_min = card->total_seconds > 0 ? (card->total_seconds + 30) / 60 : 0;
+    int64_t left_min = card->left_seconds > 0 ? (card->left_seconds + 30) / 60 : -1;
+    hval = fnv1a_bytes(hval, &card->book_id, sizeof(card->book_id));
+    hval = fnv1a_bytes(hval, &read_min, sizeof(read_min));
+    hval = fnv1a_bytes(hval, &left_min, sizeof(left_min));
+    hval = fnv1a_bytes(hval, &card->german, sizeof(card->german));
+    hval = fnv1a_bytes(hval, &w, sizeof(w));
+    hval = fnv1a_bytes(hval, &h, sizeof(h));
+    if (card->title)
+        hval = fnv1a_bytes(hval, card->title, strlen(card->title));
+    if (card->author)
+        hval = fnv1a_bytes(hval, card->author, strlen(card->author));
+    if (card->cover_path && *card->cover_path) {
+        hval = fnv1a_bytes(hval, card->cover_path, strlen(card->cover_path));
+        struct stat st;
+        if (stat(card->cover_path, &st) == 0) {
+            hval = fnv1a_bytes(hval, &st.st_size, sizeof(st.st_size));
+            hval = fnv1a_bytes(hval, &st.st_mtime, sizeof(st.st_mtime));
+        }
+    }
+    return hval;
+}
+
+int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
+                       int force, int notify_taskmgr,
+                       bs_lockscreen_result *result_out)
+{
+    if (result_out)
+        memset(result_out, 0, sizeof(*result_out));
+
+    lockscreen_cfg cfg;
+    read_cfg(&cfg);
+    if (!cfg.enabled)
+        return 0;
+
+    int64_t now_mono = mono_seconds();
+    if (!force && has_last_sig && last_sync_mono > 0
+        && (now_mono - last_sync_mono) < LOCKSCREEN_MIN_THROTTLE_SEC)
+        return 0;
+
+    char dir[512], port_path[560], land_path[560];
+    int german = 0;
+    if (build_lock_paths(dir, sizeof(dir), port_path, sizeof(port_path),
+                         land_path, sizeof(land_path), &german) != 0)
+        return -1;
+
+    bs_context *ctx = NULL;
+    bs_error err;
+    memset(&err, 0, sizeof(err));
+    if (bs_context_open(&ctx, stats_db, explorer_db, &err) != 0)
+        return -1;
+
+    bs_reading_list list;
+    memset(&list, 0, sizeof(list));
+    int load_rc = bs_load_reading_books(ctx, &list, &err);
+    bs_context_close(ctx);
+    if (load_rc != 0)
+        return -1;
+
+    if (list.count == 0) {
+        bs_reading_list_free(&list);
+        return 0;
+    }
+
+    const bs_current_book *top = &list.books[0];
+    int64_t total_secs = (top->book_seconds > 0 ? top->book_seconds : 0)
+                       + (top->prior_seconds > 0 ? top->prior_seconds : 0);
+
+    bs_lockscreen_card card;
+    memset(&card, 0, sizeof(card));
+    card.book_id = top->book_id;
+    card.title = top->title;
+    card.author = top->author;
+    card.cover_path = top->cover_path;
+    card.total_seconds = total_secs;
+    card.left_seconds = top->left_seconds;
+    card.german = german;
+
+    int pw = 0, ph = 0;
+    bs_lockscreen_detect_screen(&pw, &ph);
+    uint64_t sig = compute_card_signature(&card, pw, ph);
+
+    if (!force && has_last_sig && sig == last_card_sig
+        && access(port_path, F_OK) == 0 && access(land_path, F_OK) == 0) {
+        last_sync_mono = now_mono;
+        bs_reading_list_free(&list);
+        return 0;
+    }
+
+    if (mkdir_p(dir) != 0) {
+        bs_reading_list_free(&list);
+        return -1;
+    }
+
+    backup_if_unmanaged(port_path, cfg.managed);
+    backup_if_unmanaged(land_path, cfg.managed);
+
+    int64_t t0 = mono_ms();
+    size_t port_bytes = 0;
+    int rc1 = bs_lockscreen_render_card_bmp(&card, pw, ph, port_path, &port_bytes);
+    int rc2 = (rc1 == 0)
+        ? bs_lockscreen_render_card_bmp(&card, ph, pw, land_path, NULL)
+        : -1;
+    int render_ms = (int)(mono_ms() - t0);
+    bs_reading_list_free(&list);
+
+    if (rc1 != 0 || rc2 != 0)
+        return -1;
+
+    if (!cfg.managed || cfg.screen_w != pw || cfg.screen_h != ph) {
+        cfg.managed = 1;
+        cfg.screen_w = pw;
+        cfg.screen_h = ph;
+        (void)write_cfg(&cfg);
+    }
+
+    has_last_sig = 1;
+    last_card_sig = sig;
+    last_sync_mono = now_mono;
+
+    int notified = notify_taskmgr ? notify_taskmgr_reload() : 0;
+    if (result_out) {
+        result_out->updated = 1;
+        result_out->notified_taskmgr = notified;
+        result_out->width = pw;
+        result_out->height = ph;
+        result_out->render_ms = render_ms;
+        result_out->portrait_bytes = port_bytes;
+    }
+    return 0;
+}
+
+int bs_lockscreen_unload(int notify_taskmgr)
+{
+    lockscreen_cfg cfg;
+    read_cfg(&cfg);
+    cfg.enabled = 0;
+    cfg.managed = 0;
+    int cfg_rc = write_cfg(&cfg);
+
+    char dir[512], port_path[560], land_path[560];
+    if (build_lock_paths(dir, sizeof(dir), port_path, sizeof(port_path),
+                         land_path, sizeof(land_path), NULL) == 0) {
+        remove_or_restore(port_path);
+        remove_or_restore(land_path);
+    }
+
+    bs_lockscreen_reset_cache();
+    if (notify_taskmgr)
+        (void)notify_taskmgr_reload();
+    return cfg_rc;
+}
+
+#ifdef BEYONDSTATS_FUZZ_HOOKS
+void bs_fuzz_lockscreen_render(const unsigned char *data, size_t length)
+{
+    if (!data || length < 8)
+        return;
+    char title[64], author[64];
+    size_t tlen = data[0] % 48;
+    size_t alen = data[1] % 48;
+    if (2 + tlen + alen > length)
+        return;
+    memcpy(title, data + 2, tlen);
+    title[tlen] = '\0';
+    memcpy(author, data + 2 + tlen, alen);
+    author[alen] = '\0';
+
+    const char *cov_path = "/tmp/bs_fuzz_lock_cov.bin";
+    const unsigned char *cov = data + 2 + tlen + alen;
+    size_t cov_len = length - (2 + tlen + alen);
+    if (cov_len > 0) {
+        FILE *f = fopen(cov_path, "wb");
+        if (f) {
+            (void)fwrite(cov, 1, cov_len, f);
+            fclose(f);
+        }
+    } else {
+        cov_path = "";
+    }
+
+    bs_lockscreen_card card;
+    memset(&card, 0, sizeof(card));
+    card.book_id = 1;
+    card.title = title;
+    card.author = author;
+    card.cover_path = cov_path;
+    card.total_seconds = (int64_t)data[0] * 123;
+    card.left_seconds = (data[1] & 1) ? (int64_t)data[1] * 211 : 0;
+    card.german = data[0] & 1;
+
+    (void)bs_lockscreen_render_card_bmp(&card, 320, 420,
+                                        "/tmp/bs_fuzz_lock.bmp", NULL);
+    unlink("/tmp/bs_fuzz_lock.bmp");
+    unlink("/tmp/bs_fuzz_lock_cov.bin");
+}
+#endif

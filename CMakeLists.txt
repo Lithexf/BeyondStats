@@ -22,6 +22,7 @@ pocketbook_add_app(BeyondStats
     src/stats_db.c
     src/stats_model.c
     src/daemon.c
+    src/lockscreen.c
     src/paths.c
     src/file_handler_config.c
     src/autostart.c
@@ -30,6 +31,7 @@ pocketbook_add_app(BeyondStats
     src/bs_validate.c
     vendor/sqlite3.c
     vendor/miniz.c
+    vendor/stb_impl.c
   QRC qt/qml/beyondstats.qrc
 )
 
@@ -52,6 +54,7 @@ add_executable(BeyondStatsInkView
   src/stats_db.c
   src/stats_model.c
   src/daemon.c
+  src/lockscreen.c
   src/paths.c
   src/file_handler_config.c
   src/autostart.c
@@ -60,6 +63,7 @@ add_executable(BeyondStatsInkView
   src/bs_validate.c
   vendor/sqlite3.c
   vendor/miniz.c
+  vendor/stb_impl.c
 )
 set_target_properties(BeyondStatsInkView PROPERTIES
   OUTPUT_NAME "beyondstats-inkview-softfp"
@@ -72,5 +76,5 @@ target_compile_definitions(BeyondStatsInkView PRIVATE
 target_link_libraries(BeyondStatsInkView PRIVATE PocketBook::InkView m pthread dl)
 
 # Keep warnings actionable: third-party amalgamations are not project code.
-set_source_files_properties(vendor/sqlite3.c vendor/miniz.c
+set_source_files_properties(vendor/sqlite3.c vendor/miniz.c vendor/stb_impl.c
   PROPERTIES COMPILE_OPTIONS "-w")

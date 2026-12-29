@@ -11,9 +11,9 @@ SDK_COMMIT := 754e436c7c24b4e2695154e2efffbf7447b4130e
 HARD_FP_IMG := beyondstats-hardfp-builder
 INKVIEW_INCLUDE := third_party/pocketbook-sdk-qt6/sdk/SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local/include
 INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c \
-	  src/daemon.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
+	  src/daemon.c src/lockscreen.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
 	  src/bs_validate.c \
-	  vendor/sqlite3.c vendor/miniz.c
+	  vendor/sqlite3.c vendor/miniz.c vendor/stb_impl.c
 PACKAGE_VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
 PACKAGE_ROOT := build-package/BeyondStats
 PACKAGE_RELEASE := $(PACKAGE_ROOT)/applications/beyondstats/releases/$(PACKAGE_VERSION)
@@ -57,8 +57,12 @@ $(VENDOR_BUILD)/miniz.o: vendor/miniz.c
 	mkdir -p $(VENDOR_BUILD)
 	$(CC) -O2 -std=gnu11 -c vendor/miniz.c -o $@
 
+$(VENDOR_BUILD)/stb_impl.o: vendor/stb_impl.c vendor/stb_image.h vendor/stb_truetype.h
+	mkdir -p $(VENDOR_BUILD)
+	$(CC) -O2 -w -std=gnu11 -Ivendor -c vendor/stb_impl.c -o $@
+
 # ---- Host tests: tracker session logic (no device needed) ----
-test: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o
+test: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl.o
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_tracker test/test_tracker.c \
 	  src/tracker.c src/stats_db.c src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
@@ -68,9 +72,28 @@ test: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o
 	  -DPIDFILE='"/tmp/bs_daemon_test/daemon.pid"' \
 	  -DLEGACY_PIDFILE='"/tmp/bs_daemon_test/legacy.pid"' \
 	  -DPROC_ROOT='"/tmp/bs_daemon_test/proc"' \
-	  -o $(BUILD)/test_daemon test/test_daemon.c src/daemon.c src/tracker.c src/paths.c \
-	  src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	  -DGLOBAL_CFG_PATH='"/tmp/bs_daemon_test/global.cfg"' \
+	  -DSYSTEM_RESOURCES_DIR='"/tmp/bs_daemon_test/resources"' \
+	  -DIV2SH_PATH='"/nonexistent/iv2sh"' \
+	  -DFB_DEVICE_PATH='"/nonexistent/fb0"' \
+	  -o $(BUILD)/test_daemon test/test_daemon.c src/daemon.c src/lockscreen.c \
+	  src/stats_model.c src/stats_db.c src/tracker.c src/paths.c \
+	  src/bs_validate.c $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl.o \
+	  $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/test_daemon
+	$(CC) $(CFLAGS) -Isrc -Ivendor \
+	  -DSTATS_DIR='"/tmp/bs_lockscreen_test/stats"' \
+	  -DCOVER_DIR='"/tmp/bs_lockscreen_test/fw_covers"' \
+	  -DGLOBAL_CFG_PATH='"/tmp/bs_lockscreen_test/global.cfg"' \
+	  -DSYSTEM_RESOURCES_DIR='"/tmp/bs_lockscreen_test/resources"' \
+	  -DPROC_ROOT='"/tmp/bs_lockscreen_test/proc"' \
+	  -DIV2SH_PATH='"/nonexistent/iv2sh"' \
+	  -DFB_DEVICE_PATH='"/nonexistent/fb0"' \
+	  -o $(BUILD)/test_lockscreen test/test_lockscreen.c src/lockscreen.c \
+	  src/stats_model.c src/stats_db.c src/tracker.c src/bs_validate.c \
+	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl.o \
+	  $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	$(RUN_BUILD)/test_lockscreen
 	$(CC) $(CFLAGS) -Isrc -o $(BUILD)/test_file_handler_config \
 	  test/test_file_handler_config.c src/file_handler_config.c
 	$(RUN_BUILD)/test_file_handler_config
@@ -116,12 +139,12 @@ test-asan:
 	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
 
 # Short deterministic mutation smoke for validators, config, and cover parsers.
-fuzz-smoke: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o
+fuzz-smoke: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl.o
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DBEYONDSTATS_FUZZ_HOOKS -Isrc -Ivendor -o $(BUILD)/fuzz_smoke \
 	  test/fuzz/fuzz_smoke.c src/bs_validate.c src/file_handler_config.c \
-	  src/stats_model.c src/tracker.c src/stats_db.c \
-	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	  src/stats_model.c src/lockscreen.c src/tracker.c src/stats_db.c \
+	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/fuzz_smoke
 
 # Full local quality gate (tripwires, host tests, ASan/UBSan, fuzz smoke, shell syntax).

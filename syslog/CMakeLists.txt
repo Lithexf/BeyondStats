@@ -25,6 +25,7 @@ pocketbook_add_app(BeyondStats
     "${ROOT}/src/stats_model.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/daemon.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/telemetry.c"
+    "${ROOT}/src/lockscreen.c"
     "${ROOT}/src/paths.c"
     "${ROOT}/src/file_handler_config.c"
     "${ROOT}/src/autostart.c"
@@ -33,6 +34,7 @@ pocketbook_add_app(BeyondStats
     "${ROOT}/src/bs_validate.c"
     "${ROOT}/vendor/sqlite3.c"
     "${ROOT}/vendor/miniz.c"
+    "${ROOT}/vendor/stb_impl.c"
   QRC "${ROOT}/qt/qml/beyondstats.qrc"
 )
 
@@ -60,6 +62,7 @@ add_executable(BeyondStatsInkView
   "${ROOT}/src/stats_model.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/daemon.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/telemetry.c"
+  "${ROOT}/src/lockscreen.c"
   "${ROOT}/src/paths.c"
   "${ROOT}/src/file_handler_config.c"
   "${ROOT}/src/autostart.c"
@@ -68,6 +71,7 @@ add_executable(BeyondStatsInkView
   "${ROOT}/src/bs_validate.c"
   "${ROOT}/vendor/sqlite3.c"
   "${ROOT}/vendor/miniz.c"
+  "${ROOT}/vendor/stb_impl.c"
 )
 set_target_properties(BeyondStatsInkView PROPERTIES
   OUTPUT_NAME "beyondstats-inkview-softfp"
@@ -84,5 +88,5 @@ target_compile_definitions(BeyondStatsInkView PRIVATE
 )
 target_link_libraries(BeyondStatsInkView PRIVATE PocketBook::InkView m pthread dl)
 
-set_source_files_properties("${ROOT}/vendor/sqlite3.c" "${ROOT}/vendor/miniz.c"
+set_source_files_properties("${ROOT}/vendor/sqlite3.c" "${ROOT}/vendor/miniz.c" "${ROOT}/vendor/stb_impl.c"
   PROPERTIES COMPILE_OPTIONS "-w")

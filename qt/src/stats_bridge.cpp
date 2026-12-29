@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QGuiApplication>
+#include <QScreen>
 #include <QThread>
 #include <QTimer>
 #include <QUrl>
@@ -21,6 +22,7 @@
 
 extern "C" {
 #include "daemon.h"
+#include "lockscreen.h"
 #include "stats_model.h"
 }
 
@@ -114,6 +116,12 @@ StatsBridge::StatsBridge(QObject *parent) : QObject(parent)
         openError_ = lastError_;
     }
     bs_update_read_current(&update_);
+    if (qGuiApp && qGuiApp->primaryScreen()) {
+        const QSize sz = qGuiApp->primaryScreen()->size();
+        bs_lockscreen_save_screen_size(sz.width(), sz.height());
+    }
+    if (bs_lockscreen_is_enabled())
+        (void)bs_lockscreen_sync(stats_db_path(), explorer_db_path(), 0, 1, nullptr);
     inverted_ = isScreenInverted();
     setupDataWatcher();
     inversionTimer_ = new QTimer(this);
@@ -313,6 +321,25 @@ void StatsBridge::rebootDevice()
 bool StatsBridge::inverted() const
 {
     return inverted_;
+}
+
+bool StatsBridge::lockScreenCardEnabled() const
+{
+    return bs_lockscreen_is_enabled() != 0;
+}
+
+void StatsBridge::setLockScreenCardEnabled(bool enabled)
+{
+    if (enabled) {
+        if (bs_lockscreen_set_enabled(1) != 0)
+            std::fprintf(stderr, "beyondstats: could not save lock screen setting\n");
+        else
+            (void)bs_lockscreen_sync(stats_db_path(), explorer_db_path(), 1, 1, nullptr);
+    } else {
+        if (bs_lockscreen_unload(1) != 0)
+            std::fprintf(stderr, "beyondstats: could not unload lock screen card\n");
+    }
+    emit lockScreenCardChanged();
 }
 
 bool StatsBridge::automaticUpdates() const

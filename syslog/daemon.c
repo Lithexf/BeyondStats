@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "daemon.h"
+#include "lockscreen.h"
 #include "telemetry.h"
 #include "tracker.h"
 #include <ctype.h>
@@ -781,6 +782,28 @@ static void wait_for_events(int *wfd, const char *db_base, int pidfd,
     }
 }
 
+static void sync_lockscreen_logged(const char *explorer_path, int force,
+                                   const char *trigger)
+{
+    bs_lockscreen_result res;
+    if (bs_lockscreen_sync(stats_db_path(), explorer_path, force, 1, &res) == 0
+        && res.updated) {
+#ifdef BEYONDSTATS_SYSLOG
+        char data[256];
+        snprintf(data, sizeof(data),
+                 "{\"trigger\":\"%s\",\"width\":%d,\"height\":%d,"
+                 "\"render_ms\":%d,\"portrait_bytes\":%zu,"
+                 "\"notified_taskmgr\":%s}",
+                 trigger ? trigger : "unknown", res.width, res.height,
+                 res.render_ms, res.portrait_bytes,
+                 res.notified_taskmgr ? "true" : "false");
+        bs_telemetry_log("daemon", "lockscreen_updated", NULL, data);
+#else
+        (void)trigger;
+#endif
+    }
+}
+
 int run_daemon(void)
 {
     running = 1;
@@ -985,6 +1008,9 @@ int run_daemon(void)
                             bs_telemetry_log("daemon", "session_resume_after_lock",
                                              NULL, data);
 #endif
+                            sync_lockscreen_logged(t.explorer_path, obs == 1,
+                                                   obs == 1 ? "book_open" : "resume_db");
+                            last_activity_mono = presence_clock_seconds();
                         } else {
                             last_activity_mono =
                                 (loop_boot_delta >= idle_secs) ? mono_now : 0;
@@ -1020,6 +1046,9 @@ int run_daemon(void)
                                              obs == 1 ? "book_open" : "page_turn",
                                              NULL, data);
 #endif
+                            sync_lockscreen_logged(t.explorer_path, obs == 1,
+                                                   obs == 1 ? "book_open" : "page_turn");
+                            last_activity_mono = presence_clock_seconds();
                         } else if (was_active && !t.session_broken
                                    && last_activity_mono > 0
                                    && (mono_now - last_activity_mono)
@@ -1120,6 +1149,9 @@ int run_daemon(void)
 #else
                             (void)act_rc;
 #endif
+                            if (act_rc == 2)
+                                sync_lockscreen_logged(t.explorer_path, 0,
+                                                       "checkpoint");
                         }
                     } else {
                         if (loop_boot_delta >= idle_secs) {
@@ -1174,6 +1206,9 @@ int run_daemon(void)
 #else
                                 (void)act_rc;
 #endif
+                                if (act_rc == 2)
+                                    sync_lockscreen_logged(t.explorer_path, 0,
+                                                           "resume_checkpoint");
                             }
                         }
                     }
@@ -1216,6 +1251,7 @@ int run_daemon(void)
 #endif
                 tracker_flush(&t, present, (int64_t)time(NULL));
                 tracker_clear_active(&t);
+                sync_lockscreen_logged(t.explorer_path, 1, "book_close");
                 was_active = 0;
             }
             last_activity_mono = 0;

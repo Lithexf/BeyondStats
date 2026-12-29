@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "daemon.h"
+#include "lockscreen.h"
 #include "tracker.h"
 #include <ctype.h>
 #include <dirent.h>
@@ -885,7 +886,10 @@ int run_daemon(void)
                         tracker_break_session(&t, present);
                         int obs = tracker_observe(&t, &s, present);
                         if (obs > 0) {
-                            last_activity_mono = mono_now;
+                            (void)bs_lockscreen_sync(stats_db_path(),
+                                                     t.explorer_path,
+                                                     obs == 1, 1, NULL);
+                            last_activity_mono = presence_clock_seconds();
                             wake_anchor = 0;
                         } else {
                             last_activity_mono =
@@ -899,7 +903,10 @@ int run_daemon(void)
                         int obs = tracker_observe(&t, &s, candidate);
                         if (obs > 0) {
                             present = candidate;
-                            last_activity_mono = mono_now;
+                            (void)bs_lockscreen_sync(stats_db_path(),
+                                                     t.explorer_path,
+                                                     obs == 1, 1, NULL);
+                            last_activity_mono = presence_clock_seconds();
                             wake_anchor = 0;
                         } else if (was_active && !t.session_broken
                                    && last_activity_mono > 0
@@ -945,8 +952,11 @@ int run_daemon(void)
                             present += gap;
                             last_activity_mono = mono_now;
                             wake_anchor = 0;
-                            (void)tracker_note_activity(&t, present,
-                                                        (int64_t)time(NULL));
+                            if (tracker_note_activity(&t, present,
+                                                      (int64_t)time(NULL)) == 2)
+                                (void)bs_lockscreen_sync(stats_db_path(),
+                                                         t.explorer_path,
+                                                         0, 1, NULL);
                         }
                     } else {
                         if (loop_boot_delta >= idle_secs) {
@@ -981,8 +991,11 @@ int run_daemon(void)
                                 present += credited;
                                 last_activity_mono = mono_now;
                                 wake_anchor = 0;
-                                (void)tracker_note_activity(&t, present,
-                                                            (int64_t)time(NULL));
+                                if (tracker_note_activity(&t, present,
+                                                          (int64_t)time(NULL)) == 2)
+                                    (void)bs_lockscreen_sync(stats_db_path(),
+                                                             t.explorer_path,
+                                                             0, 1, NULL);
                             }
                         }
                     }
@@ -1008,6 +1021,8 @@ int run_daemon(void)
                 }
                 tracker_flush(&t, present, (int64_t)time(NULL));
                 tracker_clear_active(&t);
+                (void)bs_lockscreen_sync(stats_db_path(), t.explorer_path,
+                                         1, 1, NULL);
                 was_active = 0;
             }
             last_activity_mono = 0;

@@ -466,6 +466,38 @@ Window {
             width: parent.width
             styledFont: FontStyles.BodyLBold
             color: GlobalValues.defaultTextColor
+            text: Tr.t("Sperrbildschirm", "Lock screen")
+        }
+
+        SettingsBitmapTextSwitcher {
+            width: parent.width
+            height: GlobalValues.defaultListItemHeight
+            title: Tr.t("Lesekarte als Sperrbildschirm",
+                        "Reading card on lock screen")
+            switch_value: stats.lockScreenCardEnabled
+            onAction: stats.setLockScreenCardEnabled(!stats.lockScreenCardEnabled)
+        }
+
+        StyledText {
+            width: parent.width
+            styledFont: FontStyles.BodyS
+            color: GlobalValues.defaultDisabledTextColor
+            wrapMode: Text.Wrap
+            text: Tr.t(
+                "Zeigt das aktuelle Buch mit Lesezeit und Restzeit auf dem Sperrbildschirm. Beim Ausschalten wird das Standardbild wiederhergestellt.",
+                "Shows your current book, reading time, and time left on the lock screen. Turning it off restores the default lock screen.")
+        }
+
+        Rectangle {
+            width: parent.width
+            height: GlobalValues.defaultSolidSeparatorThickness
+            color: GlobalValues.defaultBorderColor
+        }
+
+        StyledText {
+            width: parent.width
+            styledFont: FontStyles.BodyLBold
+            color: GlobalValues.defaultTextColor
             text: Tr.t("Updates", "Updates")
         }
 

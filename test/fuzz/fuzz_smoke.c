@@ -1,5 +1,6 @@
 #include "bs_validate.h"
 #include "file_handler_config.h"
+#include "lockscreen.h"
 #include "stats_model.h"
 
 #include <stdint.h>
@@ -98,6 +99,29 @@ int main(void)
                 buffer[i] = (unsigned char)next_random();
         }
         bs_fuzz_cover_parsers(buffer, length);
+    }
+
+    /* Lock-screen BMP renderer & stb_image cover-decode mutation smoke. */
+    for (int iteration = 0; iteration < 32; ++iteration) {
+        size_t length = 16u + (next_random() % (sizeof(buffer) - 16u));
+        for (size_t i = 0; i < length; ++i)
+            buffer[i] = (unsigned char)next_random();
+        if ((iteration & 1) == 0 && length > 20) {
+            /* Seed JPEG/PNG headers inside the cover payload slice. */
+            buffer[0] = 6;
+            buffer[1] = 6;
+            if ((iteration & 2) == 0) {
+                buffer[14] = 0xFF;
+                buffer[15] = 0xD8;
+                buffer[16] = 0xFF;
+            } else {
+                static const unsigned char png_sig[8] = {
+                    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+                };
+                memcpy(buffer + 14, png_sig, sizeof(png_sig));
+            }
+        }
+        bs_fuzz_lockscreen_render(buffer, length);
     }
 
     puts("validation & cover-parser fuzz smoke ok");
