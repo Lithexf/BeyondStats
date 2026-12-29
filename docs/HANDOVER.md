@@ -7,6 +7,20 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f134` live build & E-Ink Lock Screen Reading Card (2026-12-29, `df4c6a1`, `7114df3`, `f634830`)
+
+- **Custom E-Ink Lock Screen Progress Card (`df4c6a1`):**
+  - Added pure-C `src/lockscreen.{h,c}` backed by pinned public-domain `vendor/stb_image.h`, `vendor/stb_truetype.h`, and warning-isolated `vendor/stb_impl.c` (zero extra runtime shared libraries; works identically on softfp, hardfp, host, and ASan/UBSan).
+  - Renders a centered white-background, crisp black-bordered reading progress card (portrait `W×H` + landscape `H×W`, auto-detected via `/dev/fb0` `FBIOGET_VSCREENINFO` with UI-saved fallback) displaying the active book's small 16-level grayscale cover thumbnail (or monogram box), wrapped bold UTF-8 title, author, total reading time (`book_seconds + prior_seconds`), and remaining time from pace (`left_seconds` or `—`), with bilingual EN/DE labels.
+  - Writes atomically (`tmp` → `rename()`) strictly to `/mnt/ext1/system/resources/<theme>/taskmgr_lock_background.bmp` and `_landscape.bmp` (only 2 files ever exist — zero image spam), deduplicates via FNV-1a card signature, backs up any pre-existing user BMP once to `.beyondstats-orig`, and dispatches `EVT_CONFIGCHANGED` (`154`) to `taskmgr.app` via double-fork `/ebrmain/bin/iv2sh` while awake so the lock screen updates live without rebooting (never fired during idle break / suspend).
+  - Wired into `src/daemon.c` & `syslog/daemon.c` (book open/switch, 5-min throttled active checkpoints, book close), Qt Settings (`qt/src/stats_bridge.{h,cpp}`, `qt/qml/main.qml`, `syslog/stats_bridge.cpp`), and InkView Settings (`inkview/main.c`, `syslog/inkview_main.c`). Enabled automatically on first launch; toggling OFF cleanly unloads/restores `.beyondstats-orig` or PocketBook's built-in lock splash while leaving `pb_offlogo.bmp` untouched.
+  - Added `test/test_lockscreen.c` (BMP format, cover/monogram rendering, UTF-8 wrapping, `.beyondstats-orig` backup/restore, zero-spam count, deduplication) and lock-screen mutation fuzzing in `test/fuzz/fuzz_smoke.c`. Passed full `make check` (11 normal + 11 ASan/UBSan `-Werror` host suites, normal + ASan fuzz smoke) and isolated `syslog` ASan/UBSan tests (`88` JSONL lines, `7` `lockscreen_updated` events).
+- **Archive, builds & PB619 deploy (`df4c6a1`, `7114df3`, `f634830`):**
+  - Archived `BeyondStats-f130` to `to_install/archive/BeyondStats-f130/`.
+  - Built & shipped **`BeyondStats-f134`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f134.zip` (SHA-256 `c660f1117b634e5f2004b18dbab8f95b94c18d5cdd6071ee37d034f4f2b34188`).
+  - Built & shipped **`BeyondStats-f135-syslog`** in `to_install/to_syslog/BeyondStats-f135-syslog.zip` (SHA-256 `9d2bcfadd8c059fa17a9f125e05f5788d9e79863670db8c25fff783c38905484`), deployed it to `/media/sallai/PB619/applications/`, verified all checksums on device, and confirmed `system/beyondstats/beyondstats.db` untouched.
+  - Refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f130` live build & sub-10 ms `voluntary_ctxt_switches` page-turn detection (2026-12-29, `0352674`, `bfa052b`, `4619bf8`)
 
 - **19.7-hour PB619 Run 6 validation (`f127-syslog`, 198 JSONL lines, 0 errors):**
