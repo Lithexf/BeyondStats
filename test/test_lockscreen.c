@@ -85,27 +85,38 @@ static void assert_valid_bmp24(const char *path, int exp_w, int exp_h)
     assert((size_t)total == expected_total);
     assert((size_t)st.st_size == expected_total);
 
-    /* Confirm canvas has both pure-white background and black card/text ink. */
-    size_t white_px = 0, dark_px = 0;
+    /* Confirm outer background is exact PocketBook transparent chroma-key
+     * #808040 (BGR 0x40, 0x80, 0x80), top half is 100% transparent (bottom-aligned
+     * card), and card interior has pure white fill + dark ink. */
+    size_t trans_px = 0, top_non_trans = 0, white_px = 0, dark_px = 0;
     unsigned char *buf = (unsigned char *)malloc(row_stride);
     assert(buf != NULL);
-    for (int y = 0; y < exp_h; ++y) {
+    for (int row_from_bot = 0; row_from_bot < exp_h; ++row_from_bot) {
+        int y = exp_h - 1 - row_from_bot; /* BMP rows are stored bottom-up */
         assert(fread(buf, 1, row_stride, f) == row_stride);
         for (int x = 0; x < exp_w; ++x) {
             unsigned char b = buf[(size_t)x * 3u];
             unsigned char g = buf[(size_t)x * 3u + 1u];
             unsigned char r = buf[(size_t)x * 3u + 2u];
-            assert(b == g && g == r); /* Pure e-ink grayscale */
-            if (b == 255)
-                ++white_px;
-            else if (b <= 68)
-                ++dark_px;
+            if (b == 0x40 && g == 0x80 && r == 0x80) {
+                ++trans_px;
+            } else {
+                assert(b == g && g == r); /* Opaque card pixels are pure grayscale */
+                if (y < exp_h / 2)
+                    ++top_non_trans;
+                if (b == 255)
+                    ++white_px;
+                else if (b <= 68)
+                    ++dark_px;
+            }
         }
     }
     free(buf);
     fclose(f);
-    assert(white_px > (size_t)exp_w * (size_t)exp_h / 2);
-    assert(dark_px > 500);
+    assert(trans_px > (size_t)exp_w * (size_t)exp_h / 2);
+    assert(top_non_trans == 0); /* Card sits cleanly in the lower half */
+    assert(white_px > 10000);   /* Solid white card interior */
+    assert(dark_px > 500);      /* Black border + cover + text */
 }
 
 static int count_files_in_dir(const char *path)
@@ -253,9 +264,19 @@ int main(void)
         assert_valid_bmp24(LAND_BMP, 1024, 758);
         assert(access(PORT_ORIG, F_OK) == 0);
 
-        /* Unchanged stats with force=0 must skip rewriting. */
+        /* Unchanged stats with force=0 must skip rewriting -- even across
+         * processes (simulated by resetting in-memory cache). */
         assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH, 0, 0, &res) == 0);
         assert(res.updated == 0);
+        bs_lockscreen_reset_cache();
+        assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH, 0, 0, &res) == 0);
+        assert(res.updated == 0);
+
+        /* Plant a stale .tmp fragment and verify sync sweeps it cleanly. */
+        {
+            FILE *stale = fopen(PORT_BMP ".stale.tmp", "wb");
+            assert(stale != NULL && fclose(stale) == 0);
+        }
 
         /* Repeated forced updates must never create extra/stale files. */
         for (int i = 0; i < 5; ++i) {
@@ -263,6 +284,7 @@ int main(void)
             assert(res.updated == 1);
         }
         /* Strictly 3 files: portrait BMP, landscape BMP, and the 1 orig backup. */
+        assert(access(PORT_BMP ".stale.tmp", F_OK) != 0);
         assert(count_files_in_dir(LINE_DIR) == 3);
 
         /* Unload: must restore USER_ORIGINAL_LOCK_BMP, remove landscape BMP,

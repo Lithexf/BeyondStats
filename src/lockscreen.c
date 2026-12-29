@@ -10,6 +10,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,13 +51,23 @@
 #define MIN_SCREEN_DIM 200
 #define MAX_COVER_FILE_BYTES (16u * 1024u * 1024u)
 #define MAX_FONT_FILE_BYTES (4u * 1024u * 1024u)
-#define LOCKSCREEN_MIN_THROTTLE_SEC 300
+/* Throttle active-reading checkpoint refreshes to at most once per 10 min
+ * (book open/switch and book close still refresh immediately if changed). */
+#define LOCKSCREEN_MIN_THROTTLE_SEC 600
+
+/* PocketBook firmware 6.x exact chroma-key transparency color for
+ * taskmgr_lock_background*.bmp: RGB(128, 128, 64) / #808040. */
+#define PB_TRANSPARENT_R 0x80u
+#define PB_TRANSPARENT_G 0x80u
+#define PB_TRANSPARENT_B 0x40u
 
 typedef struct {
     int enabled;
     int managed;
     int screen_w;
     int screen_h;
+    int has_sig;
+    uint64_t last_sig;
 } lockscreen_cfg;
 
 static int has_last_sig = 0;
@@ -109,10 +120,8 @@ static int mkdir_p(const char *path)
 
 static void read_cfg(lockscreen_cfg *cfg)
 {
+    memset(cfg, 0, sizeof(*cfg));
     cfg->enabled = 1; /* Automatic on first install/launch */
-    cfg->managed = 0;
-    cfg->screen_w = 0;
-    cfg->screen_h = 0;
 
     FILE *f = fopen(LOCKSCREEN_CFG_PATH, "r");
     if (!f)
@@ -123,7 +132,17 @@ static void read_cfg(lockscreen_cfg *cfg)
         if (!eq)
             continue;
         *eq = '\0';
-        long val = strtol(eq + 1, NULL, 10);
+        const char *val_s = eq + 1;
+        if (strcmp(line, "last_sig") == 0) {
+            char *end = NULL;
+            unsigned long long sig = strtoull(val_s, &end, 16);
+            if (end != val_s) {
+                cfg->has_sig = 1;
+                cfg->last_sig = (uint64_t)sig;
+            }
+            continue;
+        }
+        long val = strtol(val_s, NULL, 10);
         if (strcmp(line, "enabled") == 0)
             cfg->enabled = val ? 1 : 0;
         else if (strcmp(line, "managed") == 0)
@@ -152,6 +171,8 @@ static int write_cfg(const lockscreen_cfg *cfg)
     int ok = fprintf(f, "enabled=%d\nmanaged=%d\nscreen_w=%d\nscreen_h=%d\n",
                      cfg->enabled ? 1 : 0, cfg->managed ? 1 : 0,
                      cfg->screen_w, cfg->screen_h) > 0;
+    if (ok && cfg->has_sig)
+        ok = fprintf(f, "last_sig=%016" PRIx64 "\n", cfg->last_sig) > 0;
     if (ok && fflush(f) != 0)
         ok = 0;
     if (ok)
@@ -181,6 +202,10 @@ int bs_lockscreen_set_enabled(int enabled)
     lockscreen_cfg cfg;
     read_cfg(&cfg);
     cfg.enabled = enabled ? 1 : 0;
+    if (!cfg.enabled) {
+        cfg.has_sig = 0;
+        cfg.last_sig = 0;
+    }
     return write_cfg(&cfg);
 }
 
@@ -297,6 +322,28 @@ static int build_lock_paths(char *dir_out, size_t dir_sz,
         || n3 <= 0 || (size_t)n3 >= land_sz)
         return -1;
     return 0;
+}
+
+/* Remove any leftover temporary .tmp files created by interrupted writes so
+ * stale BMP fragments can never accumulate in system/resources/<theme>/. */
+static void sweep_stale_temps(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d)
+        return;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        const char *name = ent->d_name;
+        size_t nlen = strlen(name);
+        if (strncmp(name, "taskmgr_lock_background", 23) == 0
+            && nlen > 4 && strcmp(name + nlen - 4, ".tmp") == 0) {
+            char full[640];
+            int n = snprintf(full, sizeof(full), "%s/%s", dir, name);
+            if (n > 0 && (size_t)n < sizeof(full))
+                unlink(full);
+        }
+    }
+    closedir(d);
 }
 
 static int copy_file_atomic(const char *src, const char *dst)
@@ -468,12 +515,15 @@ static int notify_taskmgr_reload(void)
     return 1;
 }
 
-/* ---- Pure-C grayscale canvas & TrueType/bitmap renderer ---- */
+/* ---- Pure-C transparent-background canvas & TrueType/bitmap renderer ---- */
 
 typedef struct {
-    unsigned char *px; /* W * H grayscale (0 = black, 255 = white) */
+    unsigned char *px;     /* W * H grayscale (0 = black, 255 = white) */
+    unsigned char *opaque; /* W * H mask: 0 = PocketBook transparent #808040, 1 = opaque */
     int w;
     int h;
+    int opaque_y0; /* Bounding rows for fast-pathing transparent outer rows */
+    int opaque_y1;
 } canvas;
 
 typedef struct {
@@ -481,6 +531,14 @@ typedef struct {
     stbtt_fontinfo info;
     int ok;
 } tt_font;
+
+typedef struct {
+    tt_font bold;
+    tt_font reg;
+    unsigned char *cover_px;
+    int cover_w;
+    int cover_h;
+} render_assets;
 
 static unsigned char *read_bounded_file(const char *path, size_t max_bytes,
                                         size_t *size_out)
@@ -539,18 +597,75 @@ static void free_font(tt_font *font)
     font->ok = 0;
 }
 
+static void load_render_assets(render_assets *a, const char *cover_path)
+{
+    memset(a, 0, sizeof(*a));
+    static const char *const bold_fonts[] = {
+        "/ebrmain/fonts/Roboto-Bold.ttf",
+        "/mnt/ext1/system/fonts/Roboto-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"
+    };
+    static const char *const reg_fonts[] = {
+        "/ebrmain/fonts/Roboto-Regular.ttf",
+        "/mnt/ext1/system/fonts/Roboto-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf"
+    };
+    load_font_from_candidates(&a->bold, bold_fonts,
+                              sizeof(bold_fonts) / sizeof(bold_fonts[0]));
+    load_font_from_candidates(&a->reg, reg_fonts,
+                              sizeof(reg_fonts) / sizeof(reg_fonts[0]));
+
+    if (cover_path && *cover_path) {
+        size_t fsize = 0;
+        unsigned char *raw =
+            read_bounded_file(cover_path, MAX_COVER_FILE_BYTES, &fsize);
+        if (raw) {
+            int iw = 0, ih = 0, comp = 0;
+            unsigned char *img =
+                stbi_load_from_memory(raw, (int)fsize, &iw, &ih, &comp, 1);
+            free(raw);
+            if (img && iw > 0 && ih > 0) {
+                a->cover_px = img;
+                a->cover_w = iw;
+                a->cover_h = ih;
+            } else {
+                stbi_image_free(img);
+            }
+        }
+    }
+}
+
+static void free_render_assets(render_assets *a)
+{
+    free_font(&a->bold);
+    free_font(&a->reg);
+    if (a->cover_px) {
+        stbi_image_free(a->cover_px);
+        a->cover_px = NULL;
+    }
+    a->cover_w = 0;
+    a->cover_h = 0;
+}
+
 static inline void blend_pixel(canvas *c, int x, int y,
                                unsigned char gray, unsigned char alpha)
 {
     if (x < 0 || y < 0 || x >= c->w || y >= c->h || alpha == 0)
         return;
-    unsigned char *dst = &c->px[(size_t)y * (size_t)c->w + (size_t)x];
+    size_t idx = (size_t)y * (size_t)c->w + (size_t)x;
+    c->opaque[idx] = 1;
     if (alpha == 255) {
-        *dst = gray;
+        c->px[idx] = gray;
     } else {
         unsigned int inv = 255u - (unsigned int)alpha;
-        *dst = (unsigned char)(((unsigned int)gray * (unsigned int)alpha
-                                + (unsigned int)(*dst) * inv + 127u) / 255u);
+        c->px[idx] = (unsigned char)(((unsigned int)gray * (unsigned int)alpha
+                                      + (unsigned int)c->px[idx] * inv + 127u) / 255u);
     }
 }
 
@@ -562,9 +677,12 @@ static void fill_rect(canvas *c, int x, int y, int w, int h, unsigned char gray)
     int y0 = y < 0 ? 0 : y;
     int x1 = x + w > c->w ? c->w : x + w;
     int y1 = y + h > c->h ? c->h : y + h;
-    for (int yy = y0; yy < y1; ++yy)
-        memset(c->px + (size_t)yy * (size_t)c->w + (size_t)x0, gray,
-               (size_t)(x1 - x0));
+    for (int yy = y0; yy < y1; ++yy) {
+        size_t off = (size_t)yy * (size_t)c->w + (size_t)x0;
+        size_t cnt = (size_t)(x1 - x0);
+        memset(c->px + off, gray, cnt);
+        memset(c->opaque + off, 1, cnt);
+    }
 }
 
 static void draw_rect_outline(canvas *c, int x, int y, int w, int h,
@@ -578,16 +696,19 @@ static void draw_rect_outline(canvas *c, int x, int y, int w, int h,
     fill_rect(c, x + w - thick, y, thick, h, gray);
 }
 
-/* Crisp anti-aliased rounded rectangle outline on a white canvas. */
-static void draw_round_rect_border(canvas *c, int x, int y, int w, int h,
-                                   int radius, int thick, unsigned char gray)
+/* Fill an opaque white rounded card with a crisp black border.
+ * Outer boundary uses a strict binary cutoff so pixels outside the rounded
+ * corners remain exact PocketBook transparent #808040 (zero halo artifacts);
+ * inner border edge anti-aliases smoothly against the white card fill. */
+static void draw_opaque_rounded_card(canvas *c, int x, int y, int w, int h,
+                                     int radius, int thick,
+                                     unsigned char fill_gray,
+                                     unsigned char border_gray)
 {
-    if (w <= 0 || h <= 0 || thick <= 0)
+    if (w <= 0 || h <= 0)
         return;
-    if (radius <= 0) {
-        draw_rect_outline(c, x, y, w, h, thick, gray);
-        return;
-    }
+    if (radius < 0)
+        radius = 0;
     if (radius * 2 > w)
         radius = w / 2;
     if (radius * 2 > h)
@@ -600,22 +721,30 @@ static void draw_round_rect_border(canvas *c, int x, int y, int w, int h,
     int y0 = y < 0 ? 0 : y;
     int x1 = x + w > c->w ? c->w : x + w;
     int y1 = y + h > c->h ? c->h : y + h;
+    c->opaque_y0 = y0;
+    c->opaque_y1 = y1;
 
     for (int py = y0; py < y1; ++py) {
         int dy_top = (y + radius) - py;
         int dy_bot = py - (y + h - 1 - radius);
         int cy = dy_top > 0 ? dy_top : (dy_bot > 0 ? dy_bot : 0);
+
         if (cy == 0) {
-            /* Middle vertical band: only left and right straight edges. */
-            fill_rect(c, x, py, thick, 1, gray);
-            fill_rect(c, x + w - thick, py, thick, 1, gray);
+            /* Middle straight band: full opaque white fill + left/right borders. */
+            fill_rect(c, x, py, w, 1, fill_gray);
+            fill_rect(c, x, py, thick, 1, border_gray);
+            fill_rect(c, x + w - thick, py, thick, 1, border_gray);
             continue;
         }
-        /* Top/bottom straight band between the two rounded corners. */
-        if (py < y + thick || py >= y + h - thick)
-            fill_rect(c, x + radius, py, w - radius * 2, 1, gray);
 
-        /* Only evaluate distance formula inside the left & right corner boxes. */
+        /* Straight center span between the two rounded corners. */
+        if (w > radius * 2) {
+            unsigned char mid_gray =
+                (py < y + thick || py >= y + h - thick) ? border_gray : fill_gray;
+            fill_rect(c, x + radius, py, w - radius * 2, 1, mid_gray);
+        }
+
+        /* Rounded left & right corner regions only. */
         int bands[2][2] = {
             { x0, x + radius < x1 ? x + radius : x1 },
             { x + w - radius > x0 ? x + w - radius : x0, x1 }
@@ -627,17 +756,24 @@ static void draw_round_rect_border(canvas *c, int x, int y, int w, int h,
                 int cx = dx_left > 0 ? dx_left : (dx_right > 0 ? dx_right : 0);
                 double dist = sqrt((double)cx * (double)cx
                                    + (double)cy * (double)cy);
-                if (dist <= r_out + 0.5 && dist >= r_in - 0.5) {
-                    double cov_out = r_out + 0.5 - dist;
-                    double cov_in = dist - (r_in - 0.5);
-                    if (cov_out > 1.0)
-                        cov_out = 1.0;
-                    if (cov_in > 1.0)
-                        cov_in = 1.0;
-                    double cov = cov_out < cov_in ? cov_out : cov_in;
-                    if (cov > 0.0)
-                        blend_pixel(c, px, py, gray,
-                                    (unsigned char)(cov * 255.0 + 0.5));
+                if (dist > r_out)
+                    continue; /* Stay strictly transparent (#808040) outside card */
+                /* Inside outer rounded boundary: always opaque! */
+                size_t idx = (size_t)py * (size_t)c->w + (size_t)px;
+                c->opaque[idx] = 1;
+                if (dist >= r_in + 0.5) {
+                    c->px[idx] = border_gray;
+                } else if (dist <= r_in - 0.5) {
+                    c->px[idx] = fill_gray;
+                } else {
+                    double cov = dist - (r_in - 0.5);
+                    if (cov < 0.0)
+                        cov = 0.0;
+                    if (cov > 1.0)
+                        cov = 1.0;
+                    c->px[idx] = fill_gray;
+                    blend_pixel(c, px, py, border_gray,
+                                (unsigned char)(cov * 255.0 + 0.5));
                 }
             }
         }
@@ -683,10 +819,7 @@ static void draw_fallback_char(canvas *c, int x, int y, int px_size,
         scale = 1;
     if (cp == ' ')
         return;
-    /* Draw a clean geometric block glyph proportional to px_size. */
-    int w = 4 * scale;
-    int h = 6 * scale;
-    draw_rect_outline(c, x, y, w, h, scale, gray);
+    draw_rect_outline(c, x, y, 4 * scale, 6 * scale, scale, gray);
 }
 
 static int measure_text_width(const tt_font *font, float px_size,
@@ -790,8 +923,7 @@ static void draw_text_line(canvas *c, const tt_font *font, float px_size,
     }
 }
 
-/* Word-wrap UTF-8 text into up to max_lines lines fitting within max_w px.
- * Truncates the final line cleanly with UTF-8 ellipsis "..." if overflowed. */
+/* Word-wrap UTF-8 text into up to max_lines lines fitting within max_w px. */
 static int wrap_text(const tt_font *font, float px_size, const char *src,
                      int max_w, int max_lines, char lines[][256])
 {
@@ -836,7 +968,6 @@ static int wrap_text(const tt_font *font, float px_size, const char *src,
         if (overflow && last_space && last_space > line_start)
             cut = last_space;
         if (cut == line_start && *p) {
-            /* Force at least one codepoint so we always make progress. */
             const char *next = p;
             (void)utf8_next(&next);
             cut = next;
@@ -856,7 +987,6 @@ static int wrap_text(const tt_font *font, float px_size, const char *src,
         if (*p == '\r' || *p == '\n')
             ++p;
 
-        /* If this is the last line and text remains, append UTF-8 ellipsis. */
         if (count == max_lines - 1 && *p) {
             static const char ell[] = "\xE2\x80\xA6"; /* U+2026 */
             while (out_len > 0) {
@@ -867,7 +997,6 @@ static int wrap_text(const tt_font *font, float px_size, const char *src,
                     snprintf(lines[count], 256, "%s", probe);
                     break;
                 }
-                /* Step back one UTF-8 codepoint */
                 --out_len;
                 while (out_len > 0
                        && (((unsigned char)lines[count][out_len]) & 0xC0) == 0x80)
@@ -905,28 +1034,12 @@ static void format_duration_hm(int64_t secs, char *out, size_t out_sz)
         snprintf(out, out_sz, "%lldm", (long long)mins);
 }
 
-/* Decode cached cover (JPG/PNG) into grayscale and draw aspect-preserved with
- * area-averaging box downscale inside (box_x, box_y, box_w, box_h).
- * Returns 1 if drawn, 0 to fall back to monogram box. */
-static int draw_cover_image(canvas *c, const char *cover_path,
-                            int box_x, int box_y, int box_w, int box_h)
+static int draw_cover_bitmap(canvas *c, const unsigned char *img,
+                             int iw, int ih,
+                             int box_x, int box_y, int box_w, int box_h)
 {
-    if (!cover_path || !*cover_path || box_w <= 4 || box_h <= 4)
+    if (!img || iw <= 0 || ih <= 0 || box_w <= 4 || box_h <= 4)
         return 0;
-    size_t fsize = 0;
-    unsigned char *raw =
-        read_bounded_file(cover_path, MAX_COVER_FILE_BYTES, &fsize);
-    if (!raw)
-        return 0;
-
-    int iw = 0, ih = 0, comp = 0;
-    unsigned char *img =
-        stbi_load_from_memory(raw, (int)fsize, &iw, &ih, &comp, 1);
-    free(raw);
-    if (!img || iw <= 0 || ih <= 0) {
-        stbi_image_free(img);
-        return 0;
-    }
 
     double sx = (double)box_w / (double)iw;
     double sy = (double)box_h / (double)ih;
@@ -980,7 +1093,6 @@ static int draw_cover_image(canvas *c, const char *cover_path,
     }
 
     draw_rect_outline(c, ox, oy, dw, dh, 1, 0x44);
-    stbi_image_free(img);
     return 1;
 }
 
@@ -1029,11 +1141,14 @@ static void write_le32(unsigned char *p, uint32_t v)
     p[3] = (unsigned char)((v >> 24) & 0xFFu);
 }
 
-/* Write uncompressed 24-bit Windows BMP atomically via tmp + rename. */
+/* Write uncompressed 24-bit Windows BMP atomically via tmp + rename.
+ * Transparent pixels (opaque == 0) emit exact PocketBook #808040 (BGR 40,80,80).
+ * Purely transparent rows above/below the card write a pre-filled row directly. */
 static int write_bmp24_atomic(const canvas *c, const char *out_path,
                               size_t *bytes_out)
 {
-    if (!c || !c->px || c->w <= 0 || c->h <= 0 || !out_path || !*out_path)
+    if (!c || !c->px || !c->opaque || c->w <= 0 || c->h <= 0
+        || !out_path || !*out_path)
         return -1;
 
     const size_t row_raw = (size_t)c->w * 3u;
@@ -1062,30 +1177,50 @@ static int write_bmp24_atomic(const canvas *c, const char *out_path,
     write_le16(hdr + 26, 1u);
     write_le16(hdr + 28, 24u);
     write_le32(hdr + 34, (uint32_t)pixel_bytes);
-    /* 212 DPI (~8346 px/m) nominal e-ink metadata */
     write_le32(hdr + 38, 8346u);
     write_le32(hdr + 42, 8346u);
 
+    unsigned char *trans_row = (unsigned char *)calloc(1, row_stride);
     unsigned char *row = (unsigned char *)calloc(1, row_stride);
-    if (!row) {
+    if (!trans_row || !row) {
+        free(trans_row);
+        free(row);
         fclose(f);
         unlink(tmp);
         return -1;
     }
+    for (int x = 0; x < c->w; ++x) {
+        trans_row[(size_t)x * 3u + 0u] = PB_TRANSPARENT_B;
+        trans_row[(size_t)x * 3u + 1u] = PB_TRANSPARENT_G;
+        trans_row[(size_t)x * 3u + 2u] = PB_TRANSPARENT_R;
+    }
 
     int ok = (fwrite(hdr, 1, sizeof(hdr), f) == sizeof(hdr));
     for (int y = c->h - 1; ok && y >= 0; --y) {
-        const unsigned char *src = c->px + (size_t)y * (size_t)c->w;
+        if (y < c->opaque_y0 || y >= c->opaque_y1) {
+            if (fwrite(trans_row, 1, row_stride, f) != row_stride)
+                ok = 0;
+            continue;
+        }
+        const unsigned char *src_px = c->px + (size_t)y * (size_t)c->w;
+        const unsigned char *src_op = c->opaque + (size_t)y * (size_t)c->w;
         for (int x = 0; x < c->w; ++x) {
-            /* Snap cleanly to 16-level e-ink grayscale ramp (0, 17, ..., 255). */
-            unsigned char g = (unsigned char)(((unsigned int)src[x] + 8u) / 17u * 17u);
-            row[(size_t)x * 3u + 0u] = g;
-            row[(size_t)x * 3u + 1u] = g;
-            row[(size_t)x * 3u + 2u] = g;
+            if (!src_op[x]) {
+                row[(size_t)x * 3u + 0u] = PB_TRANSPARENT_B;
+                row[(size_t)x * 3u + 1u] = PB_TRANSPARENT_G;
+                row[(size_t)x * 3u + 2u] = PB_TRANSPARENT_R;
+            } else {
+                unsigned char g =
+                    (unsigned char)(((unsigned int)src_px[x] + 8u) / 17u * 17u);
+                row[(size_t)x * 3u + 0u] = g;
+                row[(size_t)x * 3u + 1u] = g;
+                row[(size_t)x * 3u + 2u] = g;
+            }
         }
         if (fwrite(row, 1, row_stride, f) != row_stride)
             ok = 0;
     }
+    free(trans_row);
     free(row);
 
     if (ok && fflush(f) != 0)
@@ -1107,67 +1242,55 @@ static int write_bmp24_atomic(const canvas *c, const char *out_path,
     return 0;
 }
 
-int bs_lockscreen_render_card_bmp(const bs_lockscreen_card *card,
-                                  int width, int height,
-                                  const char *out_path,
-                                  size_t *bytes_out)
+static int render_card_with_assets(const bs_lockscreen_card *card,
+                                   const render_assets *assets,
+                                   int width, int height,
+                                   const char *out_path,
+                                   size_t *bytes_out)
 {
-    if (!card || !out_path || !*out_path
+    if (!card || !assets || !out_path || !*out_path
         || width < MIN_SCREEN_DIM || height < MIN_SCREEN_DIM
         || width > MAX_SCREEN_DIM || height > MAX_SCREEN_DIM)
         return -1;
 
+    size_t npix = (size_t)width * (size_t)height;
     canvas c;
     c.w = width;
     c.h = height;
-    c.px = (unsigned char *)malloc((size_t)width * (size_t)height);
-    if (!c.px)
+    c.opaque_y0 = 0;
+    c.opaque_y1 = 0;
+    c.px = (unsigned char *)malloc(npix);
+    c.opaque = (unsigned char *)calloc(1, npix); /* 0 = transparent #808040 */
+    if (!c.px || !c.opaque) {
+        free(c.px);
+        free(c.opaque);
         return -1;
-    memset(c.px, 255, (size_t)width * (size_t)height); /* Pure white background */
+    }
+    memset(c.px, 255, npix);
 
-    static const char *const bold_fonts[] = {
-        "/ebrmain/fonts/Roboto-Bold.ttf",
-        "/mnt/ext1/system/fonts/Roboto-Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-        "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
-        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"
-    };
-    static const char *const reg_fonts[] = {
-        "/ebrmain/fonts/Roboto-Regular.ttf",
-        "/mnt/ext1/system/fonts/Roboto-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
-        "/usr/share/fonts/TTF/DejaVuSans.ttf"
-    };
-    tt_font bold, reg;
-    load_font_from_candidates(&bold, bold_fonts,
-                              sizeof(bold_fonts) / sizeof(bold_fonts[0]));
-    load_font_from_candidates(&reg, reg_fonts,
-                              sizeof(reg_fonts) / sizeof(reg_fonts[0]));
-    const tt_font *f_bold = bold.ok ? &bold : (reg.ok ? &reg : NULL);
-    const tt_font *f_reg = reg.ok ? &reg : f_bold;
+    const tt_font *f_bold = assets->bold.ok ? &assets->bold
+                                            : (assets->reg.ok ? &assets->reg : NULL);
+    const tt_font *f_reg = assets->reg.ok ? &assets->reg : f_bold;
 
     const double short_side = (double)(width < height ? width : height);
     const double s = short_side / 758.0;
     const int is_landscape = (width > height);
 
     const int card_w = (int)floor((double)width * (is_landscape ? 0.70 : 0.88) + 0.5);
-    const int pad = (int)floor(28.0 * s + 0.5);
-    const int col_gap = (int)floor(26.0 * s + 0.5);
-    const int cov_w = (int)floor(148.0 * s + 0.5);
-    const int cov_h = (int)floor(222.0 * s + 0.5);
+    const int pad = (int)floor(26.0 * s + 0.5);
+    const int col_gap = (int)floor(24.0 * s + 0.5);
+    const int cov_w = (int)floor(144.0 * s + 0.5);
+    const int cov_h = (int)floor(216.0 * s + 0.5);
     const int text_w = card_w - pad * 2 - cov_w - col_gap;
 
-    const float title_px = (float)(29.0 * s);
-    const float author_px = (float)(21.0 * s);
-    const float label_px = (float)(20.0 * s);
-    const float val_px = (float)(23.0 * s);
+    const float title_px = (float)(28.0 * s);
+    const float author_px = (float)(20.0 * s);
+    const float label_px = (float)(19.0 * s);
+    const float val_px = (float)(22.0 * s);
 
     const int title_lh = (int)floor(title_px * 1.24f + 0.5f);
     const int author_lh = (int)floor(author_px * 1.28f + 0.5f);
-    const int stat_lh = (int)floor(val_px * 1.48f + 0.5f);
+    const int stat_lh = (int)floor(val_px * 1.46f + 0.5f);
 
     const char *title_str = (card->title && *card->title) ? card->title : "Untitled";
     const char *author_str = (card->author && *card->author) ? card->author : "";
@@ -1180,8 +1303,8 @@ int bs_lockscreen_render_card_bmp(const bs_lockscreen_card *card,
         : 0;
 
     const int gap_title_author = (int)floor(8.0 * s + 0.5);
-    const int gap_before_div = (int)floor(16.0 * s + 0.5);
-    const int gap_after_div = (int)floor(16.0 * s + 0.5);
+    const int gap_before_div = (int)floor(14.0 * s + 0.5);
+    const int gap_after_div = (int)floor(14.0 * s + 0.5);
     const int gap_stats = (int)floor(8.0 * s + 0.5);
 
     int text_h = n_title * title_lh;
@@ -1192,18 +1315,28 @@ int bs_lockscreen_render_card_bmp(const bs_lockscreen_card *card,
     const int inner_h = text_h > cov_h ? text_h : cov_h;
     const int card_h = inner_h + pad * 2;
     const int card_x = (width - card_w) / 2;
-    const int card_y = (height - card_h) / 2;
+    /* Anchor card near the bottom edge with balanced padding (matching the
+     * side margins), leaving the upper portion of the page visible beneath. */
+    const int bottom_pad = (int)floor(46.0 * s + 0.5);
+    int card_y = height - card_h - bottom_pad;
+    if (card_y < 0)
+        card_y = (height - card_h) / 2;
+    if (card_y < 0)
+        card_y = 0;
+
     const int border_thick = (int)floor(2.5 * s + 0.5);
     const int border_radius = (int)floor(14.0 * s + 0.5);
 
-    /* Crisp white card with pure-black rounded border. */
-    draw_round_rect_border(&c, card_x, card_y, card_w, card_h, border_radius,
-                           border_thick > 2 ? border_thick : 2, 0x00);
+    /* Solid white card with crisp black rounded border; everything outside
+     * stays exact PocketBook transparent #808040. */
+    draw_opaque_rounded_card(&c, card_x, card_y, card_w, card_h, border_radius,
+                             border_thick > 2 ? border_thick : 2, 0xFF, 0x00);
 
     /* Left column: small book cover centered vertically inside card. */
     const int cov_x = card_x + pad;
     const int cov_y = card_y + (card_h - cov_h) / 2;
-    if (!draw_cover_image(&c, card->cover_path, cov_x, cov_y, cov_w, cov_h))
+    if (!draw_cover_bitmap(&c, assets->cover_px, assets->cover_w, assets->cover_h,
+                           cov_x, cov_y, cov_w, cov_h))
         draw_cover_monogram(&c, f_bold, title_str, cov_x, cov_y, cov_w, cov_h);
 
     /* Right column: title, author, divider, time read, time remaining. */
@@ -1232,7 +1365,7 @@ int bs_lockscreen_render_card_bmp(const bs_lockscreen_card *card,
     if (card->left_seconds > 0)
         format_duration_hm(card->left_seconds, left_buf, sizeof(left_buf));
     else
-        snprintf(left_buf, sizeof(left_buf), "\xE2\x80\x94"); /* em-dash */
+        snprintf(left_buf, sizeof(left_buf), "\xE2\x80\x94");
 
     const char *lbl_read = card->german ? "Gelesen" : "Time read";
     const char *lbl_left = card->german ? "Verbleibend" : "Time left";
@@ -1249,9 +1382,23 @@ int bs_lockscreen_render_card_bmp(const bs_lockscreen_card *card,
     draw_text_line(&c, f_bold, val_px, tx + text_w - left_vw, ty, left_buf, 0x00);
 
     int rc = write_bmp24_atomic(&c, out_path, bytes_out);
-    free_font(&bold);
-    free_font(&reg);
     free(c.px);
+    free(c.opaque);
+    return rc;
+}
+
+int bs_lockscreen_render_card_bmp(const bs_lockscreen_card *card,
+                                  int width, int height,
+                                  const char *out_path,
+                                  size_t *bytes_out)
+{
+    if (!card || !out_path || !*out_path)
+        return -1;
+    render_assets assets;
+    load_render_assets(&assets, card->cover_path);
+    int rc = render_card_with_assets(card, &assets, width, height,
+                                     out_path, bytes_out);
+    free_render_assets(&assets);
     return rc;
 }
 
@@ -1265,12 +1412,18 @@ static uint64_t fnv1a_bytes(uint64_t h, const void *data, size_t len)
     return h;
 }
 
+/* Bump card layout revision whenever visual geometry changes so upgrades
+ * always refresh existing lockscreen BMPs once even if book stats didn't move. */
+#define LOCKSCREEN_LAYOUT_REV 2u
+
 static uint64_t compute_card_signature(const bs_lockscreen_card *card,
                                        int w, int h)
 {
     uint64_t hval = 14695981039346656037ULL;
+    uint32_t rev = LOCKSCREEN_LAYOUT_REV;
     int64_t read_min = card->total_seconds > 0 ? (card->total_seconds + 30) / 60 : 0;
     int64_t left_min = card->left_seconds > 0 ? (card->left_seconds + 30) / 60 : -1;
+    hval = fnv1a_bytes(hval, &rev, sizeof(rev));
     hval = fnv1a_bytes(hval, &card->book_id, sizeof(card->book_id));
     hval = fnv1a_bytes(hval, &read_min, sizeof(read_min));
     hval = fnv1a_bytes(hval, &left_min, sizeof(left_min));
@@ -1351,8 +1504,12 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
     bs_lockscreen_detect_screen(&pw, &ph);
     uint64_t sig = compute_card_signature(&card, pw, ph);
 
-    if (!force && has_last_sig && sig == last_card_sig
+    const int sig_matches_mem = (has_last_sig && sig == last_card_sig);
+    const int sig_matches_cfg = (cfg.has_sig && sig == cfg.last_sig);
+    if (!force && (sig_matches_mem || sig_matches_cfg)
         && access(port_path, F_OK) == 0 && access(land_path, F_OK) == 0) {
+        has_last_sig = 1;
+        last_card_sig = sig;
         last_sync_mono = now_mono;
         bs_reading_list_free(&list);
         return 0;
@@ -1363,27 +1520,31 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
         return -1;
     }
 
+    sweep_stale_temps(dir);
     backup_if_unmanaged(port_path, cfg.managed);
     backup_if_unmanaged(land_path, cfg.managed);
 
     int64_t t0 = mono_ms();
+    render_assets assets;
+    load_render_assets(&assets, card.cover_path);
     size_t port_bytes = 0;
-    int rc1 = bs_lockscreen_render_card_bmp(&card, pw, ph, port_path, &port_bytes);
+    int rc1 = render_card_with_assets(&card, &assets, pw, ph, port_path, &port_bytes);
     int rc2 = (rc1 == 0)
-        ? bs_lockscreen_render_card_bmp(&card, ph, pw, land_path, NULL)
+        ? render_card_with_assets(&card, &assets, ph, pw, land_path, NULL)
         : -1;
+    free_render_assets(&assets);
     int render_ms = (int)(mono_ms() - t0);
     bs_reading_list_free(&list);
 
     if (rc1 != 0 || rc2 != 0)
         return -1;
 
-    if (!cfg.managed || cfg.screen_w != pw || cfg.screen_h != ph) {
-        cfg.managed = 1;
-        cfg.screen_w = pw;
-        cfg.screen_h = ph;
-        (void)write_cfg(&cfg);
-    }
+    cfg.managed = 1;
+    cfg.screen_w = pw;
+    cfg.screen_h = ph;
+    cfg.has_sig = 1;
+    cfg.last_sig = sig;
+    (void)write_cfg(&cfg);
 
     has_last_sig = 1;
     last_card_sig = sig;
@@ -1407,11 +1568,14 @@ int bs_lockscreen_unload(int notify_taskmgr)
     read_cfg(&cfg);
     cfg.enabled = 0;
     cfg.managed = 0;
+    cfg.has_sig = 0;
+    cfg.last_sig = 0;
     int cfg_rc = write_cfg(&cfg);
 
     char dir[512], port_path[560], land_path[560];
     if (build_lock_paths(dir, sizeof(dir), port_path, sizeof(port_path),
                          land_path, sizeof(land_path), NULL) == 0) {
+        sweep_stale_temps(dir);
         remove_or_restore(port_path);
         remove_or_restore(land_path);
     }
