@@ -232,6 +232,45 @@ static int open_reader_pidfd(int pid)
 
 #define ACTIVE_SAMPLE_SECONDS 1
 #define READER_ACTIVITY_JIFFIES 1
+#define READER_ACTIVITY_VCSW 4
+#define READER_RESUME_VCSW 8
+#define READER_WAKE_VCSW 24
+
+/* Read voluntary_ctxt_switches from PROC_ROOT/<pid>/status. Returns 0 on
+ * success, -1 if unavailable. Detects sub-10 ms page turns (which consume < 1
+ * Linux 100 Hz CPU jiffy) with zero flash I/O and zero extra wakeups. */
+static int read_reader_vcsw(int pid, uint64_t *out)
+{
+    if (pid <= 0 || !out)
+        return -1;
+    char path[128];
+    int n = snprintf(path, sizeof(path), PROC_ROOT "/%d/status", pid);
+    if (n <= 0 || (size_t)n >= sizeof(path))
+        return -1;
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return -1;
+    char line[256];
+    int found = 0;
+    static const char prefix[] = "voluntary_ctxt_switches:";
+    const size_t plen = sizeof(prefix) - 1;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, prefix, plen) == 0) {
+            const char *p = line + plen;
+            while (*p == ' ' || *p == '\t')
+                ++p;
+            char *end = NULL;
+            unsigned long long val = strtoull(p, &end, 10);
+            if (end != p) {
+                *out = (uint64_t)val;
+                found = 1;
+            }
+            break;
+        }
+    }
+    fclose(f);
+    return found ? 0 : -1;
+}
 
 /* Read total CPU ticks (utime + stime, in clock jiffies) consumed by pid from
  * PROC_ROOT/<pid>/stat. Returns 0 on success, -1 if unavailable. Used to
@@ -814,6 +853,8 @@ int run_daemon(void)
     memset(&last_db_sig, 0, sizeof(last_db_sig));
     int has_reader_cpu = 0;
     uint64_t last_reader_cpu = 0;
+    int has_reader_vcsw = 0;
+    uint64_t last_reader_vcsw = 0;
 #ifdef BEYONDSTATS_SYSLOG
     int probed_suspend_env = 0;
     int idle_timeout_suppressed = 0;
@@ -824,10 +865,12 @@ int run_daemon(void)
         snprintf(data, sizeof(data),
                  "{\"inotify_ok\":%s,\"poll_secs\":%d,\"idle_secs\":%lld,"
                  "\"active_sample_secs\":%d,\"cpu_threshold_jiffies\":%d,"
-                 "\"explorer_db\":\"%s\"}",
+                 "\"vcsw_threshold\":%d,\"vcsw_resume_threshold\":%d,"
+                 "\"vcsw_wake_threshold\":%d,\"explorer_db\":\"%s\"}",
                  wfd >= 0 ? "true" : "false", poll_secs,
                  (long long)idle_secs, ACTIVE_SAMPLE_SECONDS,
-                 READER_ACTIVITY_JIFFIES, exp_esc);
+                 READER_ACTIVITY_JIFFIES, READER_ACTIVITY_VCSW,
+                 READER_RESUME_VCSW, READER_WAKE_VCSW, exp_esc);
         bs_telemetry_log("daemon", "daemon_start", NULL, data);
         bs_telemetry_probe_env("daemon", "startup");
     }
@@ -854,12 +897,16 @@ int run_daemon(void)
             pidfd_pid = reader_pid;
             has_reader_cpu = 0;
             last_reader_cpu = 0;
+            has_reader_vcsw = 0;
+            last_reader_vcsw = 0;
             if (reader_pid > 0)
                 pidfd = open_reader_pidfd(reader_pid);
         }
 
         uint64_t cur_reader_cpu = 0;
         uint64_t cpu_delta = 0;
+        uint64_t cur_reader_vcsw = 0;
+        uint64_t vcsw_delta = 0;
         if (active) {
             const int cpu_ok =
                 (read_reader_cpu_jiffies(reader_pid, &cur_reader_cpu) == 0);
@@ -871,6 +918,14 @@ int run_daemon(void)
                     last_reader_cpu = cur_reader_cpu;
                     has_reader_cpu = 1;
                 }
+            }
+            const int vcsw_ok =
+                (read_reader_vcsw(reader_pid, &cur_reader_vcsw) == 0);
+            if (vcsw_ok) {
+                if (has_reader_vcsw && cur_reader_vcsw >= last_reader_vcsw)
+                    vcsw_delta = cur_reader_vcsw - last_reader_vcsw;
+                last_reader_vcsw = cur_reader_vcsw;
+                has_reader_vcsw = 1;
             }
 
             db_fingerprint cur_sig;
@@ -1010,16 +1065,20 @@ int run_daemon(void)
                         if (last_activity_mono > 0 && gap >= idle_secs) {
                             tracker_break_session(&t, present);
 #ifdef BEYONDSTATS_SYSLOG
-                            char data[320];
+                            char data[384];
                             snprintf(data, sizeof(data),
                                      "{\"book_id\":%lld,\"idle_gap_sec\":%lld,"
                                      "\"present_total_sec\":%lld,"
                                      "\"reader_cpu_delta\":%llu,"
+                                     "\"reader_vcsw\":%llu,"
+                                     "\"reader_vcsw_delta\":%llu,"
                                      "\"tmp_lock\":%s,"
                                      "\"trigger\":\"idle_or_lock\"}",
                                      (long long)t.cur_book, (long long)gap,
                                      (long long)present,
                                      (unsigned long long)cpu_delta,
+                                     (unsigned long long)cur_reader_vcsw,
+                                     (unsigned long long)vcsw_delta,
                                      access("/tmp/lock", F_OK) == 0 ? "true" : "false");
                             bs_telemetry_log("daemon", "session_break_idle_lock",
                                              NULL, data);
@@ -1029,7 +1088,8 @@ int run_daemon(void)
                             wake_anchor =
                                 (loop_boot_delta >= idle_secs) ? 1 : 0;
                         } else if (t.cur_book > 0
-                                   && cpu_delta >= READER_ACTIVITY_JIFFIES
+                                   && (cpu_delta >= READER_ACTIVITY_JIFFIES
+                                       || vcsw_delta >= READER_ACTIVITY_VCSW)
                                    && last_activity_mono > 0 && gap > 0) {
                             present += gap;
                             last_activity_mono = mono_now;
@@ -1037,18 +1097,22 @@ int run_daemon(void)
                             int act_rc = tracker_note_activity(
                                 &t, present, (int64_t)time(NULL));
 #ifdef BEYONDSTATS_SYSLOG
-                            char data[384];
+                            char data[448];
                             snprintf(data, sizeof(data),
                                      "{\"book_id\":%lld,\"gap_sec\":%lld,"
                                      "\"credited_sec\":%lld,"
                                      "\"present_total_sec\":%lld,"
                                      "\"reader_cpu_jiffies\":%llu,"
                                      "\"reader_cpu_delta\":%llu,"
+                                     "\"reader_vcsw\":%llu,"
+                                     "\"reader_vcsw_delta\":%llu,"
                                      "\"persisted\":%s,\"tmp_lock\":%s}",
                                      (long long)t.cur_book, (long long)gap,
                                      (long long)gap, (long long)present,
                                      (unsigned long long)cur_reader_cpu,
                                      (unsigned long long)cpu_delta,
+                                     (unsigned long long)cur_reader_vcsw,
+                                     (unsigned long long)vcsw_delta,
                                      act_rc == 2 ? "true" : "false",
                                      access("/tmp/lock", F_OK) == 0 ? "true" : "false");
                             bs_telemetry_log("daemon", "buffered_activity",
@@ -1068,9 +1132,13 @@ int run_daemon(void)
                             }
                             const int wake_housekeeping =
                                 (wake_anchor && last_activity_mono > 0
-                                 && gap <= 2 && cpu_delta < 2);
+                                 && gap <= 2 && cpu_delta < 2
+                                 && vcsw_delta < READER_WAKE_VCSW);
+                            const int reader_resumed =
+                                (cpu_delta >= READER_ACTIVITY_JIFFIES
+                                 || vcsw_delta >= READER_RESUME_VCSW);
                             if (t.cur_book > 0
-                                && cpu_delta >= READER_ACTIVITY_JIFFIES
+                                && reader_resumed
                                 && !wake_housekeeping) {
                                 const int64_t credited =
                                     (last_activity_mono > 0 && gap > 0
@@ -1083,18 +1151,22 @@ int run_daemon(void)
                                 int act_rc = tracker_note_activity(
                                     &t, present, (int64_t)time(NULL));
 #ifdef BEYONDSTATS_SYSLOG
-                                char data[384];
+                                char data[448];
                                 snprintf(data, sizeof(data),
                                          "{\"book_id\":%lld,\"gap_sec\":%lld,"
                                          "\"credited_sec\":%lld,"
                                          "\"present_total_sec\":%lld,"
                                          "\"reader_cpu_jiffies\":%llu,"
                                          "\"reader_cpu_delta\":%llu,"
+                                         "\"reader_vcsw\":%llu,"
+                                         "\"reader_vcsw_delta\":%llu,"
                                          "\"persisted\":%s,\"tmp_lock\":%s}",
                                          (long long)t.cur_book, (long long)gap,
                                          (long long)credited, (long long)present,
                                          (unsigned long long)cur_reader_cpu,
                                          (unsigned long long)cpu_delta,
+                                         (unsigned long long)cur_reader_vcsw,
+                                         (unsigned long long)vcsw_delta,
                                          act_rc == 2 ? "true" : "false",
                                          access("/tmp/lock", F_OK) == 0 ? "true" : "false");
                                 bs_telemetry_log("daemon", "session_resume_buffered",
@@ -1151,19 +1223,22 @@ int run_daemon(void)
             has_db_sig = 0;
             has_reader_cpu = 0;
             last_reader_cpu = 0;
+            has_reader_vcsw = 0;
+            last_reader_vcsw = 0;
         }
 
         if (!running)
             break;
 
+        const int has_reader_proc = has_reader_cpu || has_reader_vcsw;
         int timeout_ms;
         if (wfd < 0) {
             timeout_ms = poll_secs * 1000;
-        } else if (!was_active || (t.session_broken && !has_reader_cpu)) {
-            /* No book open (or idle/locked >= 5 min without proc stat): sleep
-             * indefinitely with zero periodic wakeups until a DB write. */
+        } else if (!was_active || (t.session_broken && !has_reader_proc)) {
+            /* No book open (or idle/locked >= 5 min without proc counters):
+             * sleep indefinitely with zero periodic wakeups until a DB write. */
             timeout_ms = -1;
-        } else if (has_reader_cpu) {
+        } else if (has_reader_proc) {
             timeout_ms = ACTIVE_SAMPLE_SECONDS * 1000;
         } else {
             int64_t elapsed = (last_activity_mono > 0
@@ -1206,9 +1281,10 @@ int run_daemon(void)
             const int is_quiet_timeout =
                 (winfo.reason && strcmp(winfo.reason, "timeout") == 0
                  && suspended_s < 5 && d_boot < 10 && batt_delta == 0
-                 && cpu_delta < READER_ACTIVITY_JIFFIES);
+                 && cpu_delta < READER_ACTIVITY_JIFFIES
+                 && vcsw_delta < READER_ACTIVITY_VCSW);
             if (!is_quiet_timeout || idle_timeout_suppressed >= 30) {
-                char trig_esc[96], data[640];
+                char trig_esc[96], data[704];
                 bs_telemetry_escape(winfo.trigger_file, trig_esc, sizeof(trig_esc));
                 snprintf(data, sizeof(data),
                          "{\"reason\":\"%s\",\"trigger_file\":\"%s\","
@@ -1219,6 +1295,7 @@ int run_daemon(void)
                          "\"battery_delta_pct\":%d,"
                          "\"was_active\":%s,\"session_broken\":%s,"
                          "\"reader_cpu_jiffies\":%llu,"
+                         "\"reader_vcsw\":%llu,\"reader_vcsw_delta\":%llu,"
                          "\"tmp_lock\":%s,\"suppressed_idle_ticks\":%d}",
                          winfo.reason ? winfo.reason : "unknown", trig_esc,
                          winfo.ignored_events, timeout_ms,
@@ -1229,6 +1306,8 @@ int run_daemon(void)
                          batt_delta, was_active ? "true" : "false",
                          t.session_broken ? "true" : "false",
                          (unsigned long long)last_reader_cpu,
+                         (unsigned long long)last_reader_vcsw,
+                         (unsigned long long)vcsw_delta,
                          access("/tmp/lock", F_OK) == 0 ? "true" : "false",
                          idle_timeout_suppressed);
                 bs_telemetry_log("daemon", "wakeup", &after_wake, data);

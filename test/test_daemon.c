@@ -61,6 +61,24 @@ static void write_proc_stat(pid_t pid, unsigned long utime, unsigned long stime)
     assert(fclose(file) == 0);
 }
 
+static void write_proc_status(pid_t pid, unsigned long vcsw)
+{
+    char directory[128];
+    char path[160];
+    snprintf(directory, sizeof(directory), PROC_DIR "/%d", (int)pid);
+    assert(mkdir(directory, 0755) == 0 || errno == EEXIST);
+    snprintf(path, sizeof(path), "%s/status", directory);
+    FILE *file = fopen(path, "wb");
+    assert(file != NULL);
+    fprintf(file,
+            "Name:\teink-reader.app\n"
+            "State:\tS (sleeping)\n"
+            "voluntary_ctxt_switches:\t%lu\n"
+            "nonvoluntary_ctxt_switches:\t5\n",
+            vcsw);
+    assert(fclose(file) == 0);
+}
+
 static void remove_cmdline(pid_t pid)
 {
     char directory[128];
@@ -69,6 +87,8 @@ static void remove_cmdline(pid_t pid)
     snprintf(path, sizeof(path), "%s/cmdline", directory);
     unlink(path);
     snprintf(path, sizeof(path), "%s/stat", directory);
+    unlink(path);
+    snprintf(path, sizeof(path), "%s/status", directory);
     unlink(path);
     snprintf(path, sizeof(path), "%s/exe", directory);
     unlink(path);
@@ -484,6 +504,98 @@ int main(int argc, char **argv)
                                  " ORDER BY start_time DESC LIMIT 1");
         assert(final_page == 76);
 
+        assert(stop_daemon() == 0);
+        int st = 0;
+        assert(waitpid(d, &st, 0) == d);
+        remove_cmdline(d);
+        assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+        unsetenv("BEYONDSTATS_IDLE_SECONDS");
+    }
+
+    /* Test 6: Sub-10 ms page turns (0 CPU jiffies delta, voluntary_ctxt_switches
+     * advancing via /proc/<pid>/status) keep a buffered session alive without
+     * false idle breaks, while tiny background noise (<= 2 vcsw) still breaks
+     * cleanly at idle_secs and >= 8 vcsw resumes. */
+    unlink(STATS_DB_TEST);
+    unlink(STATS_DB_TEST "-wal");
+    unlink(STATS_DB_TEST "-shm");
+    unlink(EXPLORER_DB_TEST);
+    {
+        sqlite3 *exp = NULL;
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        sql_exec(exp,
+                 "CREATE TABLE books_impl (id INTEGER PRIMARY KEY, title TEXT, author TEXT);"
+                 "CREATE TABLE files (book_id INTEGER, storageid INTEGER, fast_hash BLOB);"
+                 "CREATE TABLE books_settings (bookid INTEGER, profileid INTEGER,"
+                 " position TEXT, position_ts INTEGER, cpage INTEGER, npage INTEGER,"
+                 " opentime INTEGER, completed INTEGER, completed_ts INTEGER);");
+        long t0 = (long)time(NULL) - 10;
+        char sql[512];
+        snprintf(sql, sizeof sql,
+                 "INSERT INTO books_impl VALUES (10,'FastPageTurn','Author');"
+                 "INSERT INTO files VALUES (10,1,x'1122');"
+                 "INSERT INTO books_settings VALUES (10,1,'p',%ld,20,300,%ld,0,0);",
+                 t0, t0);
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+
+        assert(setenv("BEYONDSTATS_POLL_SECONDS", "1", 1) == 0);
+        assert(setenv("BEYONDSTATS_IDLE_SECONDS", "3", 1) == 0);
+        write_cmdline_args(MOCK_READER_PID, "/ebrmain/bin/eink-reader.app",
+                           "/mnt/ext1/books/fast.epub");
+        write_proc_stat(MOCK_READER_PID, 448, 0); /* Flat CPU jiffies! */
+        unsigned long vcsw = 1000;
+        write_proc_status(MOCK_READER_PID, vcsw);
+
+        pid_t d = spawn_daemon(argv[0]);
+        wait_for_pidfile();
+        usleep(400 * 1000);
+
+        /* Turn pages for 4.2 s (> 3 s idle_secs) with 0 CPU jiffies delta,
+         * advancing only voluntary_ctxt_switches by +10 per page turn. */
+        for (int i = 0; i < 4; ++i) {
+            usleep(1050 * 1000);
+            vcsw += 10;
+            write_proc_status(MOCK_READER_PID, vcsw);
+        }
+        usleep(400 * 1000);
+
+        /* Now sit idle with only tiny background noise (+1 vcsw/sec, below
+         * READER_ACTIVITY_VCSW = 4): must STILL break cleanly at 3 s! */
+        for (int i = 0; i < 4; ++i) {
+            usleep(950 * 1000);
+            vcsw += 1;
+            write_proc_status(MOCK_READER_PID, vcsw);
+        }
+        long rows_after_break = sql_q1(STATS_DB_TEST,
+                                       "SELECT COUNT(*) FROM sessions WHERE book_id=10");
+        long active_after_break = sql_q1(STATS_DB_TEST,
+                                         "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+                                         " WHERE book_id=10");
+        assert(rows_after_break == 1);
+        assert(active_after_break >= 3 && active_after_break <= 6);
+
+        /* Tiny +2 vcsw noise while broken must NOT resume a phantom session. */
+        vcsw += 2;
+        write_proc_status(MOCK_READER_PID, vcsw);
+        usleep(1300 * 1000);
+        assert(sql_q1(STATS_DB_TEST,
+                      "SELECT COUNT(*) FROM sessions WHERE book_id=10") == 1);
+
+        /* Real sub-10 ms page turn (+12 vcsw, still 0 CPU jiffies) resumes! */
+        vcsw += 12;
+        write_proc_status(MOCK_READER_PID, vcsw);
+        long rows_after_resume = 0;
+        for (int i = 0; i < 30; ++i) {
+            rows_after_resume = sql_q1(STATS_DB_TEST,
+                                       "SELECT COUNT(*) FROM sessions WHERE book_id=10");
+            if (rows_after_resume >= 2)
+                break;
+            usleep(150 * 1000);
+        }
+        assert(rows_after_resume == 2);
+
+        remove_cmdline(MOCK_READER_PID);
         assert(stop_daemon() == 0);
         int st = 0;
         assert(waitpid(d, &st, 0) == d);
