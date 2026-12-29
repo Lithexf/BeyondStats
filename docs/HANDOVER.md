@@ -7,6 +7,21 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f138` live build — Transparent Bottom-Aligned Lock Screen Card & Battery Polish (2026-12-29, `5af2b95`, `25f3742`, `9de84da`)
+
+- **Transparent `#808040` overlay + bottom alignment (`5af2b95`):**
+  - Updated `src/lockscreen.c` to fill everything outside the rounded card with PocketBook's exact chroma-key transparency color (`RGB 128,128,64` / `#808040`, BGR `0x40,0x80,0x80`) using a strict binary outer edge (zero halo artifacts) and solid white `#FFFFFF` fill strictly inside the card, so the last-read page stays visible underneath.
+  - Anchored the card to the bottom edge with balanced padding (`~46 px` scaled, matching left/right margins), leaving the upper ~70% of the page visible.
+- **Battery & zero-BMP-buildup hardening (`5af2b95`):**
+  - Persisted `last_sig` (with `LOCKSCREEN_LAYOUT_REV = 2`) in `system/beyondstats/lockscreen.cfg` so `daemon`, Qt, and InkView share deduplication across processes (eliminating duplicate startup renders observed on PB619 `f135-syslog`).
+  - Shared decoded cover bitmap & loaded TrueType fonts once across portrait + landscape renders, fast-pathed all transparent outer rows above/below the card via a prefilled row buffer (~30% faster render), increased active-reading checkpoint throttle to `600 s` (10 min; book open/switch and book close remain immediate), and added `sweep_stale_temps()` on sync/unload so partial `.tmp` fragments never accumulate.
+  - Expanded `test/test_lockscreen.c` to verify exact `#808040` chroma-key outer pixels, 100% transparent upper half, cross-process `last_sig` deduplication, and stale `.tmp` cleanup. Full `make check` and isolated `syslog` ASan/UBSan tests passed.
+- **Archive & builds (`5af2b95`, `25f3742`, `9de84da`):**
+  - Archived `BeyondStats-f134` to `to_install/archive/BeyondStats-f134/`.
+  - Built & shipped **`BeyondStats-f138`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f138.zip` (SHA-256 `b1f6a552579b3190761d97a1182358769957ba8a5b69d9a429da91bec655599c`).
+  - Built & shipped **`BeyondStats-f139-syslog`** in `to_install/to_syslog/BeyondStats-f139-syslog.zip` (SHA-256 `6413d05d1c5cbe4d1b0bcab7bc13546f1163cb3202d79c646a2c77dbaf7c017a`).
+  - Refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f134` live build & E-Ink Lock Screen Reading Card (2026-12-29, `df4c6a1`, `7114df3`, `f634830`)
 
 - **Custom E-Ink Lock Screen Progress Card (`df4c6a1`):**
