@@ -7,6 +7,17 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f142` live build — Overview Book Summary Cleanup (2026-12-29, `3605f08`, `d2d0d0e`, `f959c07`)
+
+- **Overview UI cleanup (`3605f08`):**
+  - Removed the redundant `tracked · ~prior` / `Estimated from reading speed` breakdown line under `Read:` in `qt/qml/OverviewTab.qml`, `inkview/main.c`, and `syslog/inkview_main.c` (total `Read:` time continues to include the prior estimate).
+  - Updated the remaining-time line from `About Xh Ym` (`Noch ca. Xh Ym`) to **`Until end: about Xh Ym`** (`Bis Ende: ca. Xh Ym`) across Qt and InkView.
+- **Archive, builds & PB619 deploy (`3605f08`, `d2d0d0e`, `f959c07`):**
+  - Archived `BeyondStats-f138` to `to_install/archive/BeyondStats-f138/`.
+  - Built & shipped **`BeyondStats-f142`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f142.zip` (SHA-256 `0a87fe0b9255832c894d0f1a1d42cd1965602b2ae47afabda80f0b2602e88c28`).
+  - Built & shipped **`BeyondStats-f143-syslog`** in `to_install/to_syslog/BeyondStats-f143-syslog.zip` (SHA-256 `7850885fdd14f76a2ce633baef2008bdaf63f03f7558b5c204e3130b0d804aff`) and deployed it to `/media/sallai/PB619/applications/` with all checksums verified and `beyondstats.db` untouched.
+  - Refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f138` live build — Transparent Bottom-Aligned Lock Screen Card & Battery Polish (2026-12-29, `5af2b95`, `25f3742`, `9de84da`)
 
 - **Transparent `#808040` overlay + bottom alignment (`5af2b95`):**
