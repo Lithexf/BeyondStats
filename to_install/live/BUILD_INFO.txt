@@ -1,6 +1,6 @@
-Release: BeyondStats-f130
-Build commit: 0352674
-Version in manifest/current: f130
-Version rationale: Built from commit 130 (Fork + 130). App display name remains BeyondStats.
-Package ZIP: BeyondStats-f130.zip
-Package ZIP SHA-256: b671f8872b1662b1eb5e978b5d33d717465bc990059d781145b9502ce0e78bbf
+Release: BeyondStats-f134
+Build commit: df4c6a1
+Version in manifest/current: f134
+Version rationale: Built from commit 134 (Fork + 134). App display name remains BeyondStats.
+Package ZIP: BeyondStats-f134.zip
+Package ZIP SHA-256: c660f1117b634e5f2004b18dbab8f95b94c18d5cdd6071ee37d034f4f2b34188
