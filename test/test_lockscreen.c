@@ -176,6 +176,7 @@ int main(void)
         card.title = "Is It Wrong to Try to Pick Up Girls in a Dungeon? — Vol. 02 (Árvíztűrő)";
         card.author = "Fujino Ōmori";
         card.cover_path = sample_cover;
+        card.today_seconds = 54 * 60;
         card.total_seconds = 4 * 3600 + 20 * 60;
         card.left_seconds = 6 * 3600 + 15 * 60;
         card.german = 0;

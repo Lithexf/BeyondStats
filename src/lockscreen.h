@@ -13,6 +13,7 @@ typedef struct {
     const char *title;
     const char *author;
     const char *cover_path;
+    int64_t today_seconds; /* reading time for this book today */
     int64_t total_seconds; /* book_seconds + prior_seconds */
     int64_t left_seconds;  /* <= 0 when pace is unknown */
     int german;            /* 1 = German labels, 0 = English */

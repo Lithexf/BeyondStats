@@ -1283,14 +1283,13 @@ static int render_card_with_assets(const bs_lockscreen_card *card,
     const int cov_h = (int)floor(216.0 * s + 0.5);
     const int text_w = card_w - pad * 2 - cov_w - col_gap;
 
-    const float title_px = (float)(28.0 * s);
-    const float author_px = (float)(20.0 * s);
-    const float label_px = (float)(19.0 * s);
-    const float val_px = (float)(22.0 * s);
+    const float title_px = (float)(27.0 * s);
+    const float author_px = (float)(19.5 * s);
+    const float stat_px = (float)(21.0 * s);
 
     const int title_lh = (int)floor(title_px * 1.24f + 0.5f);
     const int author_lh = (int)floor(author_px * 1.28f + 0.5f);
-    const int stat_lh = (int)floor(val_px * 1.46f + 0.5f);
+    const int stat_lh = (int)floor(stat_px * 1.38f + 0.5f);
 
     const char *title_str = (card->title && *card->title) ? card->title : "Untitled";
     const char *author_str = (card->author && *card->author) ? card->author : "";
@@ -1302,15 +1301,16 @@ static int render_card_with_assets(const bs_lockscreen_card *card,
         ? wrap_text(f_reg, author_px, author_str, text_w, 2, author_lines)
         : 0;
 
-    const int gap_title_author = (int)floor(8.0 * s + 0.5);
-    const int gap_before_div = (int)floor(14.0 * s + 0.5);
-    const int gap_after_div = (int)floor(14.0 * s + 0.5);
-    const int gap_stats = (int)floor(8.0 * s + 0.5);
+    const int gap_title_author = (int)floor(7.0 * s + 0.5);
+    const int gap_before_div = (int)floor(12.0 * s + 0.5);
+    const int gap_after_div = (int)floor(12.0 * s + 0.5);
+    const int gap_stats = (int)floor(6.0 * s + 0.5);
 
     int text_h = n_title * title_lh;
     if (n_author > 0)
         text_h += gap_title_author + n_author * author_lh;
-    text_h += gap_before_div + 2 + gap_after_div + stat_lh + gap_stats + stat_lh;
+    text_h += gap_before_div + 2 + gap_after_div
+            + stat_lh * 3 + gap_stats * 2;
 
     const int inner_h = text_h > cov_h ? text_h : cov_h;
     const int card_h = inner_h + pad * 2;
@@ -1359,27 +1359,34 @@ static int render_card_with_assets(const bs_lockscreen_card *card,
     fill_rect(&c, tx, ty, text_w, 2, 0x99);
     ty += 2 + gap_after_div;
 
+    char today_buf[48];
     char read_buf[48];
     char left_buf[48];
+    format_duration_hm(card->today_seconds, today_buf, sizeof(today_buf));
     format_duration_hm(card->total_seconds, read_buf, sizeof(read_buf));
     if (card->left_seconds > 0)
         format_duration_hm(card->left_seconds, left_buf, sizeof(left_buf));
     else
         snprintf(left_buf, sizeof(left_buf), "\xE2\x80\x94");
 
+    const char *lbl_today = card->german ? "Heute gelesen" : "Read today";
     const char *lbl_read = card->german ? "Gelesen" : "Time read";
     const char *lbl_left = card->german ? "Verbleibend" : "Time left";
 
-    int read_vw = measure_text_width(f_bold, val_px, read_buf, 0);
-    int left_vw = measure_text_width(f_bold, val_px, left_buf, 0);
+    int today_vw = measure_text_width(f_bold, stat_px, today_buf, 0);
+    int read_vw = measure_text_width(f_bold, stat_px, read_buf, 0);
+    int left_vw = measure_text_width(f_bold, stat_px, left_buf, 0);
 
-    int label_y_off = (int)floor((val_px - label_px) * 0.5f + 0.5f);
-    draw_text_line(&c, f_reg, label_px, tx, ty + label_y_off, lbl_read, 0x33);
-    draw_text_line(&c, f_bold, val_px, tx + text_w - read_vw, ty, read_buf, 0x00);
+    draw_text_line(&c, f_bold, stat_px, tx, ty, lbl_today, 0x00);
+    draw_text_line(&c, f_bold, stat_px, tx + text_w - today_vw, ty, today_buf, 0x00);
     ty += stat_lh + gap_stats;
 
-    draw_text_line(&c, f_reg, label_px, tx, ty + label_y_off, lbl_left, 0x33);
-    draw_text_line(&c, f_bold, val_px, tx + text_w - left_vw, ty, left_buf, 0x00);
+    draw_text_line(&c, f_bold, stat_px, tx, ty, lbl_read, 0x00);
+    draw_text_line(&c, f_bold, stat_px, tx + text_w - read_vw, ty, read_buf, 0x00);
+    ty += stat_lh + gap_stats;
+
+    draw_text_line(&c, f_bold, stat_px, tx, ty, lbl_left, 0x00);
+    draw_text_line(&c, f_bold, stat_px, tx + text_w - left_vw, ty, left_buf, 0x00);
 
     int rc = write_bmp24_atomic(&c, out_path, bytes_out);
     free(c.px);
@@ -1414,17 +1421,19 @@ static uint64_t fnv1a_bytes(uint64_t h, const void *data, size_t len)
 
 /* Bump card layout revision whenever visual geometry changes so upgrades
  * always refresh existing lockscreen BMPs once even if book stats didn't move. */
-#define LOCKSCREEN_LAYOUT_REV 2u
+#define LOCKSCREEN_LAYOUT_REV 3u
 
 static uint64_t compute_card_signature(const bs_lockscreen_card *card,
                                        int w, int h)
 {
     uint64_t hval = 14695981039346656037ULL;
     uint32_t rev = LOCKSCREEN_LAYOUT_REV;
+    int64_t today_min = card->today_seconds > 0 ? (card->today_seconds + 30) / 60 : 0;
     int64_t read_min = card->total_seconds > 0 ? (card->total_seconds + 30) / 60 : 0;
     int64_t left_min = card->left_seconds > 0 ? (card->left_seconds + 30) / 60 : -1;
     hval = fnv1a_bytes(hval, &rev, sizeof(rev));
     hval = fnv1a_bytes(hval, &card->book_id, sizeof(card->book_id));
+    hval = fnv1a_bytes(hval, &today_min, sizeof(today_min));
     hval = fnv1a_bytes(hval, &read_min, sizeof(read_min));
     hval = fnv1a_bytes(hval, &left_min, sizeof(left_min));
     hval = fnv1a_bytes(hval, &card->german, sizeof(card->german));
@@ -1496,6 +1505,7 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
     card.title = top->title;
     card.author = top->author;
     card.cover_path = top->cover_path;
+    card.today_seconds = top->today_seconds > 0 ? top->today_seconds : 0;
     card.total_seconds = total_secs;
     card.left_seconds = top->left_seconds;
     card.german = german;
@@ -1620,6 +1630,7 @@ void bs_fuzz_lockscreen_render(const unsigned char *data, size_t length)
     card.title = title;
     card.author = author;
     card.cover_path = cov_path;
+    card.today_seconds = (int64_t)data[1] * 17;
     card.total_seconds = (int64_t)data[0] * 123;
     card.left_seconds = (data[1] & 1) ? (int64_t)data[1] * 211 : 0;
     card.german = data[0] & 1;
