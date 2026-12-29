@@ -10,9 +10,9 @@ v1.4.5.
 
 > Tested on **PocketBook Era Lite (PB710), firmware 6.x**.
 
-| Overview | Streak | Calendar |
-|:---:|:---:|:---:|
-| ![Overview](docs/images/overview.png) | ![Streak](docs/images/streak.png) | ![Calendar](docs/images/calendar.png) |
+| Overview | Streak | Calendar | Completed |
+|:---:|:---:|:---:|:---:|
+| ![Overview](docs/images/overview.png) | ![Streak](docs/images/streak.png) | ![Calendar](docs/images/calendar.png) | ![Completed](docs/images/completed.png) |
 
 ## What it does
 
