@@ -7,6 +7,17 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f161` live build — Compact 1-Month Rounded Streak Heatmap Card (2026-12-30, `7e731aa`, `b2da55f`, `0c441ce`)
+
+- **Compact 1-month rounded heatmap card (`7e731aa`):**
+  - Redesigned the Streak tab heatmap across `qt/qml/StreakTab.qml`, `inkview/main.c`, and `syslog/inkview_main.c` from a full-width scrolling yearly strip into a compact, half-width rounded-outline card on the bottom-left (reserving the bottom-right half cleanly for upcoming widgets).
+  - Displays one calendar month at a time (`M T W T F S S` 7-column grid, always reserving 6 rows so card height never jumps across months, same black / gray / white-dot square styling), flanked directly by left (`‹`) and right (`›`) month-navigation arrows supporting cross-year paging while keeping top-section KPIs anchored to the current year/month, plus a card footer showing monthly reading days or the tapped day tooltip (`Apr 22 · Book finished`).
+- **Archive, builds & PB619 deploy (`7e731aa`, `b2da55f`, `0c441ce`):**
+  - Archived `BeyondStats-f157` to `to_install/archive/BeyondStats-f157/` and preserved PB619 Run 7 (`f147-syslog`, 444 JSONL lines) in `syslog/device_logs/run-07_2026-12-30_pb619_f147_syslog.jsonl`.
+  - Built & shipped **`BeyondStats-f161`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f161.zip` (SHA-256 `e8dd44dc55949df5ab071da812e4785c4266b4f89cada2fe9d046b4cd2926f0b`).
+  - Built & shipped **`BeyondStats-f162-syslog`** in `to_install/to_syslog/BeyondStats-f162-syslog.zip` (SHA-256 `126e509bc0590ac013d1e59f07588b721985842100200cecb9993ee0f667a34d`) and deployed it to `/media/sallai/PB619/applications/` (replacing `f147-syslog`, all checksums verified on device, `beyondstats.db` untouched).
+  - Refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f157` live build — English-Only Cleanup (2026-12-30, `9827281`, `e9f8166`, `a9f2599`)
 
 - **Complete removal of German localization & language switching (`9827281`):**
