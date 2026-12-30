@@ -696,6 +696,70 @@ static void draw_rect_outline(canvas *c, int x, int y, int w, int h,
     fill_rect(c, x + w - thick, y, thick, h, gray);
 }
 
+/* Draw a rounded pill-shaped solid rectangle inside the opaque white card,
+ * anti-aliasing smoothly against the existing canvas pixels. */
+static void fill_pill_rect(canvas *c, int x, int y, int w, int h,
+                           unsigned char gray)
+{
+    if (w <= 0 || h <= 0)
+        return;
+    double r = (double)h * 0.5;
+    if (r > (double)w * 0.5)
+        r = (double)w * 0.5;
+    double cy = (double)y + (double)h * 0.5;
+    double lx = (double)x + r;
+    double rx = (double)(x + w) - r;
+
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = x + w > c->w ? c->w : x + w;
+    int y1 = y + h > c->h ? c->h : y + h;
+
+    for (int py = y0; py < y1; ++py) {
+        double pcy = (double)py + 0.5 - cy;
+        for (int px = x0; px < x1; ++px) {
+            double pcx = (double)px + 0.5;
+            double dx = 0.0;
+            if (pcx < lx)
+                dx = lx - pcx;
+            else if (pcx > rx)
+                dx = pcx - rx;
+            double dist = sqrt(dx * dx + pcy * pcy);
+            if (dist <= r - 0.5) {
+                blend_pixel(c, px, py, gray, 255);
+            } else if (dist < r + 0.5) {
+                double cov = (r + 0.5) - dist;
+                if (cov < 0.0)
+                    cov = 0.0;
+                if (cov > 1.0)
+                    cov = 1.0;
+                blend_pixel(c, px, py, gray,
+                            (unsigned char)(cov * 255.0 + 0.5));
+            }
+        }
+    }
+}
+
+/* Draw an Overview-style rounded progress bar (light gray track + solid black
+ * fill) with the same minimum pill fill width used in OverviewTab.qml. */
+static void draw_progress_bar(canvas *c, int x, int y, int w, int h,
+                              int percent)
+{
+    if (w <= 4 || h <= 2)
+        return;
+    int pct = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
+    /* 0xDD quantizes cleanly to 221 (13*17) on 16-level e-ink, matching #d8d8d8. */
+    fill_pill_rect(c, x, y, w, h, 0xDD);
+    if (pct > 0) {
+        int fill_w = (int)floor((double)w * (double)pct / 100.0 + 0.5);
+        if (fill_w < h)
+            fill_w = h;
+        if (fill_w > w)
+            fill_w = w;
+        fill_pill_rect(c, x, y, fill_w, h, 0x00);
+    }
+}
+
 /* Fill an opaque white rounded card with a crisp black border.
  * Outer boundary uses a strict binary cutoff so pixels outside the rounded
  * corners remain exact PocketBook transparent #808040 (zero halo artifacts);
@@ -1285,32 +1349,38 @@ static int render_card_with_assets(const bs_lockscreen_card *card,
 
     const float title_px = (float)(27.0 * s);
     const float author_px = (float)(19.5 * s);
+    const float prog_px = (float)(19.5 * s);
     const float stat_px = (float)(21.0 * s);
 
     const int title_lh = (int)floor(title_px * 1.24f + 0.5f);
     const int author_lh = (int)floor(author_px * 1.28f + 0.5f);
+    const int prog_lh = (int)floor(prog_px * 1.24f + 0.5f);
     const int stat_lh = (int)floor(stat_px * 1.38f + 0.5f);
 
     const char *title_str = (card->title && *card->title) ? card->title : "Untitled";
     const char *author_str = (card->author && *card->author) ? card->author : "";
 
     char title_lines[3][256];
-    int n_title = wrap_text(f_bold, title_px, title_str, text_w, 3, title_lines);
+    int max_title_lines = is_landscape ? 2 : 3;
+    int n_title = wrap_text(f_bold, title_px, title_str, text_w,
+                            max_title_lines, title_lines);
     char author_lines[2][256];
     int n_author = author_str[0]
         ? wrap_text(f_reg, author_px, author_str, text_w, 2, author_lines)
         : 0;
 
-    const int gap_title_author = (int)floor(7.0 * s + 0.5);
-    const int gap_before_div = (int)floor(12.0 * s + 0.5);
-    const int gap_after_div = (int)floor(12.0 * s + 0.5);
+    const int gap_title_author = (int)floor(6.0 * s + 0.5);
+    const int gap_before_prog = (int)floor(11.0 * s + 0.5);
+    const int gap_prog_bar = (int)floor(6.0 * s + 0.5);
+    const int prog_bar_h = (int)floor(11.0 * s + 0.5);
+    const int gap_after_prog = (int)floor(13.0 * s + 0.5);
     const int gap_stats = (int)floor(6.0 * s + 0.5);
 
     int text_h = n_title * title_lh;
     if (n_author > 0)
         text_h += gap_title_author + n_author * author_lh;
-    text_h += gap_before_div + 2 + gap_after_div
-            + stat_lh * 3 + gap_stats * 2;
+    text_h += gap_before_prog + prog_lh + gap_prog_bar + prog_bar_h
+            + gap_after_prog + stat_lh * 3 + gap_stats * 2;
 
     const int inner_h = text_h > cov_h ? text_h : cov_h;
     const int card_h = inner_h + pad * 2;
@@ -1339,7 +1409,7 @@ static int render_card_with_assets(const bs_lockscreen_card *card,
                            cov_x, cov_y, cov_w, cov_h))
         draw_cover_monogram(&c, f_bold, title_str, cov_x, cov_y, cov_w, cov_h);
 
-    /* Right column: title, author, divider, time read, time remaining. */
+    /* Right column: title, author, Overview-style progress bar, and bold stats. */
     const int tx = cov_x + cov_w + col_gap;
     int ty = card_y + (card_h - text_h) / 2;
 
@@ -1355,9 +1425,16 @@ static int render_card_with_assets(const bs_lockscreen_card *card,
         }
     }
 
-    ty += gap_before_div;
-    fill_rect(&c, tx, ty, text_w, 2, 0x99);
-    ty += 2 + gap_after_div;
+    const int pct = card->percent < 0 ? 0 : (card->percent > 100 ? 100 : card->percent);
+    char prog_buf[48];
+    snprintf(prog_buf, sizeof(prog_buf), "%s%d %%",
+             card->german ? "Fortschritt: " : "Progress: ", pct);
+
+    ty += gap_before_prog;
+    draw_text_line(&c, f_bold, prog_px, tx, ty, prog_buf, 0x00);
+    ty += prog_lh + gap_prog_bar;
+    draw_progress_bar(&c, tx, ty, text_w, prog_bar_h > 6 ? prog_bar_h : 6, pct);
+    ty += prog_bar_h + gap_after_prog;
 
     char today_buf[48];
     char read_buf[48];
@@ -1421,18 +1498,20 @@ static uint64_t fnv1a_bytes(uint64_t h, const void *data, size_t len)
 
 /* Bump card layout revision whenever visual geometry changes so upgrades
  * always refresh existing lockscreen BMPs once even if book stats didn't move. */
-#define LOCKSCREEN_LAYOUT_REV 3u
+#define LOCKSCREEN_LAYOUT_REV 4u
 
 static uint64_t compute_card_signature(const bs_lockscreen_card *card,
                                        int w, int h)
 {
     uint64_t hval = 14695981039346656037ULL;
     uint32_t rev = LOCKSCREEN_LAYOUT_REV;
+    int pct = card->percent < 0 ? 0 : (card->percent > 100 ? 100 : card->percent);
     int64_t today_min = card->today_seconds > 0 ? (card->today_seconds + 30) / 60 : 0;
     int64_t read_min = card->total_seconds > 0 ? (card->total_seconds + 30) / 60 : 0;
     int64_t left_min = card->left_seconds > 0 ? (card->left_seconds + 30) / 60 : -1;
     hval = fnv1a_bytes(hval, &rev, sizeof(rev));
     hval = fnv1a_bytes(hval, &card->book_id, sizeof(card->book_id));
+    hval = fnv1a_bytes(hval, &pct, sizeof(pct));
     hval = fnv1a_bytes(hval, &today_min, sizeof(today_min));
     hval = fnv1a_bytes(hval, &read_min, sizeof(read_min));
     hval = fnv1a_bytes(hval, &left_min, sizeof(left_min));
@@ -1505,6 +1584,7 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
     card.title = top->title;
     card.author = top->author;
     card.cover_path = top->cover_path;
+    card.percent = top->percent;
     card.today_seconds = top->today_seconds > 0 ? top->today_seconds : 0;
     card.total_seconds = total_secs;
     card.left_seconds = top->left_seconds;
@@ -1630,6 +1710,7 @@ void bs_fuzz_lockscreen_render(const unsigned char *data, size_t length)
     card.title = title;
     card.author = author;
     card.cover_path = cov_path;
+    card.percent = (int)(data[0] % 105) - 2;
     card.today_seconds = (int64_t)data[1] * 17;
     card.total_seconds = (int64_t)data[0] * 123;
     card.left_seconds = (data[1] & 1) ? (int64_t)data[1] * 211 : 0;

@@ -176,6 +176,7 @@ int main(void)
         card.title = "Is It Wrong to Try to Pick Up Girls in a Dungeon? — Vol. 02 (Árvíztűrő)";
         card.author = "Fujino Ōmori";
         card.cover_path = sample_cover;
+        card.percent = 68;
         card.today_seconds = 54 * 60;
         card.total_seconds = 4 * 3600 + 20 * 60;
         card.left_seconds = 6 * 3600 + 15 * 60;
@@ -188,14 +189,28 @@ int main(void)
         assert(bytes > 2000000);
         assert_valid_bmp24(TEST_ROOT "/direct_port.bmp", 758, 1024);
 
-        /* Landscape + missing cover monogram + unknown pace (em-dash) + German. */
+        /* Landscape + missing cover monogram + 0% / unknown pace + German. */
         card.cover_path = "/nonexistent/cover.jpg";
+        card.percent = 0;
         card.left_seconds = 0;
         card.german = 1;
         assert(bs_lockscreen_render_card_bmp(&card, 1024, 758,
                                              TEST_ROOT "/direct_land.bmp",
                                              NULL) == 0);
         assert_valid_bmp24(TEST_ROOT "/direct_land.bmp", 1024, 758);
+
+        /* Edge percents: 1% minimum pill cap and 100% full fill. */
+        card.percent = 1;
+        card.german = 0;
+        assert(bs_lockscreen_render_card_bmp(&card, 758, 1024,
+                                             TEST_ROOT "/direct_p1.bmp",
+                                             NULL) == 0);
+        assert_valid_bmp24(TEST_ROOT "/direct_p1.bmp", 758, 1024);
+        card.percent = 100;
+        assert(bs_lockscreen_render_card_bmp(&card, 758, 1024,
+                                             TEST_ROOT "/direct_p100.bmp",
+                                             NULL) == 0);
+        assert_valid_bmp24(TEST_ROOT "/direct_p100.bmp", 758, 1024);
     }
 
     /* 4. Full DB sync, one-time backup of pre-existing user BMP, zero spam,
