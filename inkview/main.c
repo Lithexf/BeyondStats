@@ -812,37 +812,6 @@ static void format_hours(int64_t seconds, char out[32])
     snprintf(out, 32, "%.1f", (double)seconds / 3600.0);
 }
 
-static void streak_insight(char out[256])
-{
-    int year = 0;
-    int month = 0;
-    int day = 0;
-    int longest = app.year.longest_streak;
-    const char *start = *app.year.longest_streak_start
-        ? app.year.longest_streak_start : app.year.best_streak_start;
-    if (longest <= 0) {
-        snprintf(out, 256, "%s",
-                 "No reading streak yet — today is a good day to start one.");
-        return;
-    }
-    char cur_part[96];
-    snprintf(cur_part, sizeof(cur_part), "Current streak: %d %s",
-             app.year.current_streak,
-             app.year.current_streak == 1 ? "day" : "days");
-    if (sscanf(start, "%d-%d-%d", &year, &month, &day) != 3
-        || month < 1 || month > 12) {
-        snprintf(out, 256, "%s", cur_part);
-        return;
-    }
-    char when[64];
-    if (year != app.real_year)
-        snprintf(when, sizeof(when), "%s %d, %d", month_name(month), day, year);
-    else
-        snprintf(when, sizeof(when), "%s %d", month_name(month), day);
-    snprintf(out, 256, "%s · Longest from %s (%d %s)",
-             cur_part, when, longest, longest == 1 ? "day" : "days");
-}
-
 static int is_leap_year(int year)
 {
     return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
@@ -1040,8 +1009,7 @@ static int streak_top_bottom(void)
     int rows = (6 + cols - 1) / cols;
     int top = content_top() + dp(12);
     int row_h = dp(84);
-    int sep_y = top + rows * row_h + dp(4);
-    return sep_y + dp(36);
+    return top + rows * row_h + dp(4);
 }
 
 static streak_cards_layout streak_layout(int top_bottom)
@@ -1144,11 +1112,6 @@ static void draw_streak(void)
     separator(sep_y);
 
     char value[256];
-    streak_insight(value);
-    set_font(app.small, BLACK);
-    text(margin, sep_y + dp(10), width, dp(26), value,
-         ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-
     streak_cards_layout l = streak_layout(streak_top_bottom());
     const bs_year *cyr = streak_card_year();
     int leap = is_leap_year(app.heatmap_year);

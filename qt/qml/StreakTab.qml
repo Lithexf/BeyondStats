@@ -154,17 +154,6 @@ Item {
         return "Total " + fmtCompactDur(total) + " · avg " + fmtCompactDur(avg);
     }
 
-    function parseIsoDate(iso) {
-        if (!iso || iso.length !== 10)
-            return null;
-        var y = parseInt(iso.substring(0, 4), 10);
-        var m = parseInt(iso.substring(5, 7), 10);
-        var d = parseInt(iso.substring(8, 10), 10);
-        if (!isFinite(y) || !isFinite(m) || !isFinite(d) || m < 1 || m > 12)
-            return null;
-        return { year: y, month: m, day: d };
-    }
-
     function tooltipText() {
         if (activeDay < 1 || activeDay > monthDays)
             return "";
@@ -175,21 +164,6 @@ Item {
               ? "Read"
               : "Not read";
         return Tr.monthsShort[viewMonth - 1] + " " + activeDay + " · " + label;
-    }
-
-    function insightText() {
-        var cur = Number(yr.currentStreak) || 0;
-        var longest = Number(yr.longestStreak) || 0;
-        if (longest <= 0)
-            return "No reading streak yet — today is a good day to start one.";
-        var p = parseIsoDate(yr.longestStreakStart || yr.bestStreakStart || "");
-        var curPart = "Current streak: " + cur + (cur === 1 ? " day" : " days");
-        if (!p)
-            return curPart;
-        var when = Tr.monthsShort[p.month - 1] + " " + p.day
-                   + (p.year !== yearNum ? ", " + p.year : "");
-        return curPart + " · Longest from " + when + " (" + longest
-               + (longest === 1 ? " day)" : " days)");
     }
 
     function loadCardYear() {
@@ -419,14 +393,6 @@ Item {
             width: parent.width
             height: GlobalValues.defaultSolidSeparatorThickness
             color: GlobalValues.defaultBorderColor
-        }
-
-        StyledText {
-            width: parent.width
-            styledFont: FontStyles.BodyS
-            color: GlobalValues.defaultTextColor
-            text: tab.insightText()
-            wrapMode: Text.Wrap
         }
     }
 
