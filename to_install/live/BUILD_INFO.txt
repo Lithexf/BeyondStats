@@ -1,6 +1,6 @@
-Release: BeyondStats-f169
-Build commit: ce0cd13
-Version in manifest/current: f169
-Version rationale: Built from commit 169 (Fork + 169). App display name remains BeyondStats.
-Package ZIP: BeyondStats-f169.zip
-Package ZIP SHA-256: 5bd7a5d74da400d82cd6c4603af1ea2ad7d612aa39356d86a7c62daf7a020562
+Release: BeyondStats-f173
+Build commit: 21c0b8d
+Version in manifest/current: f173
+Version rationale: Built from commit 173 (Fork + 173). App display name remains BeyondStats.
+Package ZIP: BeyondStats-f173.zip
+Package ZIP SHA-256: 580f28f3e5e1f2d6c01b569dbc375c76bb11fbd294bbaf527613d66aed7f541a
