@@ -7,6 +7,16 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f169` live build — Remove Duplicate Streak Summary Line Above Cards (2026-12-30, `ce0cd13`, `ec2fd6d`, `e218297`)
+
+- **Streak header cleanup (`ce0cd13`):**
+  - Removed the redundant `"Current streak: X days · Longest from ..."` summary line (`insightText()` / `streak_insight()`) below the separator in `qt/qml/StreakTab.qml`, `inkview/main.c`, and `syslog/inkview_main.c`, so the dual cards sit cleanly `14 dp` below the separator under the 6× stats grid.
+- **Archive, ARM builds & PB619 deploy (`ce0cd13`, `ec2fd6d`, `e218297`):**
+  - Archived `BeyondStats-f165` to `to_install/archive/BeyondStats-f165/`.
+  - Built & shipped **`BeyondStats-f169`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f169.zip` (SHA-256 `5bd7a5d74da400d82cd6c4603af1ea2ad7d612aa39356d86a7c62daf7a020562`).
+  - Built & shipped **`BeyondStats-f170-syslog`** in `to_install/to_syslog/BeyondStats-f170-syslog.zip` (SHA-256 `de82f79835e64f1004ad4325bc1ca54a1d61faa87ed972f458423e79e1e06a04`) and deployed it to `/media/sallai/PB619/applications/` (all checksums verified on device, `beyondstats.db` untouched).
+  - Refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f165` live build — Streak Vertical Spacing Fix, Header-Arrow Heatmap & 7-Day Reading Stats Graph Card (2026-12-30, `a4dfa9e`, `8fe29ba`, `5684fa0`)
 
 - **Indexed raw-seconds daily series API (`a4dfa9e`):**
