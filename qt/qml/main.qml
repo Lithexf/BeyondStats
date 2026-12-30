@@ -103,9 +103,7 @@ Window {
             anchors.fill: parent
 
             Repeater {
-                model: [Tr.t("Übersicht", "Overview"), Tr.t("Serie", "Streak"),
-                        Tr.t("Kalender", "Calendar"),
-                        Tr.t("Beendet", "Completed")]
+                model: ["Overview", "Streak", "Calendar", "Completed"]
 
                 Item {
                     required property string modelData
@@ -196,7 +194,7 @@ Window {
             visible: tabBar.current === 3
             onBookSelected: function (book) {
                 completedBookDialog.book = book;
-                completedBookDialog.title = Tr.t("Buchdetails", "Book details");
+                completedBookDialog.title = "Book details";
                 completedBookDialog.visible = true;
             }
         }
@@ -216,9 +214,8 @@ Window {
                 if (stats.lastError === "" && mData && mData.days) {
                     var updated = mData.days[dayDialog.day - 1]
                     if (updated && (updated.secs || 0) > 0) {
-                        var dateLabel = Tr.de
-                            ? (dayDialog.day + ". " + Tr.monthsFull[dayDialog.month - 1])
-                            : (Tr.monthsFull[dayDialog.month - 1] + " " + dayDialog.day)
+                        var dateLabel = Tr.monthsFull[dayDialog.month - 1]
+                                        + " " + dayDialog.day
                         dayDialog.title = dateLabel + "  ·  " + Tr.fmtHM(updated.secs)
                         dayDialog.entry = updated
                     } else {
@@ -235,7 +232,7 @@ Window {
             for (var i = 0; i < refreshed.length; ++i) {
                 if (String(refreshed[i].bookId || "") === wanted) {
                     completedBookDialog.book = refreshed[i]
-                    completedBookDialog.title = Tr.t("Buchdetails", "Book details")
+                    completedBookDialog.title = "Book details"
                     return
                 }
             }
@@ -247,15 +244,14 @@ Window {
         id: updateDialog
         z: 11
 
-        title: Tr.t("Neue Version verfügbar", "New version available")
+        title: "New version available"
 
         StyledText {
             width: parent.width
             styledFont: FontStyles.Body
             color: GlobalValues.defaultTextColor
             wrapMode: Text.Wrap
-            text: Tr.t("Neue Version (%1) verfügbar.\n\nLink:\ngithub.com/Lithexf/BeyondStats",
-                       "New version (%1) is available.\n\nCheck the following link:\ngithub.com/Lithexf/BeyondStats").arg(stats.latestVersion)
+            text: "New version (%1) is available.\n\nCheck the following link:\ngithub.com/Lithexf/BeyondStats".arg(stats.latestVersion)
         }
 
         footer: Rectangle {
@@ -267,7 +263,7 @@ Window {
                 anchors.centerIn: parent
                 styledFont: FontStyles.BodyLBold
                 color: GlobalValues.defaultBackgroundColor
-                text: Tr.t("Schließen", "Close")
+                text: "Close"
             }
 
             MouseArea {
@@ -281,7 +277,7 @@ Window {
         id: restartDialog
         z: 11
 
-        title: Tr.t("Neustart erforderlich", "Restart required")
+        title: "Restart required"
 
         Row {
             width: parent.width
@@ -308,9 +304,7 @@ Window {
                 styledFont: FontStyles.Body
                 color: GlobalValues.defaultTextColor
                 wrapMode: Text.Wrap
-                text: Tr.t(
-                    "Autostart ist ausgeschaltet. Starte den Reader neu, damit Bücher direkt im Stock-Reader geöffnet werden und der G-Sensor wieder funktioniert.",
-                    "Autostart is off. Restart the reader so books open directly in the stock reader and G-sensor rotation works again.")
+                text: "Autostart is off. Restart the reader so books open directly in the stock reader and G-sensor rotation works again."
             }
         }
 
@@ -327,7 +321,7 @@ Window {
                     anchors.centerIn: parent
                     styledFont: FontStyles.BodyLBold
                     color: GlobalValues.defaultBackgroundColor
-                    text: Tr.t("Jetzt neu starten", "Restart now")
+                    text: "Restart now"
                 }
 
                 MouseArea {
@@ -347,7 +341,7 @@ Window {
                     anchors.centerIn: parent
                     styledFont: FontStyles.BodyLBold
                     color: GlobalValues.defaultTextColor
-                    text: Tr.t("Später", "Later")
+                    text: "Later"
                 }
 
                 MouseArea {
@@ -361,7 +355,7 @@ Window {
     PanelDialog {
         id: settingsDialog
 
-        title: Tr.t("Einstellungen", "Settings")
+        title: "Settings"
         property var status: ({ enabled: false, available: false, message: "" })
 
         function refresh() {
@@ -370,40 +364,37 @@ Window {
 
         function updateStatusText() {
             if (stats.updateState === "checking")
-                return Tr.t("Suche nach neuer Version …", "Checking for new version …")
+                return "Checking for new version …"
             if (stats.updateState === "available")
-                return Tr.t("Neue Version auf GitHub: ", "New version on GitHub: ")
-                       + stats.latestVersion
+                return "New version on GitHub: " + stats.latestVersion
             if (stats.updateState === "current")
-                return Tr.t("BeyondStats ist aktuell.", "BeyondStats is up to date.")
+                return "BeyondStats is up to date."
             if (stats.updateState !== "error")
-                return Tr.t("Noch nicht geprüft.", "Not checked yet.")
+                return "Not checked yet."
             if (stats.updateErrorKey === "network" || stats.updateError === -1)
-                return Tr.t("Keine WLAN-Verbindung.", "No Wi-Fi connection.")
+                return "No Wi-Fi connection."
             if (stats.updateErrorKey === "download" || stats.updateError === -2)
-                return Tr.t("Prüfung fehlgeschlagen.", "Update check failed.")
+                return "Update check failed."
             if (stats.updateErrorKey === "response" || stats.updateError === -3)
-                return Tr.t("Release-Antwort ungültig.", "Invalid release response.")
+                return "Invalid release response."
             if (stats.updateErrorKey === "unsupported" || stats.updateError === -7)
-                return Tr.t("Diese Firmware unterstützt WLAN-Prüfungen nicht.",
-                            "This firmware does not support Wi-Fi update checks.")
+                return "This firmware does not support Wi-Fi update checks."
             if (stats.updateErrorKey === "settings")
-                return Tr.t("Update-Einstellung konnte nicht gespeichert werden.",
-                            "Could not save update setting.")
-            return Tr.t("Prüfung fehlgeschlagen.", "Update check failed.")
+                return "Could not save update setting."
+            return "Update check failed."
         }
 
         StyledText {
             width: parent.width
             styledFont: FontStyles.BodyLBold
             color: GlobalValues.defaultTextColor
-            text: Tr.t("Tracking", "Tracking")
+            text: "Tracking"
         }
 
         SettingsBitmapTextSwitcher {
             width: parent.width
             height: GlobalValues.defaultListItemHeight
-            title: Tr.t("Autostart", "Autostart")
+            title: "Autostart"
             switch_value: settingsDialog.status.enabled === true
             enabled: settingsDialog.status.available === true
                      || settingsDialog.status.enabled === true
@@ -425,15 +416,11 @@ Window {
             wrapMode: Text.Wrap
             text: settingsDialog.status.thirdPartyReader !== 0
                 ? settingsDialog.status.enabled === true
-                  ? Tr.t("Der andere Reader bleibt Standard. Der BeyondStats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
-                         "The other reader remains the default. The BeyondStats handler is also installed before the stock reader.")
-                  : Tr.t("Der andere Reader bleibt Standard. Beim Aktivieren bleibt seine Zuordnung unverändert.",
-                         "The other reader remains the default. Enabling leaves its association unchanged.")
+                  ? "The other reader remains the default. The BeyondStats handler is also installed before the stock reader."
+                  : "The other reader remains the default. Enabling leaves its association unchanged."
                 : settingsDialog.status.enabled === true
-                  ? Tr.t("Tracking startet automatisch bei EPUB, FB2 und CBZ. Auf manchen Geräten kann dadurch die G-Sensor-Drehung im Reader ausfallen.",
-                         "Tracking starts automatically for EPUB, FB2, and CBZ. On some devices this can disable G-sensor rotation in the reader.")
-                  : Tr.t("Öffne BeyondStats einmal nach jedem Neustart, um Tracking zu starten. Bücher öffnen direkt im Stock-Reader und die G-Sensor-Drehung bleibt verfügbar.",
-                         "Open BeyondStats once after each restart to start tracking. Books open directly in the stock reader and G-sensor rotation remains available.")
+                  ? "Tracking starts automatically for EPUB, FB2, and CBZ. On some devices this can disable G-sensor rotation in the reader."
+                  : "Open BeyondStats once after each restart to start tracking. Books open directly in the stock reader and G-sensor rotation remains available."
         }
 
         StyledText {
@@ -448,12 +435,10 @@ Window {
                    : GlobalValues.defaultTextColor
             wrapMode: Text.Wrap
             text: settingsDialog.status.thirdPartyReader === 1
-                ? Tr.t("KOReader ist eingetragen. Beim Aktivieren bleibt KOReader Standard.",
-                       "KOReader is registered. Enabling keeps it as the default.")
+                ? "KOReader is registered. Enabling keeps it as the default."
                 : settingsDialog.status.thirdPartyReader === 2
-                ? Tr.t("Ein anderer Reader ist eingetragen. Beim Aktivieren bleibt er Standard.",
-                       "Another reader is registered. Enabling keeps it as the default.")
-                : Tr.t("Grund: ", "Reason: ") + settingsDialog.status.message
+                ? "Another reader is registered. Enabling keeps it as the default."
+                : "Reason: " + settingsDialog.status.message
         }
 
         Rectangle {
@@ -466,14 +451,13 @@ Window {
             width: parent.width
             styledFont: FontStyles.BodyLBold
             color: GlobalValues.defaultTextColor
-            text: Tr.t("Sperrbildschirm", "Lock screen")
+            text: "Lock screen"
         }
 
         SettingsBitmapTextSwitcher {
             width: parent.width
             height: GlobalValues.defaultListItemHeight
-            title: Tr.t("Lesekarte als Sperrbildschirm",
-                        "Reading card on lock screen")
+            title: "Reading card on lock screen"
             switch_value: stats.lockScreenCardEnabled
             onAction: stats.setLockScreenCardEnabled(!stats.lockScreenCardEnabled)
         }
@@ -483,9 +467,7 @@ Window {
             styledFont: FontStyles.BodyS
             color: GlobalValues.defaultDisabledTextColor
             wrapMode: Text.Wrap
-            text: Tr.t(
-                "Zeigt das aktuelle Buch mit Lesezeit und Restzeit auf dem Sperrbildschirm. Beim Ausschalten wird das Standardbild wiederhergestellt.",
-                "Shows your current book, reading time, and time left on the lock screen. Turning it off restores the default lock screen.")
+            text: "Shows your current book, reading time, and time left on the lock screen. Turning it off restores the default lock screen."
         }
 
         Rectangle {
@@ -498,14 +480,13 @@ Window {
             width: parent.width
             styledFont: FontStyles.BodyLBold
             color: GlobalValues.defaultTextColor
-            text: Tr.t("Updates", "Updates")
+            text: "Updates"
         }
 
         SettingsBitmapTextSwitcher {
             width: parent.width
             height: GlobalValues.defaultListItemHeight
-            title: Tr.t("Automatisch nach Updates suchen",
-                        "Check for updates automatically")
+            title: "Check for updates automatically"
             switch_value: stats.automaticUpdates
             onAction: stats.setAutomaticUpdates(!stats.automaticUpdates)
         }
@@ -515,16 +496,14 @@ Window {
             styledFont: FontStyles.BodyS
             color: GlobalValues.defaultDisabledTextColor
             wrapMode: Text.Wrap
-            text: Tr.t(
-                "Prüft beim Start über bekanntes WLAN, ob eine neue Version auf GitHub verfügbar ist.",
-                "Checks on launch over known Wi-Fi whether a new version is available on GitHub.")
+            text: "Checks on launch over known Wi-Fi whether a new version is available on GitHub."
         }
 
         StyledText {
             width: parent.width
             styledFont: FontStyles.BodyS
             color: GlobalValues.defaultDisabledTextColor
-            text: Tr.t("Installiert: ", "Installed: ")
+            text: "Installed: "
                   + (stats.currentVersion === "" ? "–" : stats.currentVersion)
         }
 
@@ -553,7 +532,7 @@ Window {
                 styledFont: FontStyles.BodyLBold
                 color: parent.busy ? GlobalValues.defaultDisabledTextColor
                                    : GlobalValues.defaultTextColor
-                text: Tr.t("Jetzt prüfen", "Check now")
+                text: "Check now"
             }
 
             MouseArea {
@@ -700,7 +679,7 @@ Window {
                     width: parent.width
                     styledFont: FontStyles.BodyS
                     color: GlobalValues.defaultTextColor
-                    text: Tr.t("Benötigte Tage: ", "Days spent: ")
+                    text: "Days spent: "
                           + ((completedBookDialog.book.daysSpent || 0) > 0
                              ? completedBookDialog.book.daysSpent : "—")
                 }
@@ -709,7 +688,7 @@ Window {
                     width: parent.width
                     styledFont: FontStyles.BodyS
                     color: GlobalValues.defaultTextColor
-                    text: Tr.t("Lesezeit: ", "Time spent reading: ")
+                    text: "Time spent reading: "
                           + Tr.fmtHM(completedBookDialog.book.totalSecs || 0)
                 }
 
@@ -717,7 +696,7 @@ Window {
                     width: parent.width
                     styledFont: FontStyles.BodyS
                     color: GlobalValues.defaultTextColor
-                    text: Tr.t("Lesesitzungen: ", "Sessions spent reading: ")
+                    text: "Sessions spent reading: "
                           + (completedBookDialog.book.sessionCount || 0)
                 }
             }

@@ -61,15 +61,13 @@ Item {
         var dt = dateForDayIndex(activeDayIndex);
         if (!dt)
             return "";
-        var when = Tr.de
-            ? (dt.day + ". " + Tr.monthsShort[dt.month - 1])
-            : (Tr.monthsShort[dt.month - 1] + " " + dt.day);
+        var when = Tr.monthsShort[dt.month - 1] + " " + dt.day;
         var st = (yr.heat || [])[activeDayIndex] || 0;
         var label = st === 2
-            ? Tr.t("Buch beendet", "Book finished")
+            ? "Book finished"
             : st === 1
-              ? Tr.t("Gelesen", "Read")
-              : Tr.t("Nicht gelesen", "Not read");
+              ? "Read"
+              : "Not read";
         return when + " · " + label;
     }
 
@@ -77,24 +75,15 @@ Item {
         var cur = Number(yr.currentStreak) || 0;
         var longest = Number(yr.longestStreak) || 0;
         if (longest <= 0)
-            return Tr.t("Noch keine Lese-Serie — heute ist ein guter Tag, um eine zu starten.",
-                        "No reading streak yet — today is a good day to start one.");
+            return "No reading streak yet — today is a good day to start one.";
         var p = parseIsoDate(yr.longestStreakStart || yr.bestStreakStart || "");
-        var curPart = Tr.de
-            ? ("Aktuelle Serie: " + cur + (cur === 1 ? " Tag" : " Tage"))
-            : ("Current streak: " + cur + (cur === 1 ? " day" : " days"));
+        var curPart = "Current streak: " + cur + (cur === 1 ? " day" : " days");
         if (!p)
             return curPart;
-        var when = Tr.de
-            ? (p.day + ". " + Tr.monthsShort[p.month - 1]
-               + (p.year !== yearNum ? " " + p.year : ""))
-            : (Tr.monthsShort[p.month - 1] + " " + p.day
-               + (p.year !== yearNum ? ", " + p.year : ""));
-        return Tr.de
-            ? (curPart + " · Längste seit " + when + " (" + longest
-               + (longest === 1 ? " Tag)" : " Tage)"))
-            : (curPart + " · Longest from " + when + " (" + longest
-               + (longest === 1 ? " day)" : " days)"));
+        var when = Tr.monthsShort[p.month - 1] + " " + p.day
+                   + (p.year !== yearNum ? ", " + p.year : "");
+        return curPart + " · Longest from " + when + " (" + longest
+               + (longest === 1 ? " day)" : " days)");
     }
 
     function scrollToCurrentWeek() {
@@ -182,8 +171,7 @@ Item {
             styledFont: FontStyles.Heading4
             color: GlobalValues.defaultTextColor
             wrapMode: Text.Wrap
-            text: Tr.t("Statistiken konnten nicht geladen werden",
-                       "Could not load statistics")
+            text: "Could not load statistics"
         }
 
         StyledText {
@@ -225,27 +213,27 @@ Item {
                 model: [
                     {
                         v: tab.fmtHours(tab.yr.monthHours),
-                        l: Tr.t("Stunden diesen Monat", "Hours read this month")
+                        l: "Hours read this month"
                     },
                     {
                         v: String(Number(tab.yr.monthDaysRead) || 0),
-                        l: Tr.t("Lesetage diesen Monat", "Days read this month")
+                        l: "Days read this month"
                     },
                     {
                         v: tab.fmtHours(tab.yr.yearHours),
-                        l: Tr.t("Stunden dieses Jahr", "Hours read this year")
+                        l: "Hours read this year"
                     },
                     {
                         v: String(Number(tab.yr.daysRead) || 0),
-                        l: Tr.t("Lesetage dieses Jahr", "Days read this year")
+                        l: "Days read this year"
                     },
                     {
                         v: String(Number(tab.yr.longestStreak) || 0),
-                        l: Tr.t("Längste Serie (Tage)", "Longest streak (days)")
+                        l: "Longest streak (days)"
                     },
                     {
                         v: String(Number(tab.yr.booksFinished) || 0),
-                        l: Tr.t("Bücher dieses Jahr", "Books read this year")
+                        l: "Books read this year"
                     }
                 ]
 
@@ -303,9 +291,9 @@ Item {
 
         Repeater {
             model: [
-                { c: "#d8d8d8", dot: false, l: Tr.t("nicht gelesen", "not read") },
-                { c: GlobalValues.defaultTextColor, dot: false, l: Tr.t("gelesen", "read") },
-                { c: GlobalValues.defaultTextColor, dot: true, l: Tr.t("Buch beendet", "book finished") }
+                { c: "#d8d8d8", dot: false, l: "not read" },
+                { c: GlobalValues.defaultTextColor, dot: false, l: "read" },
+                { c: GlobalValues.defaultTextColor, dot: true, l: "book finished" }
             ]
 
             Row {
@@ -382,8 +370,8 @@ Item {
                         return tab.tooltipText();
                     var days = Number(tab.yr.daysRead) || 0;
                     return days + (days === 1
-                        ? Tr.t(" LESETAG IN ", " READING DAY IN ")
-                        : Tr.t(" LESETAGE IN ", " READING DAYS IN ")) + tab.yearNum;
+                        ? " READING DAY IN "
+                        : " READING DAYS IN ") + tab.yearNum;
                 }
             }
 

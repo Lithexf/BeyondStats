@@ -12,7 +12,6 @@ struct ScreenSize {
  * inkview.h stays in this one TU; its macros collide with Qt. */
 ScreenSize openInkViewScreen();
 QString inkViewFontFamily();
-QString inkViewLang(); /* e.g. "de", "en" */
 void rebootPocketBook();
 bool isScreenInverted();
 void enableScreenInversion();

@@ -55,8 +55,7 @@ Item {
             styledFont: FontStyles.Heading4
             color: GlobalValues.defaultTextColor
             wrapMode: Text.Wrap
-            text: Tr.t("Statistiken konnten nicht geladen werden",
-                       "Could not load statistics")
+            text: "Could not load statistics"
         }
 
         StyledText {
@@ -81,8 +80,7 @@ Item {
             styledFont: FontStyles.Heading4
             color: GlobalValues.defaultTextColor
             wrapMode: Text.Wrap
-            text: Tr.t("Noch keine Bücher beendet",
-                       "No completed books yet")
+            text: "No completed books yet"
         }
 
         StyledText {
@@ -91,8 +89,7 @@ Item {
             styledFont: FontStyles.BodyS
             color: GlobalValues.defaultDisabledTextColor
             wrapMode: Text.Wrap
-            text: Tr.t("Markiere ein Buch in der Bibliothek als gelesen, um es hier zu sehen.",
-                       "Mark a book as read in the library to see it here.")
+            text: "Mark a book as read in the library to see it here."
         }
     }
 

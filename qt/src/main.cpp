@@ -91,8 +91,6 @@ int main(int argc, char *argv[])
                             new InvertedCoverProvider);
     engine.addImportPath(QString::fromUtf8(kQmlPath));
     engine.rootContext()->setContextProperty(QStringLiteral("stats"), &stats);
-    engine.rootContext()->setContextProperty(QStringLiteral("deviceLang"),
-                                              inkViewLang());
     engine.rootContext()->setContextProperty(QStringLiteral("screenW"), screen.width);
     engine.rootContext()->setContextProperty(QStringLiteral("screenH"), screen.height);
     engine.rootContext()->setContextProperty(QStringLiteral("panelH"), screen.panelHeight);

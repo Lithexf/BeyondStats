@@ -266,13 +266,10 @@ void bs_lockscreen_detect_screen(int *width_out, int *height_out)
         *height_out = ph;
 }
 
-static void read_global_cfg_values(char *theme_out, size_t theme_size,
-                                   int *german_out)
+static void read_global_cfg_theme(char *theme_out, size_t theme_size)
 {
     if (theme_out && theme_size > 0)
         snprintf(theme_out, theme_size, "Line");
-    if (german_out)
-        *german_out = 0;
 
     FILE *f = fopen(GLOBAL_CFG_PATH, "r");
     if (!f)
@@ -296,10 +293,6 @@ static void read_global_cfg_values(char *theme_out, size_t theme_size,
                 memcpy(theme_out, val, vlen);
                 theme_out[vlen] = '\0';
             }
-        } else if (german_out && strncmp(line, "language=", 9) == 0) {
-            const char *val = line + 9;
-            *german_out = (tolower((unsigned char)val[0]) == 'd'
-                           && tolower((unsigned char)val[1]) == 'e');
         }
     }
     fclose(f);
@@ -307,11 +300,10 @@ static void read_global_cfg_values(char *theme_out, size_t theme_size,
 
 static int build_lock_paths(char *dir_out, size_t dir_sz,
                             char *port_out, size_t port_sz,
-                            char *land_out, size_t land_sz,
-                            int *german_out)
+                            char *land_out, size_t land_sz)
 {
     char theme[64];
-    read_global_cfg_values(theme, sizeof(theme), german_out);
+    read_global_cfg_theme(theme, sizeof(theme));
     int n1 = snprintf(dir_out, dir_sz, "%s/%s", SYSTEM_RESOURCES_DIR, theme);
     int n2 = snprintf(port_out, port_sz, "%s/taskmgr_lock_background.bmp",
                       dir_out);
@@ -1427,8 +1419,7 @@ static int render_card_with_assets(const bs_lockscreen_card *card,
 
     const int pct = card->percent < 0 ? 0 : (card->percent > 100 ? 100 : card->percent);
     char prog_buf[48];
-    snprintf(prog_buf, sizeof(prog_buf), "%s%d %%",
-             card->german ? "Fortschritt: " : "Progress: ", pct);
+    snprintf(prog_buf, sizeof(prog_buf), "Progress: %d %%", pct);
 
     ty += gap_before_prog;
     draw_text_line(&c, f_bold, prog_px, tx, ty, prog_buf, 0x00);
@@ -1446,9 +1437,9 @@ static int render_card_with_assets(const bs_lockscreen_card *card,
     else
         snprintf(left_buf, sizeof(left_buf), "\xE2\x80\x94");
 
-    const char *lbl_today = card->german ? "Heute gelesen" : "Read today";
-    const char *lbl_read = card->german ? "Gelesen" : "Time read";
-    const char *lbl_left = card->german ? "Verbleibend" : "Time left";
+    const char *lbl_today = "Read today";
+    const char *lbl_read = "Time read";
+    const char *lbl_left = "Time left";
 
     int today_vw = measure_text_width(f_bold, stat_px, today_buf, 0);
     int read_vw = measure_text_width(f_bold, stat_px, read_buf, 0);
@@ -1498,7 +1489,7 @@ static uint64_t fnv1a_bytes(uint64_t h, const void *data, size_t len)
 
 /* Bump card layout revision whenever visual geometry changes so upgrades
  * always refresh existing lockscreen BMPs once even if book stats didn't move. */
-#define LOCKSCREEN_LAYOUT_REV 4u
+#define LOCKSCREEN_LAYOUT_REV 5u
 
 static uint64_t compute_card_signature(const bs_lockscreen_card *card,
                                        int w, int h)
@@ -1515,7 +1506,6 @@ static uint64_t compute_card_signature(const bs_lockscreen_card *card,
     hval = fnv1a_bytes(hval, &today_min, sizeof(today_min));
     hval = fnv1a_bytes(hval, &read_min, sizeof(read_min));
     hval = fnv1a_bytes(hval, &left_min, sizeof(left_min));
-    hval = fnv1a_bytes(hval, &card->german, sizeof(card->german));
     hval = fnv1a_bytes(hval, &w, sizeof(w));
     hval = fnv1a_bytes(hval, &h, sizeof(h));
     if (card->title)
@@ -1551,9 +1541,8 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
         return 0;
 
     char dir[512], port_path[560], land_path[560];
-    int german = 0;
     if (build_lock_paths(dir, sizeof(dir), port_path, sizeof(port_path),
-                         land_path, sizeof(land_path), &german) != 0)
+                         land_path, sizeof(land_path)) != 0)
         return -1;
 
     bs_context *ctx = NULL;
@@ -1588,7 +1577,6 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
     card.today_seconds = top->today_seconds > 0 ? top->today_seconds : 0;
     card.total_seconds = total_secs;
     card.left_seconds = top->left_seconds;
-    card.german = german;
 
     int pw = 0, ph = 0;
     bs_lockscreen_detect_screen(&pw, &ph);
@@ -1664,7 +1652,7 @@ int bs_lockscreen_unload(int notify_taskmgr)
 
     char dir[512], port_path[560], land_path[560];
     if (build_lock_paths(dir, sizeof(dir), port_path, sizeof(port_path),
-                         land_path, sizeof(land_path), NULL) == 0) {
+                         land_path, sizeof(land_path)) == 0) {
         sweep_stale_temps(dir);
         remove_or_restore(port_path);
         remove_or_restore(land_path);
@@ -1714,7 +1702,6 @@ void bs_fuzz_lockscreen_render(const unsigned char *data, size_t length)
     card.today_seconds = (int64_t)data[1] * 17;
     card.total_seconds = (int64_t)data[0] * 123;
     card.left_seconds = (data[1] & 1) ? (int64_t)data[1] * 211 : 0;
-    card.german = data[0] & 1;
 
     (void)bs_lockscreen_render_card_bmp(&card, 320, 420,
                                         "/tmp/bs_fuzz_lock.bmp", NULL);

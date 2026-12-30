@@ -313,7 +313,7 @@ int main(void)
         memset(&r, 0, sizeof r);
         r.bookid = 55;
         r.opentime = 800000;
-        snprintf(r.title, sizeof r.title, "Neustart");
+        snprintf(r.title, sizeof r.title, "Restart");
         r.position_ts = 800060; r.cpage = 10;
         assert(tracker_observe(&t, &r, 0) == 1);
         r.position_ts = 800300; r.cpage = 20;

@@ -49,8 +49,7 @@ Item {
             styledFont: FontStyles.Heading4
             color: GlobalValues.defaultTextColor
             wrapMode: Text.Wrap
-            text: Tr.t("Statistiken konnten nicht geladen werden",
-                       "Could not load statistics")
+            text: "Could not load statistics"
         }
 
         StyledText {
@@ -181,7 +180,7 @@ Item {
                         StyledText {
                             styledFont: FontStyles.Body
                             color: GlobalValues.defaultTextColor
-                            text: Tr.t("Fortschritt: ", "Progress: ")
+                            text: "Progress: "
                                   + Math.max(0, Math.min(100, tab.book.percent || 0)) + " %"
                         }
 
@@ -204,11 +203,10 @@ Item {
                             color: GlobalValues.defaultDisabledTextColor
                             elide: Text.ElideRight
                             text: (tab.book.priorSecs || 0) > 0
-                                  ? Tr.t("Gelesen: ca. ", "Read: ~")
+                                  ? "Read: ~"
                                     + Tr.fmtHM((tab.book.bookSecs || 0)
                                                + (tab.book.priorSecs || 0))
-                                  : Tr.t("Gelesen: ", "Read: ")
-                                    + Tr.fmtHM(tab.book.bookSecs)
+                                  : "Read: " + Tr.fmtHM(tab.book.bookSecs)
                         }
 
                         StyledText {
@@ -217,8 +215,7 @@ Item {
                             styledFont: FontStyles.BodyS
                             color: GlobalValues.defaultDisabledTextColor
                             elide: Text.ElideRight
-                            text: Tr.t("Bis Ende: ca. ", "Until end: about ")
-                                  + Tr.fmtHM(tab.book.leftSecs)
+                            text: "Until end: about " + Tr.fmtHM(tab.book.leftSecs)
                         }
                     }
                 }
@@ -253,7 +250,7 @@ Item {
                 visible: tab.books.length === 0
                 styledFont: FontStyles.Body
                 color: GlobalValues.defaultDisabledTextColor
-                text: Tr.t("Noch kein Buch geöffnet", "No book opened yet")
+                text: "No book opened yet"
             }
 
             Rectangle {
@@ -263,7 +260,7 @@ Item {
                 color: GlobalValues.defaultBorderColor
             }
 
-            // Kennzahlen-Kacheln
+            // Key stat tiles
             Row {
                 visible: tab.book.ok === true
                 width: parent.width
@@ -271,14 +268,12 @@ Item {
                 Repeater {
                     model: [
                         { v: Tr.fmtHM(tab.book.todaySecs || 0),
-                          l: Tr.t("Dieses Buch heute", "This book today") },
+                          l: "This book today" },
                         { v: Math.round(tab.book.avgSessionMin || 0) + "",
-                          l: Tr.t("Dieses Buch Ø Min/Session",
-                                  "This book avg min/session") },
+                          l: "This book avg min/session" },
                         { v: (tab.book.pagesPerMin || 0) > 0
                              ? ((tab.book.pagesPerMin || 0) * 60).toFixed(0) : "—",
-                          l: Tr.t("Dieses Buch Seiten pro Stunde",
-                                  "This book pages per hour") }
+                          l: "This book pages per hour" }
                     ]
 
                     Column {
@@ -312,7 +307,7 @@ Item {
             StyledText {
                 styledFont: FontStyles.Caption1
                 color: GlobalValues.defaultDisabledTextColor
-                text: Tr.t("ALLE BÜCHER", "ALL BOOKS")
+                text: "ALL BOOKS"
             }
 
             // Donut + figures in one row, caption below each
@@ -371,7 +366,7 @@ Item {
                         width: parent.width - Global.dp(8)
                         styledFont: FontStyles.BodyS
                         color: GlobalValues.defaultDisabledTextColor
-                        text: Tr.t("deiner Bücher beendet", "of your books finished")
+                        text: "of your books finished"
                         wrapMode: Text.Wrap
                     }
                 }
@@ -379,8 +374,8 @@ Item {
                 // Columns 2+3: number on top (at donut height), caption below
                 Repeater {
                     model: [
-                        { v: (tab.ov.booksFinished || 0) + "", l: Tr.t("Bücher beendet", "Books finished") },
-                        { v: (tab.ov.totalHours || 0).toFixed(1) + Tr.t(" Std", " h"), l: Tr.t("Lesezeit gesamt", "Total reading time") }
+                        { v: (tab.ov.booksFinished || 0) + "", l: "Books finished" },
+                        { v: (tab.ov.totalHours || 0).toFixed(1) + " h", l: "Total reading time" }
                     ]
 
                     Column {

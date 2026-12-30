@@ -127,8 +127,7 @@ Item {
             styledFont: FontStyles.Heading4
             color: GlobalValues.defaultTextColor
             wrapMode: Text.Wrap
-            text: Tr.t("Statistiken konnten nicht geladen werden",
-                       "Could not load statistics")
+            text: "Could not load statistics"
         }
 
         StyledText {
@@ -174,9 +173,7 @@ Item {
     function fmtHM(secs) { return Tr.fmtHM(secs); }
 
     function openDay(day, entry) {
-        var dateLabel = Tr.de
-            ? (day + ". " + monthNames[month - 1])
-            : (monthNames[month - 1] + " " + day);
+        var dateLabel = monthNames[month - 1] + " " + day;
         daySelected(year, month, day, dateLabel + "  ·  " + fmtHM(entry.secs), entry);
     }
 

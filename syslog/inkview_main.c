@@ -75,7 +75,6 @@ typedef struct {
     int real_day;
     int calendar_year;
     int calendar_month;
-    int german;
     int loaded_tab;
     int dialog;
     int dialog_index;
@@ -174,19 +173,12 @@ static app_state app;
 static cover_cache_entry cover_cache[COVER_CACHE_SLOTS];
 static unsigned long long cover_cache_tick;
 
-static const char *months_de[] =
-    {"Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"};
 static const char *months_en[] =
     {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-static const char *months_full_de[] =
-    {"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
-     "September", "Oktober", "November", "Dezember"};
 static const char *months_full_en[] =
     {"January", "February", "March", "April", "May", "June", "July", "August",
      "September", "October", "November", "December"};
-static const char *weekdays_de[] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
 static const char *weekdays_en[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-static const char *tabs_de[] = {"Übersicht", "Serie", "Kalender", "Beendet"};
 static const char *tabs_en[] = {"Overview", "Streak", "Calendar", "Completed"};
 
 static int imin(int a, int b)
@@ -207,23 +199,18 @@ static int dp(int logical)
     return (logical * base + 316) / 632;
 }
 
-static const char *tr(const char *de, const char *en)
-{
-    return app.german ? de : en;
-}
-
 static const char *month_name(int month)
 {
     if (month < 1 || month > 12)
         month = 1;
-    return app.german ? months_de[month - 1] : months_en[month - 1];
+    return months_en[month - 1];
 }
 
 static const char *month_full_name(int month)
 {
     if (month < 1 || month > 12)
         month = 1;
-    return app.german ? months_full_de[month - 1] : months_full_en[month - 1];
+    return months_full_en[month - 1];
 }
 
 static int64_t add_i64_sat(int64_t a, int64_t b)
@@ -244,7 +231,7 @@ static void format_time(int64_t seconds, char out[32])
     if (hours)
         snprintf(out, 32, "%lldh %02dm", (long long)hours, minutes);
     else
-        snprintf(out, 32, "%d %s", minutes, tr("Min", "min"));
+        snprintf(out, 32, "%d min", minutes);
 }
 
 static void set_font(ifont *font, int color)
@@ -617,7 +604,7 @@ static void draw_header(void)
         set_font(i == app.tab ? app.heading : app.body,
                  i == app.tab ? BLACK : 0x888888);
         text(x, tab_top, width, app.tab_height,
-             app.german ? tabs_de[i] : tabs_en[i],
+             tabs_en[i],
              ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
         if (i == app.tab)
             FillArea(x + width * 9 / 40,
@@ -677,8 +664,7 @@ static void draw_overview(void)
 
         int percent = imax(0, imin(100, cur->percent));
         char value[96];
-        snprintf(value, sizeof(value), "%s: %d %%",
-                 tr("Fortschritt", "Progress"), percent);
+        snprintf(value, sizeof(value), "Progress: %d %%", percent);
         set_font(app.body, BLACK);
         text(info_x, top + dp(86), info_w, dp(34), value,
              ALIGN_LEFT | VALIGN_MIDDLE);
@@ -698,20 +684,17 @@ static void draw_overview(void)
         if (cur->prior_seconds > 0) {
             format_time(add_i64_sat(cur->book_seconds, cur->prior_seconds),
                         formatted);
-            snprintf(value, sizeof(value), "%s%s",
-                     tr("Gelesen: ca. ", "Read: ~"), formatted);
+            snprintf(value, sizeof(value), "Read: ~%s", formatted);
         } else {
             format_time(cur->book_seconds, formatted);
-            snprintf(value, sizeof(value), "%s: %s",
-                     tr("Gelesen", "Read"), formatted);
+            snprintf(value, sizeof(value), "Read: %s", formatted);
         }
         text(info_x, line_y, info_w, dp(28), value,
              ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
         line_y += dp(30);
         if (cur->left_seconds > 0) {
             format_time(cur->left_seconds, formatted);
-            snprintf(value, sizeof(value), "%s%s",
-                     tr("Bis Ende: ca. ", "Until end: about "), formatted);
+            snprintf(value, sizeof(value), "Until end: about %s", formatted);
             text(info_x, line_y, info_w, dp(28), value,
                  ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
             line_y += dp(28);
@@ -720,7 +703,7 @@ static void draw_overview(void)
     } else {
         set_font(app.body, 0x888888);
         text(margin, top, app.width - margin * 2, dp(60),
-             tr("Noch kein Buch geöffnet", "No book opened yet"),
+             "No book opened yet",
              ALIGN_LEFT | VALIGN_MIDDLE);
     }
 
@@ -753,22 +736,22 @@ static void draw_overview(void)
         int metrics_top = first_separator + dp(14);
         format_time(cur->today_seconds, value);
         draw_metric_column(margin, metrics_top, column_w, value,
-                           tr("Buch heute", "Book today"));
+                           "Book today");
         snprintf(value, sizeof(value), "%.0f", cur->avg_session_min);
         draw_metric_column(margin + column_w, metrics_top, column_w, value,
-                           tr("Buch \xc3\x98 Min/Session", "Book avg min/session"));
+                           "Book avg min/session");
         if (cur->pages_per_min > 0)
             snprintf(value, sizeof(value), "%.0f", cur->pages_per_min * 60);
         else
             snprintf(value, sizeof(value), "%s", "—");
         draw_metric_column(margin + column_w * 2, metrics_top, column_w, value,
-                           tr("Buch Seiten/Stunde", "Book pages/hour"));
+                           "Book pages/hour");
         second_separator = metrics_top + dp(90);
     }
     separator(second_separator);
     set_font(app.small, 0x888888);
     text(margin, second_separator + dp(12), app.width - margin * 2, dp(28),
-         tr("ALLE BÜCHER", "ALL BOOKS"), ALIGN_LEFT | VALIGN_MIDDLE);
+         "ALL BOOKS", ALIGN_LEFT | VALIGN_MIDDLE);
 
     int all_top = second_separator + dp(44);
     int donut_size = dp(96);
@@ -788,17 +771,16 @@ static void draw_overview(void)
          ALIGN_CENTER | VALIGN_MIDDLE);
     set_font(app.small, 0x888888);
     text(margin, all_top + donut_size + dp(6), column_w - dp(8), dp(48),
-         tr("deiner Bücher beendet", "of your books finished"),
+         "of your books finished",
          ALIGN_LEFT | VALIGN_TOP);
 
     int number_y = all_top + donut_size / 2 - dp(24);
     snprintf(value, sizeof(value), "%d", app.overall.books_finished);
     draw_metric_column(margin + column_w, number_y, column_w, value,
-                       tr("Bücher beendet", "Books finished"));
-    snprintf(value, sizeof(value), "%.1f%s", app.overall.total_hours,
-             tr(" Std", " h"));
+                       "Books finished");
+    snprintf(value, sizeof(value), "%.1f h", app.overall.total_hours);
     draw_metric_column(margin + column_w * 2, number_y, column_w, value,
-                       tr("Lesezeit gesamt", "Total reading time"));
+                       "Total reading time");
 }
 
 static void format_hours(int64_t seconds, char out[32])
@@ -820,40 +802,25 @@ static void streak_insight(char out[256])
         ? app.year.longest_streak_start : app.year.best_streak_start;
     if (longest <= 0) {
         snprintf(out, 256, "%s",
-                 tr("Noch keine Lese-Serie — heute ist ein guter Tag, um eine zu starten.",
-                    "No reading streak yet — today is a good day to start one."));
+                 "No reading streak yet — today is a good day to start one.");
         return;
     }
     char cur_part[96];
-    if (app.german)
-        snprintf(cur_part, sizeof(cur_part), "Aktuelle Serie: %d %s",
-                 app.year.current_streak,
-                 app.year.current_streak == 1 ? "Tag" : "Tage");
-    else
-        snprintf(cur_part, sizeof(cur_part), "Current streak: %d %s",
-                 app.year.current_streak,
-                 app.year.current_streak == 1 ? "day" : "days");
+    snprintf(cur_part, sizeof(cur_part), "Current streak: %d %s",
+             app.year.current_streak,
+             app.year.current_streak == 1 ? "day" : "days");
     if (sscanf(start, "%d-%d-%d", &year, &month, &day) != 3
         || month < 1 || month > 12) {
         snprintf(out, 256, "%s", cur_part);
         return;
     }
     char when[64];
-    if (app.german) {
-        if (year != app.real_year)
-            snprintf(when, sizeof(when), "%d. %s %d", day, month_name(month), year);
-        else
-            snprintf(when, sizeof(when), "%d. %s", day, month_name(month));
-        snprintf(out, 256, "%s · Längste seit %s (%d %s)",
-                 cur_part, when, longest, longest == 1 ? "Tag" : "Tage");
-    } else {
-        if (year != app.real_year)
-            snprintf(when, sizeof(when), "%s %d, %d", month_name(month), day, year);
-        else
-            snprintf(when, sizeof(when), "%s %d", month_name(month), day);
-        snprintf(out, 256, "%s · Longest from %s (%d %s)",
-                 cur_part, when, longest, longest == 1 ? "day" : "days");
-    }
+    if (year != app.real_year)
+        snprintf(when, sizeof(when), "%s %d, %d", month_name(month), day, year);
+    else
+        snprintf(when, sizeof(when), "%s %d", month_name(month), day);
+    snprintf(out, 256, "%s · Longest from %s (%d %s)",
+             cur_part, when, longest, longest == 1 ? "day" : "days");
 }
 
 static int month_first_day(int month, int leap)
@@ -986,17 +953,17 @@ static void draw_streak(void)
     char vals[6][32];
     const char *labels[6];
     format_hours(app.year.month_seconds, vals[0]);
-    labels[0] = tr("Stunden diesen Monat", "Hours read this month");
+    labels[0] = "Hours read this month";
     snprintf(vals[1], sizeof(vals[1]), "%d", app.year.month_days_read);
-    labels[1] = tr("Lesetage diesen Monat", "Days read this month");
+    labels[1] = "Days read this month";
     format_hours(app.year.year_seconds, vals[2]);
-    labels[2] = tr("Stunden dieses Jahr", "Hours read this year");
+    labels[2] = "Hours read this year";
     snprintf(vals[3], sizeof(vals[3]), "%d", app.year.days_read);
-    labels[3] = tr("Lesetage dieses Jahr", "Days read this year");
+    labels[3] = "Days read this year";
     snprintf(vals[4], sizeof(vals[4]), "%d", app.year.longest_streak);
-    labels[4] = tr("Längste Serie (Tage)", "Longest streak (days)");
+    labels[4] = "Longest streak (days)";
     snprintf(vals[5], sizeof(vals[5]), "%d", app.year.books_finished);
-    labels[5] = tr("Bücher dieses Jahr", "Books read this year");
+    labels[5] = "Books read this year";
 
     int i;
     for (i = 0; i < 6; ++i) {
@@ -1032,19 +999,16 @@ static void draw_streak(void)
         day_index_to_md(app.heatmap_active_day, app.year.days, &m, &d);
         int st = app.year.heat[app.heatmap_active_day];
         const char *st_label = st == 2
-            ? tr("Buch beendet", "Book finished")
-            : st == 1 ? tr("Gelesen", "Read")
-                      : tr("Nicht gelesen", "Not read");
-        if (app.german)
-            snprintf(value, sizeof(value), "%d. %s · %s", d, month_name(m), st_label);
-        else
-            snprintf(value, sizeof(value), "%s %d · %s", month_name(m), d, st_label);
+            ? "Book finished"
+            : st == 1 ? "Read"
+                      : "Not read";
+        snprintf(value, sizeof(value), "%s %d · %s", month_name(m), d, st_label);
         set_font(app.small, BLACK);
     } else {
         snprintf(value, sizeof(value), "%d %s %d", app.year.days_read,
                  app.year.days_read == 1
-                     ? tr("LESETAG IN", "READING DAY IN")
-                     : tr("LESETAGE IN", "READING DAYS IN"),
+                     ? "READING DAY IN"
+                     : "READING DAYS IN",
                  app.real_year);
         set_font(app.small, 0x888888);
     }
@@ -1105,17 +1069,17 @@ static void draw_streak(void)
                     dp(3), 0xd8d8d8);
     set_font(app.small, 0x888888);
     text(legend_x + legend_cell + dp(6), l.legend_y - dp(5), dp(84), dp(28),
-         tr("nicht gelesen", "not read"), ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+         "not read", ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     legend_x += dp(112);
     fill_round_rect(legend_x, l.legend_y, legend_cell, legend_cell, dp(3), BLACK);
     text(legend_x + legend_cell + dp(6), l.legend_y - dp(5), dp(62), dp(28),
-         tr("gelesen", "read"), ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+         "read", ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     legend_x += dp(88);
     fill_round_rect(legend_x, l.legend_y, legend_cell, legend_cell, dp(3), BLACK);
     fill_circle(legend_x + legend_cell / 2, l.legend_y + legend_cell / 2,
                 dp(3), WHITE);
     text(legend_x + legend_cell + dp(6), l.legend_y - dp(5), dp(112), dp(28),
-         tr("Buch beendet", "book finished"),
+         "book finished",
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 }
 
@@ -1166,7 +1130,7 @@ static void draw_calendar(void)
     set_font(app.small, 0x888888);
     for (i = 0; i < 7; ++i)
         text(margin + i * cell_w, top + month_h, cell_w, weekdays_h,
-             app.german ? weekdays_de[i] : weekdays_en[i],
+             weekdays_en[i],
              ALIGN_CENTER | VALIGN_MIDDLE);
 
     int grid_top = calendar_grid_top();
@@ -1279,8 +1243,8 @@ static void draw_completed(void)
     char heading[96];
     snprintf(heading, sizeof(heading), "%u %s",
              (unsigned)app.completed.count,
-             app.completed.count == 1 ? tr("Buch beendet", "completed book")
-                                       : tr("Bücher beendet", "completed books"));
+             app.completed.count == 1 ? "completed book"
+                                       : "completed books");
     set_font(app.large, BLACK);
     text(margin, top, app.width - margin * 2, dp(42), heading,
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
@@ -1288,8 +1252,7 @@ static void draw_completed(void)
     if (!app.completed.count) {
         set_font(app.body, 0x888888);
         text(margin, content_top() + dp(130), app.width - margin * 2, dp(90),
-             tr("Noch keine Bücher beendet",
-                "No completed books yet"),
+             "No completed books yet",
              ALIGN_CENTER | VALIGN_MIDDLE);
         return;
     }
@@ -1320,8 +1283,8 @@ static void draw_completed(void)
     }
     if (pages > 1) {
         char page[64];
-        snprintf(page, sizeof(page), "%s %d / %d",
-                 tr("Seite", "Page"), app.completed_page + 1, pages);
+        snprintf(page, sizeof(page), "Page %d / %d",
+                 app.completed_page + 1, pages);
         set_font(app.small, 0x888888);
         text(margin, app.content_height - dp(34), app.width - margin * 2,
              dp(26), page, ALIGN_CENTER | VALIGN_MIDDLE);
@@ -1386,7 +1349,7 @@ static void draw_completed_detail(void)
     set_font(app.heading, BLACK);
     text(layout.x + dp(20), layout.y + dp(16),
          layout.w - dp(40) - layout.close_w, dp(40),
-         tr("Buchdetails", "Book details"),
+         "Book details",
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     text(layout.close_x, layout.close_y, layout.close_w, layout.close_h, "X",
          ALIGN_CENTER | VALIGN_MIDDLE);
@@ -1422,21 +1385,17 @@ static void draw_completed_detail(void)
         line_y += author_h + dp(8);
     }
     if (book->days_spent > 0)
-        snprintf(value, sizeof(value), "%s: %d",
-                 tr("Benötigte Tage", "Days spent"), book->days_spent);
+        snprintf(value, sizeof(value), "Days spent: %d", book->days_spent);
     else
-        snprintf(value, sizeof(value), "%s: —",
-                 tr("Benötigte Tage", "Days spent"));
+        snprintf(value, sizeof(value), "Days spent: —");
     set_font(app.small, BLACK);
     text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     line_y += dp(32);
     format_time(add_i64_sat(book->book_seconds, book->prior_seconds), duration);
-    snprintf(value, sizeof(value), "%s: %s",
-             tr("Lesezeit", "Time spent reading"), duration);
+    snprintf(value, sizeof(value), "Time spent reading: %s", duration);
     text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     line_y += dp(32);
-    snprintf(value, sizeof(value), "%s: %d",
-             tr("Lesesitzungen", "Sessions spent reading"),
+    snprintf(value, sizeof(value), "Sessions spent reading: %d",
              imax(0, book->session_count));
     text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 }
@@ -1522,12 +1481,8 @@ static void draw_detail_dialog(void)
     char title[128];
     char total[32];
     format_time(app.month.day[app.dialog_index].seconds, total);
-    if (app.german)
-        snprintf(title, sizeof(title), "%d. %s  ·  %s",
-                 app.dialog_index + 1, month_full_name(app.calendar_month), total);
-    else
-        snprintf(title, sizeof(title), "%s %d  ·  %s",
-                 month_full_name(app.calendar_month), app.dialog_index + 1, total);
+    snprintf(title, sizeof(title), "%s %d  ·  %s",
+             month_full_name(app.calendar_month), app.dialog_index + 1, total);
     set_font(app.heading, BLACK);
     text(layout.x + dp(20), layout.y + dp(16),
          layout.w - dp(40) - layout.close_w, dp(40), title,
@@ -1585,16 +1540,15 @@ static const char *update_error_text(void)
 {
     switch (app.update.error) {
     case BS_UPDATE_ERR_NETWORK:
-        return tr("Keine WLAN-Verbindung.", "No Wi-Fi connection.");
+        return "No Wi-Fi connection.";
     case BS_UPDATE_ERR_DOWNLOAD:
-        return tr("Prüfung fehlgeschlagen.", "Update check failed.");
+        return "Update check failed.";
     case BS_UPDATE_ERR_RESPONSE:
-        return tr("Release-Antwort ungültig.", "Invalid release response.");
+        return "Invalid release response.";
     case BS_UPDATE_ERR_UNSUPPORTED:
-        return tr("Diese Firmware unterstützt WLAN-Prüfungen nicht.",
-                  "This firmware does not support Wi-Fi update checks.");
+        return "This firmware does not support Wi-Fi update checks.";
     default:
-        return tr("Prüfung fehlgeschlagen.", "Update check failed.");
+        return "Update check failed.";
     }
 }
 
@@ -1606,44 +1560,35 @@ static const char *settings_autostart_desc(void)
     int mixed_reader = app.autostart.third_party_reader != BS_READER_NONE;
     if (mixed_reader) {
         return app.autostart.enabled
-            ? tr("Der andere Reader bleibt Standard. Der BeyondStats-Handler ist zusätzlich vor dem Stock-Reader installiert.",
-                 "The other reader remains the default. The BeyondStats handler is also installed before the stock reader.")
-            : tr("Der andere Reader bleibt Standard. Beim Aktivieren bleibt seine Zuordnung unverändert.",
-                 "The other reader remains the default. Enabling leaves its association unchanged.");
+            ? "The other reader remains the default. The BeyondStats handler is also installed before the stock reader."
+            : "The other reader remains the default. Enabling leaves its association unchanged.";
     }
     return app.autostart.enabled
-        ? tr("Tracking startet automatisch bei EPUB, FB2 und CBZ. Auf manchen Geräten kann dadurch die G-Sensor-Drehung ausfallen.",
-             "Tracking starts automatically for EPUB, FB2, and CBZ. On some devices this can disable G-sensor rotation.")
-        : tr("Öffne BeyondStats einmal nach jedem Neustart, um Tracking zu starten. Bücher öffnen direkt im Stock-Reader und der G-Sensor bleibt verfügbar.",
-             "Open BeyondStats once after each restart to start tracking. Books open directly in the stock reader and the G-sensor remains available.");
+        ? "Tracking starts automatically for EPUB, FB2, and CBZ. On some devices this can disable G-sensor rotation."
+        : "Open BeyondStats once after each restart to start tracking. Books open directly in the stock reader and the G-sensor remains available.";
 }
 
 static const char *settings_lockscreen_desc(void)
 {
-    return tr("Zeigt das aktuelle Buch mit Lesezeit und Restzeit auf dem Sperrbildschirm. Ausschalten stellt das Standardbild wieder her.",
-              "Shows your current book, reading time, and time left on the lock screen. Turning off restores the default lock screen.");
+    return "Shows your current book, reading time, and time left on the lock screen. Turning off restores the default lock screen.";
 }
 
 static const char *settings_update_hint(void)
 {
-    return tr("Prüft beim Start über bekanntes WLAN, ob eine neue Version auf GitHub verfügbar ist.",
-              "Checks on launch over known Wi-Fi whether a new version is available on GitHub.");
+    return "Checks on launch over known Wi-Fi whether a new version is available on GitHub.";
 }
 
 static void settings_update_status(char *out, size_t size)
 {
     if (app.update_state == UPDATE_AVAILABLE && *app.update.latest_version) {
-        snprintf(out, size, "%s%s",
-                 tr("Neue Version auf GitHub: ", "New version on GitHub: "),
+        snprintf(out, size, "New version on GitHub: %s",
                  app.update.latest_version);
     } else if (app.update_state == UPDATE_CURRENT) {
-        snprintf(out, size, "%s",
-                 tr("BeyondStats ist aktuell.", "BeyondStats is up to date."));
+        snprintf(out, size, "BeyondStats is up to date.");
     } else if (app.update_state == UPDATE_ERROR) {
         snprintf(out, size, "%s", update_error_text());
     } else {
-        snprintf(out, size, "%s",
-                 tr("Noch nicht geprüft.", "Not checked yet."));
+        snprintf(out, size, "Not checked yet.");
     }
 }
 
@@ -1829,7 +1774,7 @@ static void draw_settings_dialog(void)
     set_font(app.heading, BLACK);
     text(inner_x, layout.y + dp(16),
          inner_w - layout.close_w, dp(40),
-         tr("Einstellungen", "Settings"),
+         "Settings",
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     text(layout.close_x, layout.close_y,
          layout.close_w, layout.close_h, "X",
@@ -1837,11 +1782,11 @@ static void draw_settings_dialog(void)
 
     set_font(app.heading, BLACK);
     text(inner_x, layout.tracking_y, inner_w, dp(26),
-         tr("Tracking", "Tracking"), ALIGN_LEFT | VALIGN_MIDDLE);
+         "Tracking", ALIGN_LEFT | VALIGN_MIDDLE);
     set_font(app.body, enabled ? BLACK : DGRAY);
     text(inner_x, layout.autostart_y,
          inner_w - toggle_w - dp(20), layout.row_h,
-         tr("Autostart", "Autostart"),
+         "Autostart",
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     draw_toggle(layout.x + layout.w - dp(20) - toggle_w,
                 layout.autostart_y + (layout.row_h - dp(28)) / 2,
@@ -1856,12 +1801,11 @@ static void draw_settings_dialog(void)
              layout.x + layout.w - dp(20), layout.sep_lock_y, LGRAY);
     set_font(app.heading, BLACK);
     text(inner_x, layout.lockscreen_sec_y, inner_w, dp(26),
-         tr("Sperrbildschirm", "Lock screen"), ALIGN_LEFT | VALIGN_MIDDLE);
+         "Lock screen", ALIGN_LEFT | VALIGN_MIDDLE);
     set_font(app.body, BLACK);
     text(inner_x, layout.lockscreen_y,
          inner_w - toggle_w - dp(20), layout.row_h,
-         tr("Lesekarte als Sperrbildschirm",
-            "Reading card on lock screen"),
+         "Reading card on lock screen",
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     draw_toggle(layout.x + layout.w - dp(20) - toggle_w,
                 layout.lockscreen_y + (layout.row_h - dp(28)) / 2,
@@ -1876,12 +1820,11 @@ static void draw_settings_dialog(void)
              layout.x + layout.w - dp(20), layout.sep_y, LGRAY);
     set_font(app.heading, BLACK);
     text(inner_x, layout.updates_y, inner_w, dp(26),
-         tr("Updates", "Updates"), ALIGN_LEFT | VALIGN_MIDDLE);
+         "Updates", ALIGN_LEFT | VALIGN_MIDDLE);
     set_font(app.body, BLACK);
     text(inner_x, layout.update_y,
          inner_w - toggle_w - dp(20), layout.row_h,
-         tr("Automatisch nach Updates suchen",
-            "Check for updates automatically"),
+         "Check for updates automatically",
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
     draw_toggle(layout.x + layout.w - dp(20) - toggle_w,
                 layout.update_y + (layout.row_h - dp(28)) / 2,
@@ -1892,8 +1835,7 @@ static void draw_settings_dialog(void)
          settings_update_hint(),
          ALIGN_LEFT | VALIGN_TOP);
 
-    snprintf(version, sizeof(version), "%s: %s",
-             tr("Installiert", "Installed"),
+    snprintf(version, sizeof(version), "Installed: %s",
              *app.update.current_version ? app.update.current_version : "–");
     text(inner_x, layout.version_y, inner_w, dp(24), version,
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
@@ -1906,7 +1848,7 @@ static void draw_settings_dialog(void)
     DrawRect(inner_x, layout.check_y, inner_w, layout.check_h, BLACK);
     set_font(app.heading, BLACK);
     text(inner_x, layout.check_y, inner_w, layout.check_h,
-         tr("Jetzt prüfen", "Check now"),
+         "Check now",
          ALIGN_CENTER | VALIGN_MIDDLE);
 }
 
@@ -1914,8 +1856,7 @@ static void draw_error(void)
 {
     set_font(app.heading, BLACK);
     text(dp(32), content_top() + dp(60), app.width - dp(64), dp(60),
-         tr("Statistiken konnten nicht geladen werden",
-            "Statistics could not be loaded"),
+         "Statistics could not be loaded",
          ALIGN_CENTER | VALIGN_MIDDLE);
     set_font(app.body, DGRAY);
     text(dp(48), content_top() + dp(140), app.width - dp(96), dp(180),
@@ -2089,21 +2030,19 @@ static void check_for_updates(int automatic)
             draw();
         char message[320];
         snprintf(message, sizeof(message),
-                 tr("Neue Version (%s) verfügbar.\n\nLink:\ngithub.com/Lithexf/BeyondStats",
-                    "New version (%s) is available.\n\nCheck the following link:\ngithub.com/Lithexf/BeyondStats"),
+                 "New version (%s) is available.\n\nCheck the following link:\ngithub.com/Lithexf/BeyondStats",
                  app.update.latest_version);
         Dialog(ICON_INFORMATION,
-               tr("Neue Version verfügbar", "New version available"),
-               message, tr("Schließen", "Close"), NULL, NULL);
+               "New version available",
+               message, "Close", NULL, NULL);
     } else if (result == BS_UPDATE_CURRENT) {
         app.update = checked;
         app.update_state = UPDATE_CURRENT;
         if (app.dialog == DIALOG_SETTINGS)
             draw();
         if (!automatic) {
-            Message(ICON_INFORMATION, tr("Update", "Update"),
-                    tr("BeyondStats ist aktuell.",
-                       "BeyondStats is up to date."),
+            Message(ICON_INFORMATION, "Update",
+                    "BeyondStats is up to date.",
                     5000);
         }
     } else if (!automatic) {
@@ -2111,7 +2050,7 @@ static void check_for_updates(int automatic)
         app.update_state = UPDATE_ERROR;
         if (app.dialog == DIALOG_SETTINGS)
             draw();
-        Message(ICON_WARNING, tr("Update", "Update"),
+        Message(ICON_WARNING, "Update",
                 update_error_text(), 5000);
     }
 }
@@ -2243,13 +2182,12 @@ static void settings_pointer_up(int x, int y)
         draw();
         if (app.autostart.enabled == wanted && !wanted)
             Dialog(ICON_QUESTION,
-                   tr("Neustart erforderlich", "Restart required"),
-                   tr("Autostart ist ausgeschaltet. Starte den Reader neu, damit Bücher direkt im Stock-Reader geöffnet werden und der G-Sensor wieder funktioniert.",
-                      "Autostart is off. Restart the reader so books open directly in the stock reader and G-sensor rotation works again."),
-                   tr("Jetzt neu starten", "Restart now"),
-                   tr("Später", "Later"), restart_dialog_handler);
+                   "Restart required",
+                   "Autostart is off. Restart the reader so books open directly in the stock reader and G-sensor rotation works again.",
+                   "Restart now",
+                   "Later", restart_dialog_handler);
         else if (app.autostart.enabled != wanted)
-            Message(ICON_WARNING, tr("Autostart", "Autostart"),
+            Message(ICON_WARNING, "Autostart",
                     app.autostart.message, 5000);
         return;
     }
@@ -2258,9 +2196,8 @@ static void settings_pointer_up(int x, int y)
         int wanted = !bs_lockscreen_is_enabled();
         if (wanted) {
             if (bs_lockscreen_set_enabled(1) != 0)
-                Message(ICON_WARNING, tr("Sperrbildschirm", "Lock screen"),
-                        tr("Einstellung konnte nicht gespeichert werden.",
-                           "The setting could not be saved."), 5000);
+                Message(ICON_WARNING, "Lock screen",
+                        "The setting could not be saved.", 5000);
             else {
                 bs_lockscreen_result lres;
                 if (bs_lockscreen_sync(stats_db_path(), explorer_db_path(),
@@ -2286,9 +2223,8 @@ static void settings_pointer_up(int x, int y)
     if (point_in(x, y, inner_x, layout.update_y,
                  inner_w, layout.row_h)) {
         if (bs_update_set_auto_enabled(!bs_update_auto_enabled()) != 0)
-            Message(ICON_WARNING, tr("Update", "Update"),
-                    tr("Einstellung konnte nicht gespeichert werden.",
-                       "The setting could not be saved."), 5000);
+            Message(ICON_WARNING, "Update",
+                    "The setting could not be saved.", 5000);
         else
             draw();
         return;
@@ -2492,8 +2428,6 @@ static int handler(int type, int par1, int par2)
             if (native_height >= dp(40) && native_height <= dp(80))
                 app.caption_height = native_height;
         }
-        const char *language = currentLang();
-        app.german = !language || !*language || !strncmp(language, "de", 2);
         const char *family = iv_get_default_font(FONT_FAMILY);
         app.tiny = OpenFont(family, dp(14), 1);
         app.small = OpenFont(family, dp(16), 1);
