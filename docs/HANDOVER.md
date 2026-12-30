@@ -7,6 +7,17 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f177` live build — Overview Mid-Band Padding & Counter Labels (2026-12-30, `415e017`, `3a5cc98`, `20a6d6e`)
+
+- **Overview UI polish (`415e017`):**
+  - Equalized vertical padding above and below the per-book stat band (`Read Today`, `Avg. Min. / Session`, `Avg. Pages / Hour`) between its top and bottom separator lines across `qt/qml/OverviewTab.qml`, `inkview/main.c`, and `syslog/inkview_main.c`.
+  - Renamed the global all-books reading-time counter (`overall.total_hours`, summing all tracked `sessions.active_seconds` across all books and all time) from `Total reading time` to **`Lifetime reading`**.
+- **Archive, ARM builds & PB619 deploy (`415e017`, `3a5cc98`, `20a6d6e`):**
+  - Archived `BeyondStats-f173` to `to_install/archive/BeyondStats-f173/`.
+  - Built & shipped **`BeyondStats-f177`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f177.zip` (SHA-256 `faa38cc9718280f113c07c824da17b6df9b3a9a46722163c40166657749d34eb`).
+  - Built & shipped **`BeyondStats-f178-syslog`** in `to_install/to_syslog/BeyondStats-f178-syslog.zip` (SHA-256 `6630277a9cdd324d9cbb31e259cfccb15e54f97d9f11ca52412d4df1b3be8678`) and deployed it to `/media/sallai/PB619/applications/` (`current=f178`, all checksums verified on device, `beyondstats.db` untouched).
+  - Refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f173` live build — Remove `~` Prefix from Overview `Read:` Time (2026-12-30, `21c0b8d`, `5af18b6`, `a1f54cd`)
 
 - **Overview formatting cleanup (`21c0b8d`):**
