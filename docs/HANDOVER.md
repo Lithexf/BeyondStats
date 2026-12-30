@@ -7,6 +7,19 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f157` live build — English-Only Cleanup (2026-12-30, `9827281`, `e9f8166`, `a9f2599`)
+
+- **Complete removal of German localization & language switching (`9827281`):**
+  - `src/lockscreen.{h,c}` & `test/test_lockscreen.c`: Removed `card.german`, `language=` parsing in `global.cfg`, and all German lock-screen label ternaries; bumped `LOCKSCREEN_LAYOUT_REV` to `5u` so any device upgrading automatically refreshes its lock screen BMP in English.
+  - `qt/src/{inkview_bridge.h,inkview_bridge.cpp,main.cpp}` & `qt/qml/{Tr.qml,main.qml,OverviewTab.qml,StreakTab.qml,CalendarTab.qml,CompletedTab.qml}`: Removed `inkViewLang()`, `deviceLang` context property, `Tr.de`, `Tr.t()`, and all German strings/arrays so Qt renders directly in English.
+  - `inkview/main.c`, `syslog/inkview_main.c`, & `inkview/hardfp_stubs.c`: Removed `app.german`, `currentLang()`, `tr()`, and all `*_de` string tables so InkView renders directly in English.
+  - Passed full `make check` (9 tripwires, `sh -n`, 11 normal + 11 ASan/UBSan `-Werror` host suites, normal + ASan fuzz smoke) and binary `strings` verification confirming zero German strings and zero telemetry in the live ARM binaries.
+- **Archive & builds (`9827281`, `e9f8166`, `a9f2599`):**
+  - Archived `BeyondStats-f153` to `to_install/archive/BeyondStats-f153/`.
+  - Built & shipped **`BeyondStats-f157`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f157.zip` (SHA-256 `c0aed31fc82361380d4a4c789566f1893d48d41553546ed8200f760cb4d44770`).
+  - Built & shipped **`BeyondStats-f158-syslog`** in `to_install/to_syslog/BeyondStats-f158-syslog.zip` (SHA-256 `7d10c8854649384ad4c1abd20a3675da634b96be326c0ff7e28514b5b901125f`).
+  - Removed bilingual/German references from `README.md` and `FORK_CHANGES.md`, and refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f153` live build — Overview-Style Progress Bar on Lock Screen Card (2026-12-30, `22486a2`, `b5eb101`, `52bd0fc`)
 
 - **Lock screen progress bar (`22486a2`):**
