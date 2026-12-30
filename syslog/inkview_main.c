@@ -702,14 +702,9 @@ static void draw_overview(void)
         char formatted[32];
         int line_y = bar_y + dp(18);
         set_font(app.small, 0x888888);
-        if (cur->prior_seconds > 0) {
-            format_time(add_i64_sat(cur->book_seconds, cur->prior_seconds),
-                        formatted);
-            snprintf(value, sizeof(value), "Read: ~%s", formatted);
-        } else {
-            format_time(cur->book_seconds, formatted);
-            snprintf(value, sizeof(value), "Read: %s", formatted);
-        }
+        format_time(add_i64_sat(cur->book_seconds, cur->prior_seconds),
+                    formatted);
+        snprintf(value, sizeof(value), "Read: %s", formatted);
         text(info_x, line_y, info_w, dp(28), value,
              ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
         line_y += dp(30);

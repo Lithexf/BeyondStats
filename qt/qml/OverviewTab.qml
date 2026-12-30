@@ -202,11 +202,9 @@ Item {
                             styledFont: FontStyles.BodyS
                             color: GlobalValues.defaultDisabledTextColor
                             elide: Text.ElideRight
-                            text: (tab.book.priorSecs || 0) > 0
-                                  ? "Read: ~"
-                                    + Tr.fmtHM((tab.book.bookSecs || 0)
-                                               + (tab.book.priorSecs || 0))
-                                  : "Read: " + Tr.fmtHM(tab.book.bookSecs)
+                            text: "Read: "
+                                  + Tr.fmtHM((tab.book.bookSecs || 0)
+                                             + Math.max(0, tab.book.priorSecs || 0))
                         }
 
                         StyledText {
