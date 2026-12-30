@@ -7,6 +7,19 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f153` live build — Overview-Style Progress Bar on Lock Screen Card (2026-12-30, `22486a2`, `b5eb101`, `52bd0fc`)
+
+- **Lock screen progress bar (`22486a2`):**
+  - Added `int percent` (`0..100`) to `bs_lockscreen_card` (`src/lockscreen.h`) and wired `top->percent` from `bs_current_book` into `bs_lockscreen_sync()` (`src/lockscreen.c`, zero extra SQLite queries).
+  - Replaced the plain gray divider below Author with an Overview-style **`Progress: XX %`** (`Fortschritt: XX %` in DE) bold label and a full-width anti-aliased rounded pill progress bar (`fill_pill_rect()` + `draw_progress_bar()`: `0xDD` light-gray e-ink track + solid `0x00` black fill with minimum pill-cap width matching `OverviewTab.qml`).
+  - Hashed clamped `percent` into `compute_card_signature()` and bumped `LOCKSCREEN_LAYOUT_REV` to `4u` so upgrading from `f146`/`f147` automatically refreshes the lock screen BMP once on next launch/book open; capped landscape title wrapping to 2 lines so the card stays strictly below the vertical midpoint on `1024×758`.
+  - Updated `bs_fuzz_lockscreen_render()` and `test/test_lockscreen.c` (including `0%`, `1%`, `68%`, `100%` edge tests). Passed all 11 ASan/UBSan `-Werror` suites, 9 regression tripwires, ASan fuzz smoke, and visual `758×1024` composite inspection over a simulated book page.
+- **Archive & builds (`22486a2`, `b5eb101`, `52bd0fc`):**
+  - Archived `BeyondStats-f146` to `to_install/archive/BeyondStats-f146/`.
+  - Built & shipped **`BeyondStats-f153`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f153.zip` (SHA-256 `0a6b2a2c6aa8182c471c0c15a728b833bd897a2cf1853f941e364b13c813599d`).
+  - Built & shipped **`BeyondStats-f154-syslog`** in `to_install/to_syslog/BeyondStats-f154-syslog.zip` (SHA-256 `dcdcf006f098e0d3173959ba16d7d471245c7d18c9b8410e6273c124d4cc7275`).
+  - Refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f146` live build — Lock Screen Bold Stat Labels & Read Today Row (2026-12-29, `b8b4535`, `a732156`, `330cdbb`)
 
 - **Lock screen card typography & today reading stat (`b8b4535`):**

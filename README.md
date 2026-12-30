@@ -44,10 +44,11 @@ v1.4.5.
 - **Lock screen reading card:** Automatically overlays a crisp white-filled
   e-ink progress card along the bottom of your lock screen (with transparent
   background so your last-read page stays visible above it) showing your
-  current book's cover, title, author, time read today, total time read, and
-  estimated time remaining, updated live while awake with zero extra wakeups or
-  image buildup. Can be switched off anytime in **Settings** to cleanly restore
-  PocketBook's default lock screen.
+  current book's cover, title, author, Overview-style progress bar (`Progress:
+  XX %`), time read today, total time read, and estimated time remaining,
+  updated live while awake with zero extra wakeups or image buildup. Can be
+  switched off anytime in **Settings** to cleanly restore PocketBook's default
+  lock screen.
 - **Battery-friendly:** Event-driven background tracking sleeps completely with
   zero wakeups when no book is open or while the device is locked/suspended,
   detects buffered page turns during active reading without touching flash,
@@ -68,7 +69,7 @@ v1.4.5.
 
 ## Install & update
 
-1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f146.zip`**, or GitHub Releases) and extract it.
+1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f153.zip`**, or GitHub Releases) and extract it.
 2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
    and `icons/` into your reader's existing `applications/` folder.
 3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
@@ -93,7 +94,7 @@ and open BeyondStats once after a reboot to start tracking manually.
 ## Versioning
 
 Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
-**BeyondStats-f146** was built from commit 146 (`Fork + 146`). On your reader,
+**BeyondStats-f153** was built from commit 153 (`Fork + 153`). On your reader,
 the app always appears simply as **BeyondStats**.
 
 ## Project layout
@@ -118,7 +119,7 @@ BeyondStats
 +-- audit/                     audit reports & remediation plans
 +-- syslog/                    separate, test-only diagnostic logger variant & archived test logs (not in main build)
 \-- to_install/                prebuilt bundles
-    +-- live/                  <-- latest ready-to-install main bundle (BeyondStats-f146, zero telemetry)
+    +-- live/                  <-- latest ready-to-install main bundle (BeyondStats-f153, zero telemetry)
     +-- to_syslog/             separate test-only diagnostic logger bundle
     \-- archive/               older builds & original upstream v1.4.5
 ```
