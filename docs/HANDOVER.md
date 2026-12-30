@@ -7,6 +7,23 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f165` live build — Streak Vertical Spacing Fix, Header-Arrow Heatmap & 7-Day Reading Stats Graph Card (2026-12-30, `a4dfa9e`, `8fe29ba`, `5684fa0`)
+
+- **Indexed raw-seconds daily series API (`a4dfa9e`):**
+  - Added `bs_daily_point`, `bs_daily_series` (`BS_DAILY_SERIES_MAX 31`), and `bs_load_daily_series()` in `src/stats_model.{h,c}` querying `beyondstats.db` `sessions` directly (zero `explorer-3.db` opens, indexed `end_time` coarse `±26h` range, `recovered = 0`, `active_seconds > 0`, `HAVING SUM(active_seconds) >= MIN_SESSION_SECONDS`, `<= date('now','localtime')`, DST-safe civil-day arithmetic, and automatic empty `next_end_date` when returning to live today for midnight rollover safety).
+  - Exposed `Q_INVOKABLE QVariantMap dailySeries(const QString &endDate, int numDays)` identically in `qt/src/stats_bridge.{h,cpp}` and `syslog/stats_bridge.cpp`.
+  - Added comprehensive parity and edge-case tests in `test/test_consistency.c` (Calendar bit-for-bit parity, no prior-time extrapolation leak, midnight-split / 60 s threshold) and `test/test_stats_model.c` (future-date + `recovered=1` guard, cross-year `2023-12-28..2024-01-03`, leap-year `2024-02-28/29`, 60 s threshold, 0 s completion day, missing `explorer-3.db`, invalid inputs).
+- **Streak spacing fix & Dual-Card UI across Qt, InkView, and syslog InkView (`a4dfa9e`):**
+  - Eliminated the dead whitespace gap between the 6× Streak KPIs and the bottom card area in `qt/qml/StreakTab.qml`, `inkview/main.c`, and `syslog/inkview_main.c`; made the top 6× grid responsive (`3×2` portrait / `6×1` landscape at `>= dp(650)`), compacted the bottom legend strip (`dp(12)` swatches), and stretched both equal-width cards to fill `bottomArea` (`cardGap = dp(16)`).
+  - **Left card (1-Month Heatmap):** Moved `‹` / `›` arrows into the unified card header (`[ ‹  Month Year  › ]`, `dp(40)×dp(40)` corner tap targets), reclaiming `+64 dp` inner width, raising the cell cap to `dp(32)`, and vertically centering the 7×6 grid with short month-name fallback on narrow cards (`< dp(240)`).
+  - **Right card (7-Day Daily Reading Stats Graph):** Matching rounded-card shell and `[ ‹  Dec 24 – 30  › ]` header; rolling 7 consecutive local calendar days ending today with `‹` / `›` 7-day paging; smart 3-tick Y-axis (`0 / yMax/2 / yMax`) with `1px` `#d8d8d8` guide lines and `#888888` baseline; 7 solid top-rounded vertical bars with short day-of-month X-axis labels; full-column tap zones spotlighting the selected bar (dimming others to `#888888`, black baseline focus tick, footer `Apr 22 · 1h 30m` vs default `Total 5h 36m · avg 48m`); clean `No reading recorded` empty-window pill backdrop; independent left/right card selections with background tap-to-clear.
+  - Zero daemon/tracker/lockscreen changes (zero battery impact). Passed full `make check` (9 tripwires, `sh -n`, 11 normal + 11 ASan/UBSan `-Werror` host suites, normal + ASan fuzz smoke) and visual renders at `758×1024` (PB619) and `1264×1680` (Era).
+- **Archive & ARM builds (`a4dfa9e`, `8fe29ba`, `5684fa0`):**
+  - Archived `BeyondStats-f161` to `to_install/archive/BeyondStats-f161/`.
+  - Built & shipped **`BeyondStats-f165`** (non-telemetry live bundle, verified zero telemetry across all 3 ARM binaries) in `to_install/live/BeyondStats-f165.zip` (SHA-256 `b07dafc3187a03b2310c4cf3239da2a01a2a7b0c88a0278c4215a99f77eacb94`).
+  - Built & shipped **`BeyondStats-f166-syslog`** in `to_install/to_syslog/BeyondStats-f166-syslog.zip` (SHA-256 `83925ed0951c23a5b2fb0a7994e079340d720c09859948dd225b75add418e69f`).
+  - Refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f161` live build — Compact 1-Month Rounded Streak Heatmap Card (2026-12-30, `7e731aa`, `b2da55f`, `0c441ce`)
 
 - **Compact 1-month rounded heatmap card (`7e731aa`):**
