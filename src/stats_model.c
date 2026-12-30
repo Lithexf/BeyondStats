@@ -2749,6 +2749,120 @@ int bs_load_month(bs_context *context, int year, int month, bs_month *out,
     return 0;
 }
 
+int bs_load_daily_series(bs_context *context, const char *end_date,
+                         int num_days, bs_daily_series *out, bs_error *error)
+{
+    clear_error(error);
+    if (!context || !out || num_days < 1 || num_days > BS_DAILY_SERIES_MAX)
+        return fail(error, 1, "Invalid daily series request");
+    memset(out, 0, sizeof(*out));
+
+    time_t now = time(NULL);
+    struct tm local;
+    localtime_r(&now, &local);
+    bs_date today = {
+        local.tm_year + 1900,
+        local.tm_mon + 1,
+        local.tm_mday
+    };
+    int64_t today_civil = days_from_civil(today);
+    int64_t end_civil = today_civil;
+
+    if (end_date && *end_date) {
+        bs_date parsed;
+        if (!parse_date(end_date, &parsed)
+            || parsed.year < 1970 || parsed.year > 9999)
+            return fail(error, 1, "Invalid daily series request");
+        end_civil = days_from_civil(parsed);
+        if (end_civil > today_civil)
+            end_civil = today_civil;
+    }
+
+    int64_t start_civil = end_civil - (int64_t)(num_days - 1);
+    if (start_civil < 0)
+        start_civil = 0;
+    int actual_days = (int)(end_civil - start_civil + 1);
+    if (actual_days < 1)
+        actual_days = 1;
+    if (actual_days > BS_DAILY_SERIES_MAX)
+        actual_days = BS_DAILY_SERIES_MAX;
+
+    out->count = actual_days;
+    for (int i = 0; i < actual_days; ++i) {
+        bs_date d = civil_from_days(start_civil + (int64_t)i);
+        bs_daily_point *pt = &out->days[i];
+        pt->year = d.year;
+        pt->month = d.month;
+        pt->day = d.day;
+        pt->weekday = weekday(d);
+        pt->seconds = 0;
+        format_date(pt->date, d);
+    }
+
+    format_date(out->start_date, civil_from_days(start_civil));
+    format_date(out->end_date, civil_from_days(end_civil));
+    out->can_retreat = start_civil > 0 ? 1 : 0;
+    if (out->can_retreat)
+        format_date(out->prev_end_date, civil_from_days(start_civil - 1));
+    out->can_advance = end_civil < today_civil ? 1 : 0;
+    if (out->can_advance) {
+        int64_t next_end = end_civil + (int64_t)num_days;
+        if (next_end < today_civil)
+            format_date(out->next_end_date, civil_from_days(next_end));
+        /* Leaving next_end_date empty when advancing reaches today keeps the UI
+         * anchored to live "today" across midnight rollovers. */
+    }
+
+    int64_t min_ts = start_civil > 1 ? (start_civil - 1) * 86400LL - 7200LL : 0;
+    int64_t max_ts = (end_civil + 2) * 86400LL + 7200LL;
+
+    const char *sql =
+        "SELECT date(end_time,'unixepoch','localtime') AS d,"
+        "       SUM(active_seconds)"
+        " FROM sessions"
+        " WHERE recovered = 0 AND active_seconds > 0"
+        "   AND end_time >= ?1 AND end_time <= ?2"
+        "   AND date(end_time,'unixepoch','localtime') >= ?3"
+        "   AND date(end_time,'unixepoch','localtime') <= ?4"
+        "   AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
+        " GROUP BY d"
+        " HAVING SUM(active_seconds) >= ?5"
+        " ORDER BY d ASC";
+    sqlite3_stmt *statement = NULL;
+    if (sqlite3_prepare_v2(context->stats, sql, -1, &statement, NULL) != SQLITE_OK)
+        return sql_fail(error, context->stats, "Could not load daily reading series");
+    sqlite3_bind_int64(statement, 1, min_ts);
+    sqlite3_bind_int64(statement, 2, max_ts);
+    sqlite3_bind_text(statement, 3, out->start_date, -1, SQLITE_STATIC);
+    sqlite3_bind_text(statement, 4, out->end_date, -1, SQLITE_STATIC);
+    sqlite3_bind_int(statement, 5, MIN_SESSION_SECONDS);
+
+    int rc;
+    while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
+        const char *day_str = (const char *)sqlite3_column_text(statement, 0);
+        if (!day_str)
+            continue;
+        bs_date row_date;
+        if (!parse_date(day_str, &row_date))
+            continue;
+        int64_t idx = days_from_civil(row_date) - start_civil;
+        if (idx < 0 || idx >= (int64_t)actual_days)
+            continue;
+        int64_t secs = sqlite3_column_int64(statement, 1);
+        if (secs <= 0)
+            continue;
+        out->days[idx].seconds = secs;
+        out->active_days++;
+        out->total_seconds += secs;
+        if (secs > out->max_seconds)
+            out->max_seconds = secs;
+    }
+    sqlite3_finalize(statement);
+    if (rc != SQLITE_DONE)
+        return sql_fail(error, context->stats, "Could not load daily reading series");
+    return 0;
+}
+
 #ifdef BEYONDSTATS_FUZZ_HOOKS
 void bs_fuzz_cover_parsers(const unsigned char *data, size_t length)
 {

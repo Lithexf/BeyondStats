@@ -715,6 +715,18 @@ int main(void)
             mon_sum += cur_mon.day[d].seconds;
         assert(mon_sum == cur_yr.month_seconds);
         bs_month_free(&cur_mon);
+
+        /* Daily series future-date & recovered=1 guard + clamp to today. */
+        bs_daily_series future_ds;
+        assert(bs_load_daily_series(st_ctx, "2099-12-31", 7, &future_ds, &error) == 0);
+        assert(future_ds.count == 7);
+        assert(future_ds.can_advance == 0);
+        assert(future_ds.next_end_date[0] == '\0');
+        assert(future_ds.total_seconds == 240);
+        assert(future_ds.active_days == 2);
+        assert(future_ds.days[6].seconds == 120);
+        assert(future_ds.days[5].seconds == 120);
+
         bs_context_close(st_ctx);
 
         sql(st_tr.stats, "DELETE FROM sessions");
@@ -878,6 +890,65 @@ int main(void)
         unlink("/tmp/bs_model_cache/covers/book_72.jpg");
         unlink("/tmp/bs_model_cache/covers/75.jpg");
         unlink("/tmp/bs_model_firmware_covers/173.jpg");
+    }
+
+    /* bs_load_daily_series(): cross-year, leap-year, 60s threshold, 0s
+     * completion day, missing explorer.db, and invalid-input validation. */
+    {
+        sqlite3 *stdb = NULL;
+        assert(sqlite3_open(stats_path, &stdb) == SQLITE_OK);
+        sql(stdb,
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,recovered) VALUES"
+            " (1,strftime('%s','2023-12-30 10:00:00'),strftime('%s','2023-12-30 10:10:00'),600,0),"
+            " (1,strftime('%s','2023-12-30 18:00:00'),strftime('%s','2023-12-30 18:05:00'),300,0),"
+            " (1,strftime('%s','2023-12-31 10:00:00'),strftime('%s','2023-12-31 10:10:00'),600,0),"
+            " (1,strftime('%s','2024-01-01 10:00:00'),strftime('%s','2024-01-01 10:10:00'),600,0),"
+            " (1,strftime('%s','2024-01-02 10:00:00'),strftime('%s','2024-01-02 10:10:00'),600,0);");
+        sqlite3_close(stdb);
+
+        bs_daily_series ds;
+        /* Cross-year window: 2023-12-28 .. 2024-01-03 */
+        assert(bs_load_daily_series(context, "2024-01-03", 7, &ds, &error) == 0);
+        assert(ds.count == 7);
+        assert(strcmp(ds.start_date, "2023-12-28") == 0);
+        assert(strcmp(ds.end_date, "2024-01-03") == 0);
+        assert(strcmp(ds.prev_end_date, "2023-12-27") == 0);
+        assert(ds.can_retreat == 1 && ds.can_advance == 1);
+        assert(ds.days[0].year == 2023 && ds.days[0].month == 12 && ds.days[0].day == 28);
+        assert(ds.days[4].year == 2024 && ds.days[4].month == 1 && ds.days[4].day == 1);
+        assert(ds.days[4].weekday == 0); /* 2024-01-01 is Monday */
+        assert(ds.active_days == 4);
+        assert(ds.total_seconds == 2700);
+        assert(ds.max_seconds == 900);
+
+        /* Leap-year Feb 28 / Feb 29 window */
+        assert(bs_load_daily_series(context, "2024-03-02", 7, &ds, &error) == 0);
+        assert(strcmp(ds.start_date, "2024-02-25") == 0);
+        assert(ds.days[3].month == 2 && ds.days[3].day == 28 && ds.days[3].seconds == 600);
+        assert(ds.days[4].month == 2 && ds.days[4].day == 29 && ds.days[4].seconds == 120);
+        assert(ds.days[5].month == 3 && ds.days[5].day == 1 && ds.days[5].seconds == 0);
+
+        /* 60s daily threshold (2024-02-10: 40+40=80 qualifies; 2024-02-11: 20+20=40 -> 0) */
+        assert(bs_load_daily_series(context, "2024-02-12", 7, &ds, &error) == 0);
+        assert(ds.days[4].day == 10 && ds.days[4].seconds == 80);
+        assert(ds.days[5].day == 11 && ds.days[5].seconds == 0);
+
+        /* 0-second book completion day (Gamma on 2024-01-15) must stay 0s */
+        assert(bs_load_daily_series(context, "2024-01-16", 7, &ds, &error) == 0);
+        assert(ds.days[5].day == 15 && ds.days[5].seconds == 0);
+
+        /* Graceful degradation without explorer-3.db + invalid inputs */
+        bs_context *local_ctx = NULL;
+        assert(bs_context_open(&local_ctx, stats_path,
+                               "/tmp/bs_model_nonexistent_explorer.db",
+                               &error) == 0);
+        assert(bs_load_daily_series(local_ctx, "2024-01-03", 7, &ds, &error) == 0);
+        assert(ds.total_seconds == 2700);
+        assert(bs_load_daily_series(local_ctx, "2024-01-03", 0, &ds, &error) != 0);
+        assert(bs_load_daily_series(local_ctx, "2024-01-03", 32, &ds, &error) != 0);
+        assert(bs_load_daily_series(local_ctx, "2024-02-30", 7, &ds, &error) != 0);
+        assert(bs_load_daily_series(local_ctx, "1969-12-31", 7, &ds, &error) != 0);
+        bs_context_close(local_ctx);
     }
 
     bs_context_close(context);

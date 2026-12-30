@@ -86,6 +86,31 @@ typedef struct {
     bs_month_day day[31];
 } bs_month;
 
+#define BS_DAILY_SERIES_MAX 31
+
+typedef struct {
+    int64_t seconds;
+    int year;
+    int month;
+    int day;
+    int weekday; /* Monday = 0 .. Sunday = 6 */
+    char date[11];
+} bs_daily_point;
+
+typedef struct {
+    bs_daily_point days[BS_DAILY_SERIES_MAX];
+    int count;
+    int active_days;
+    int64_t total_seconds;
+    int64_t max_seconds;
+    int can_retreat;
+    int can_advance;
+    char start_date[11];
+    char end_date[11];
+    char prev_end_date[11];
+    char next_end_date[11];
+} bs_daily_series;
+
 int bs_context_open(bs_context **out, const char *stats_path,
                     const char *explorer_path, bs_error *error);
 void bs_context_close(bs_context *context);
@@ -94,6 +119,8 @@ int bs_load_overall(bs_context *context, bs_overall *out, bs_error *error);
 int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error);
 int bs_load_month(bs_context *context, int year, int month, bs_month *out,
                   bs_error *error);
+int bs_load_daily_series(bs_context *context, const char *end_date,
+                         int num_days, bs_daily_series *out, bs_error *error);
 
 typedef struct {
     bs_current_book *books;

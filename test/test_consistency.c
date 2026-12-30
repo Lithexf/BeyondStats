@@ -308,6 +308,69 @@ int main(void)
     assert(scaled_done.count == 204);
     bs_reading_list_free(&scaled_done);
 
+    /* Daily reading series parity: must match Calendar bit-for-bit on raw
+     * measured seconds (no prior-time extrapolation leak from the 200 scale
+     * books or completed Alpha/Gamma) and respect 60s daily threshold. */
+    {
+        bs_month cur_mon;
+        assert(bs_load_month(context, year, month, &cur_mon, &error) == 0);
+        bs_daily_series series;
+        assert(bs_load_daily_series(context, NULL, 7, &series, &error) == 0);
+        assert(series.count == 7);
+        assert(series.can_advance == 0);
+        assert(series.can_retreat == 1);
+        for (int i = 0; i < series.count; ++i) {
+            if (series.days[i].year == year && series.days[i].month == month) {
+                int d = series.days[i].day;
+                assert(d >= 1 && d <= cur_mon.days);
+                assert(series.days[i].seconds == cur_mon.day[d - 1].seconds);
+            }
+        }
+        /* Today's raw measured seconds are strictly less than allocated month
+         * seconds (which include prior-time estimates for completed books). */
+        assert(series.days[series.count - 1].seconds < scaled_year.month_seconds);
+        bs_month_free(&cur_mon);
+
+        /* Midnight-split attribution & 60s threshold parity against Calendar.
+         * First verify the pre-existing 2020-01-01 (40s), 2020-01-02 (40s),
+         * 2020-01-03 (60s) rows, then add a fresh 2020-06 window. */
+        bs_month jan2020;
+        assert(bs_load_month(context, 2020, 1, &jan2020, &error) == 0);
+        assert(bs_load_daily_series(context, "2020-01-07", 7, &series, &error) == 0);
+        assert(series.count == 7);
+        assert(series.days[0].seconds == 0 && jan2020.day[0].seconds == 0);
+        assert(series.days[1].seconds == 0 && jan2020.day[1].seconds == 0);
+        assert(series.days[2].seconds == 60 && jan2020.day[2].seconds == 60);
+        assert(series.active_days == 1 && series.total_seconds == 60);
+        bs_month_free(&jan2020);
+
+        raw = NULL;
+        assert(sqlite3_open(stats_path, &raw) == SQLITE_OK);
+        exec_sql(raw,
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
+            " VALUES"
+            " (1,strftime('%s','2020-06-01 23:59:19'),strftime('%s','2020-06-01 23:59:59'),40,1,2,0),"
+            " (1,strftime('%s','2020-06-02 00:00:00'),strftime('%s','2020-06-02 00:00:40'),40,2,3,0),"
+            " (1,strftime('%s','2020-06-03 12:00:00'),strftime('%s','2020-06-03 12:01:00'),60,3,4,0),"
+            " (1,strftime('%s','2020-06-04 23:58:00'),strftime('%s','2020-06-04 23:59:59'),120,4,5,0),"
+            " (1,strftime('%s','2020-06-05 00:00:00'),strftime('%s','2020-06-05 00:02:00'),120,5,6,0);");
+        sqlite3_close(raw);
+
+        bs_month jun2020;
+        assert(bs_load_month(context, 2020, 6, &jun2020, &error) == 0);
+        assert(bs_load_daily_series(context, "2020-06-07", 7, &series, &error) == 0);
+        assert(series.count == 7);
+        assert(series.days[0].seconds == 0 && jun2020.day[0].seconds == 0);
+        assert(series.days[1].seconds == 0 && jun2020.day[1].seconds == 0);
+        assert(series.days[2].seconds == 60 && jun2020.day[2].seconds == 60);
+        assert(series.days[3].seconds == 120 && jun2020.day[3].seconds == 120);
+        assert(series.days[4].seconds == 120 && jun2020.day[4].seconds == 120);
+        assert(series.active_days == 3);
+        assert(series.total_seconds == 300);
+        assert(series.max_seconds == 120);
+        bs_month_free(&jun2020);
+    }
+
     bs_month_free(&mon);
     bs_context_close(context);
     unlink(explorer_path);

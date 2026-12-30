@@ -37,6 +37,7 @@ public:
     Q_INVOKABLE QVariantList completedBooks();
     Q_INVOKABLE QVariantMap month(int year, int mon);
     Q_INVOKABLE QVariantMap year(int y);
+    Q_INVOKABLE QVariantMap dailySeries(const QString &endDate, int numDays);
     Q_INVOKABLE QVariantMap autostartStatus();
     Q_INVOKABLE QVariantMap setAutostartEnabled(bool enabled);
     Q_INVOKABLE void rebootDevice();

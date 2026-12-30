@@ -709,3 +709,49 @@ QVariantMap StatsBridge::month(int yearValue, int monthValue)
     bs_month_free(&month);
     return out;
 }
+
+QVariantMap StatsBridge::dailySeries(const QString &endDate, int numDays)
+{
+    if (!context_) {
+        setLastError(openError_.isEmpty()
+                         ? QStringLiteral("Database is not available")
+                         : openError_);
+        return {};
+    }
+    const QByteArray endUtf8 = endDate.toUtf8();
+    bs_daily_series series{};
+    bs_error error{};
+    if (bs_load_daily_series(context_,
+                             endUtf8.isEmpty() ? nullptr : endUtf8.constData(),
+                             numDays, &series, &error) != 0) {
+        recordError("bs_load_daily_series", error.code, error.message);
+        return {};
+    }
+    clearLastError();
+    QVariantList days;
+    days.reserve(series.count);
+    for (int i = 0; i < series.count; ++i) {
+        const bs_daily_point &pt = series.days[i];
+        QVariantMap entry;
+        entry[QStringLiteral("date")] = QString::fromLatin1(pt.date);
+        entry[QStringLiteral("year")] = pt.year;
+        entry[QStringLiteral("month")] = pt.month;
+        entry[QStringLiteral("day")] = pt.day;
+        entry[QStringLiteral("weekday")] = pt.weekday;
+        entry[QStringLiteral("secs")] = qlonglong(pt.seconds);
+        days.append(entry);
+    }
+    QVariantMap out;
+    out[QStringLiteral("days")] = days;
+    out[QStringLiteral("count")] = series.count;
+    out[QStringLiteral("activeDays")] = series.active_days;
+    out[QStringLiteral("totalSecs")] = qlonglong(series.total_seconds);
+    out[QStringLiteral("maxSecs")] = qlonglong(series.max_seconds);
+    out[QStringLiteral("canRetreat")] = series.can_retreat != 0;
+    out[QStringLiteral("canAdvance")] = series.can_advance != 0;
+    out[QStringLiteral("startDate")] = QString::fromLatin1(series.start_date);
+    out[QStringLiteral("endDate")] = QString::fromLatin1(series.end_date);
+    out[QStringLiteral("prevEndDate")] = QString::fromLatin1(series.prev_end_date);
+    out[QStringLiteral("nextEndDate")] = QString::fromLatin1(series.next_end_date);
+    return out;
+}

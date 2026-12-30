@@ -53,6 +53,7 @@ typedef struct {
     int book_idx;
     bs_year year;
     bs_year heatmap_year_data;
+    bs_daily_series daily_series;
     bs_month month;
     bs_reading_list completed;
     int completed_page;
@@ -90,22 +91,26 @@ typedef struct {
     int heatmap_month;
     int heatmap_loaded_year;
     int heatmap_active_day;
+    char graph_end_date[11];
+    int graph_active_bar;
 } app_state;
 
 typedef struct {
     int margin;
-    int card_x;
-    int card_y;
+    int card_gap;
     int card_w;
     int card_h;
+    int card_y;
+    int l_card_x;
+    int r_card_x;
     int pad;
     int header_y;
     int header_h;
-    int mid_y;
-    int mid_h;
+    int footer_y;
+    int footer_h;
     int arrow_w;
-    int prev_x;
-    int next_x;
+    int arrow_hit;
+    /* Left card: 1-month heatmap */
     int wd_y;
     int wd_h;
     int grid_x;
@@ -114,10 +119,18 @@ typedef struct {
     int grid_h;
     int cell;
     int gap;
-    int footer_y;
-    int footer_h;
+    /* Right card: 7-day reading bar graph */
+    int y_axis_w;
+    int y_axis_gap;
+    int plot_x;
+    int plot_w;
+    int plot_top;
+    int plot_bottom;
+    int plot_h;
+    int x_label_h;
+    int x_label_gap;
     int legend_y;
-} streak_heatmap_layout;
+} streak_cards_layout;
 
 typedef struct {
     int x;
@@ -884,62 +897,215 @@ static const bs_year *streak_card_year(void)
     return &app.year;
 }
 
-static streak_heatmap_layout streak_layout(int top_bottom)
+static int graph_nice_ceiling_min(int64_t max_secs)
 {
-    streak_heatmap_layout l;
-    memset(&l, 0, sizeof(l));
-    l.margin = dp(28);
-    int content_w = imax(dp(120), app.width - l.margin * 2);
-    l.legend_y = app.content_height - dp(38);
+    static const int steps[] =
+        {10, 20, 30, 60, 90, 120, 180, 240, 360, 480, 720};
+    if (max_secs <= 0)
+        return 60;
+    int64_t m = (max_secs + 59) / 60;
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
+        if (m <= steps[i])
+            return steps[i];
+    }
+    int64_t rounded = ((m + 119) / 120) * 120;
+    return rounded > 1440 ? 1440 : (int)rounded;
+}
 
-    l.card_x = l.margin;
-    l.card_w = imax(dp(120), (content_w - dp(16)) / 2);
-    l.pad = dp(12);
-    l.arrow_w = dp(28);
-    l.header_h = dp(26);
-    l.wd_h = dp(18);
-    l.footer_h = dp(22);
+static void graph_fmt_tick(int mins, char *out, size_t sz)
+{
+    if (mins <= 0)
+        snprintf(out, sz, "0");
+    else if (mins < 60)
+        snprintf(out, sz, "%dm", mins);
+    else if (mins % 60 == 0)
+        snprintf(out, sz, "%dh", mins / 60);
+    else
+        snprintf(out, sz, "%.1fh", (double)mins / 60.0);
+}
 
-    int area_top = top_bottom + dp(16);
-    int area_bottom = l.legend_y - dp(14);
-    int area_h = imax(dp(120), area_bottom - area_top);
+static void graph_fmt_compact_dur(int64_t secs, char *out, size_t sz)
+{
+    if (secs <= 0) {
+        snprintf(out, sz, "0m");
+        return;
+    }
+    if (secs < 60) {
+        snprintf(out, sz, "<1m");
+        return;
+    }
+    int64_t h = secs / 3600;
+    int m = (int)((secs % 3600) / 60);
+    if (h > 0)
+        snprintf(out, sz, "%lldh %02dm", (long long)h, m);
+    else
+        snprintf(out, sz, "%dm", m);
+}
 
-    int max_grid_w = imax(dp(40), l.card_w - l.pad * 2 - l.arrow_w * 2 - dp(8));
-    int max_grid_h = imax(dp(40),
-        area_h - l.pad * 2 - l.header_h - l.wd_h - l.footer_h - dp(18));
+static void graph_format_title(const bs_daily_series *s, int compact,
+                               char *out, size_t sz)
+{
+    if (!s || s->count <= 0) {
+        snprintf(out, sz, "Last 7 days");
+        return;
+    }
+    const bs_daily_point *first = &s->days[0];
+    const bs_daily_point *last = &s->days[s->count - 1];
+    const char *m1 = month_name(first->month);
+    const char *m2 = month_name(last->month);
+    const char *sep = compact ? "\xe2\x80\x93" : " \xe2\x80\x93 ";
+    if (first->year == last->year && first->month == last->month) {
+        if (last->year != app.real_year) {
+            if (compact)
+                snprintf(out, sz, "%s %d%s%d '%02d",
+                         m1, first->day, sep, last->day, last->year % 100);
+            else
+                snprintf(out, sz, "%s %d%s%d, %d",
+                         m1, first->day, sep, last->day, last->year);
+        } else {
+            snprintf(out, sz, "%s %d%s%d", m1, first->day, sep, last->day);
+        }
+    } else if (last->year != app.real_year) {
+        snprintf(out, sz, "%s %d%s%s %d '%02d",
+                 m1, first->day, sep, m2, last->day, last->year % 100);
+    } else {
+        snprintf(out, sz, "%s %d%s%s %d",
+                 m1, first->day, sep, m2, last->day);
+    }
+}
 
-    int cell_w = (max_grid_w * 100) / (700 + 6 * 18);
-    int cell_h = (max_grid_h * 100) / (600 + 5 * 18);
-    l.cell = imax(dp(6), imin(imin(cell_w, cell_h), dp(24)));
-    l.gap = imax(1, l.cell * 18 / 100);
-    l.grid_w = 7 * l.cell + 6 * l.gap;
-    l.grid_h = 6 * l.cell + 5 * l.gap;
+static void graph_format_footer(const bs_daily_series *s, int active_bar,
+                                char *out, size_t sz)
+{
+    if (s && active_bar >= 0 && active_bar < s->count) {
+        const bs_daily_point *pt = &s->days[active_bar];
+        if (pt->seconds > 0 && pt->seconds < 60) {
+            snprintf(out, sz, "%s %d · <1 min",
+                     month_name(pt->month), pt->day);
+        } else {
+            char dur[32];
+            format_time(pt->seconds, dur);
+            snprintf(out, sz, "%s %d · %s",
+                     month_name(pt->month), pt->day, dur);
+        }
+        return;
+    }
+    if (!s || s->total_seconds <= 0) {
+        snprintf(out, sz, "0 min total");
+        return;
+    }
+    if (s->total_seconds < 60) {
+        snprintf(out, sz, "<1 min total");
+        return;
+    }
+    char tot_s[32], avg_s[32];
+    int64_t avg = s->total_seconds / imax(1, s->count);
+    graph_fmt_compact_dur(s->total_seconds, tot_s, sizeof(tot_s));
+    graph_fmt_compact_dur(avg, avg_s, sizeof(avg_s));
+    snprintf(out, sz, "Total %s · avg %s", tot_s, avg_s);
+}
 
-    int wanted_h = l.pad * 2 + l.header_h + dp(6)
-                 + l.wd_h + dp(4) + l.grid_h + dp(8) + l.footer_h;
-    l.card_h = imin(area_h, wanted_h);
-    l.card_y = area_bottom - l.card_h;
+static void draw_card_frame(int x, int y, int w, int h)
+{
+    int border = imax(2, dp(2));
+    int rad = dp(12);
+    fill_round_rect(x, y, w, h, rad, BLACK);
+    fill_round_rect(x + border, y + border, w - border * 2, h - border * 2,
+                    imax(1, rad - border), WHITE);
+}
 
-    l.header_y = l.card_y + l.pad;
-    l.mid_y = l.header_y + l.header_h + dp(6);
-    l.mid_h = l.wd_h + dp(4) + l.grid_h;
-    l.prev_x = l.card_x + l.pad;
-    l.next_x = l.card_x + l.card_w - l.pad - l.arrow_w;
-    l.wd_y = l.mid_y;
-    l.grid_x = l.card_x + (l.card_w - l.grid_w) / 2;
-    l.grid_y = l.wd_y + l.wd_h + dp(4);
-    l.footer_y = l.card_y + l.card_h - l.pad - l.footer_h;
-    return l;
+static void draw_top_round_bar(int x, int y, int w, int h,
+                               int radius, int color)
+{
+    if (w <= 0 || h <= 0)
+        return;
+    int r = imin(radius, imin(w / 3, h / 2));
+    if (r <= 0) {
+        FillArea(x, y, w, h, color);
+        return;
+    }
+    fill_round_rect(x, y, w, h, r, color);
+    FillArea(x, y + h - r, w, r, color);
+}
+
+static int streak_cols(void)
+{
+    int margin = dp(28);
+    int width = app.width - margin * 2;
+    return width >= dp(650) ? 6 : 3;
 }
 
 static int streak_top_bottom(void)
 {
-    int cols = 3;
+    int cols = streak_cols();
     int rows = (6 + cols - 1) / cols;
     int top = content_top() + dp(12);
     int row_h = dp(84);
-    int grid_end = top + rows * row_h;
-    return grid_end + dp(54);
+    int sep_y = top + rows * row_h + dp(4);
+    return sep_y + dp(36);
+}
+
+static streak_cards_layout streak_layout(int top_bottom)
+{
+    streak_cards_layout l;
+    memset(&l, 0, sizeof(l));
+    l.margin = dp(28);
+    int content_w = imax(dp(240), app.width - l.margin * 2);
+    l.legend_y = app.content_height - dp(32);
+
+    l.card_gap = dp(16);
+    l.card_w = imax(dp(120), (content_w - l.card_gap) / 2);
+    l.l_card_x = l.margin;
+    l.r_card_x = l.margin + content_w - l.card_w;
+    l.pad = dp(12);
+    l.arrow_w = dp(28);
+    l.arrow_hit = dp(40);
+    l.header_h = dp(26);
+    l.footer_h = dp(22);
+
+    int area_top = top_bottom + dp(14);
+    int area_bottom = l.legend_y - dp(12);
+    int area_h = imax(dp(140), area_bottom - area_top);
+
+    l.card_y = area_top;
+    l.card_h = area_h;
+    l.header_y = l.card_y + l.pad;
+    l.footer_y = l.card_y + l.card_h - l.pad - l.footer_h;
+
+    /* Left card: full inner width reclaimed with arrows in header row */
+    int inner_w = imax(dp(40), l.card_w - l.pad * 2);
+    int body_top = l.header_y + l.header_h + dp(8);
+    int body_bottom = l.footer_y - dp(8);
+    int body_h = imax(dp(40), body_bottom - body_top);
+    l.wd_h = dp(18);
+    int wd_gap = dp(4);
+    int max_grid_h = imax(dp(40), body_h - l.wd_h - wd_gap);
+
+    int cell_w = (inner_w * 100) / (700 + 6 * 18);
+    int cell_h = (max_grid_h * 100) / (600 + 5 * 18);
+    l.cell = imax(dp(6), imin(imin(cell_w, cell_h), dp(32)));
+    l.gap = imax(1, l.cell * 18 / 100);
+    l.grid_w = 7 * l.cell + 6 * l.gap;
+    l.grid_h = 6 * l.cell + 5 * l.gap;
+
+    int content_block_h = l.wd_h + wd_gap + l.grid_h;
+    l.wd_y = body_top + imax(0, (body_h - content_block_h) / 2);
+    l.grid_x = l.l_card_x + (l.card_w - l.grid_w) / 2;
+    l.grid_y = l.wd_y + l.wd_h + wd_gap;
+
+    /* Right card: 7-day reading bar graph plot region */
+    l.y_axis_w = dp(34);
+    l.y_axis_gap = dp(6);
+    l.x_label_h = dp(18);
+    l.x_label_gap = dp(4);
+    int footer_gap = dp(6);
+    l.plot_x = l.r_card_x + l.pad + l.y_axis_w + l.y_axis_gap;
+    l.plot_w = imax(dp(40), inner_w - l.y_axis_w - l.y_axis_gap);
+    l.plot_top = l.header_y + l.header_h + dp(18);
+    l.plot_bottom = imax(l.plot_top + dp(40),
+                         l.footer_y - footer_gap - l.x_label_h - l.x_label_gap);
+    l.plot_h = imax(dp(40), l.plot_bottom - l.plot_top);
+    return l;
 }
 
 static void draw_streak(void)
@@ -947,7 +1113,7 @@ static void draw_streak(void)
     int margin = dp(28);
     int top = content_top() + dp(12);
     int width = app.width - margin * 2;
-    int cols = 3;
+    int cols = streak_cols();
     int col_w = width / cols;
     int row_h = dp(84);
 
@@ -981,38 +1147,36 @@ static void draw_streak(void)
     char value[256];
     streak_insight(value);
     set_font(app.small, BLACK);
-    text(margin, sep_y + dp(10), width, dp(38), value,
-         ALIGN_LEFT | VALIGN_TOP);
+    text(margin, sep_y + dp(10), width, dp(26), value,
+         ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 
-    streak_heatmap_layout l = streak_layout(streak_top_bottom());
+    streak_cards_layout l = streak_layout(streak_top_bottom());
     const bs_year *cyr = streak_card_year();
     int leap = is_leap_year(app.heatmap_year);
     int ndays = days_in_month(app.heatmap_year, app.heatmap_month);
     int doy0 = month_first_day(app.heatmap_month, leap);
     int first_wd = (cyr->start_weekday + doy0) % 7;
+    int compact_card = l.card_w < dp(240);
 
-    /* Rounded card outline on the left half (right half stays open). */
-    int border = imax(2, dp(2));
-    int rad = dp(12);
-    fill_round_rect(l.card_x, l.card_y, l.card_w, l.card_h, rad, BLACK);
-    fill_round_rect(l.card_x + border, l.card_y + border,
-                    l.card_w - border * 2, l.card_h - border * 2,
-                    imax(1, rad - border), WHITE);
+    /* ==================== LEFT CARD: 1-MONTH HEATMAP ==================== */
+    draw_card_frame(l.l_card_x, l.card_y, l.card_w, l.card_h);
 
-    /* Month + year header centered inside card. */
+    /* Unified header: [ ‹  Month Year  › ] */
     snprintf(value, sizeof(value), "%s %d",
-             month_full_name(app.heatmap_month), app.heatmap_year);
+             compact_card ? month_name(app.heatmap_month)
+                          : month_full_name(app.heatmap_month),
+             app.heatmap_year);
     set_font(app.heading, BLACK);
-    text(l.card_x + l.pad, l.header_y, l.card_w - l.pad * 2, l.header_h,
+    text(l.l_card_x + l.pad + l.arrow_w, l.header_y,
+         imax(dp(20), l.card_w - (l.pad + l.arrow_w) * 2), l.header_h,
          value, ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
 
-    /* Left and right month navigation arrows flanking the heatmap. */
     set_font(app.heading, heatmap_can_retreat() ? BLACK : 0xbbbbbb);
-    text(l.prev_x, l.mid_y, l.arrow_w, l.mid_h, "‹",
-         ALIGN_CENTER | VALIGN_MIDDLE);
+    text(l.l_card_x + l.pad, l.header_y, l.arrow_w, l.header_h,
+         "\xe2\x80\xb9", ALIGN_CENTER | VALIGN_MIDDLE);
     set_font(app.heading, heatmap_can_advance() ? BLACK : 0xbbbbbb);
-    text(l.next_x, l.mid_y, l.arrow_w, l.mid_h, "›",
-         ALIGN_CENTER | VALIGN_MIDDLE);
+    text(l.l_card_x + l.card_w - l.pad - l.arrow_w, l.header_y,
+         l.arrow_w, l.header_h, "\xe2\x80\xba", ALIGN_CENTER | VALIGN_MIDDLE);
 
     /* Weekday initials aligned over the 7 grid columns. */
     static const char *wd_init[7] = {"M", "T", "W", "T", "F", "S", "S"};
@@ -1044,7 +1208,7 @@ static void draw_streak(void)
             DrawRect(cx, cy, l.cell, l.cell, state ? 0x888888 : BLACK);
     }
 
-    /* Card footer: selected day tooltip or monthly reading-day summary. */
+    /* Left card footer: selected day tooltip or monthly reading-day summary. */
     if (app.heatmap_active_day >= 1 && app.heatmap_active_day <= ndays) {
         int idx = doy0 + app.heatmap_active_day - 1;
         int st = (idx >= 0 && idx < cyr->days) ? cyr->heat[idx] : 0;
@@ -1060,25 +1224,117 @@ static void draw_streak(void)
                  read_cnt, read_cnt == 1 ? "reading day" : "reading days");
         set_font(app.tiny, 0x888888);
     }
-    text(l.card_x + l.pad, l.footer_y, l.card_w - l.pad * 2, l.footer_h,
+    text(l.l_card_x + l.pad, l.footer_y, l.card_w - l.pad * 2, l.footer_h,
          value, ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
 
+    /* ==================== RIGHT CARD: DAILY STATS GRAPH ==================== */
+    draw_card_frame(l.r_card_x, l.card_y, l.card_w, l.card_h);
+
+    /* Unified header: [ ‹  Dec 24 – 30  › ] */
+    graph_format_title(&app.daily_series, compact_card, value, sizeof(value));
+    set_font(app.heading, BLACK);
+    text(l.r_card_x + l.pad + l.arrow_w, l.header_y,
+         imax(dp(20), l.card_w - (l.pad + l.arrow_w) * 2), l.header_h,
+         value, ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
+
+    set_font(app.heading, app.daily_series.can_retreat ? BLACK : 0xbbbbbb);
+    text(l.r_card_x + l.pad, l.header_y, l.arrow_w, l.header_h,
+         "\xe2\x80\xb9", ALIGN_CENTER | VALIGN_MIDDLE);
+    set_font(app.heading, app.daily_series.can_advance ? BLACK : 0xbbbbbb);
+    text(l.r_card_x + l.card_w - l.pad - l.arrow_w, l.header_y,
+         l.arrow_w, l.header_h, "\xe2\x80\xba", ALIGN_CENTER | VALIGN_MIDDLE);
+
+    /* Y-axis ticks (yMax, yMax/2, 0) + horizontal guide lines + baseline */
+    int y_max_min = graph_nice_ceiling_min(app.daily_series.max_seconds);
+    int64_t y_max_secs = (int64_t)y_max_min * 60;
+    int tick_mins[3] = {y_max_min, y_max_min / 2, 0};
+    int tick_y[3] = {l.plot_top, l.plot_top + l.plot_h / 2, l.plot_bottom};
+    for (i = 0; i < 3; ++i) {
+        char tbuf[16];
+        graph_fmt_tick(tick_mins[i], tbuf, sizeof(tbuf));
+        set_font(app.tiny, 0x888888);
+        text(l.r_card_x + l.pad, tick_y[i] - dp(9), l.y_axis_w, dp(18),
+             tbuf, ALIGN_RIGHT | VALIGN_MIDDLE);
+        if (i == 2)
+            FillArea(l.plot_x, tick_y[i], l.plot_w, imax(1, dp(1)), 0x888888);
+        else
+            FillArea(l.plot_x, tick_y[i], l.plot_w, 1, 0xd8d8d8);
+    }
+
+    /* 7 solid vertical bars + X-axis day numbers */
+    int bar_cnt = app.daily_series.count;
+    if (bar_cnt > 0) {
+        int slot_w = imax(1, l.plot_w / bar_cnt);
+        int bar_w = imax(dp(10), imin(slot_w * 56 / 100, dp(24)));
+        int has_sel = app.graph_active_bar >= 0
+                      && app.graph_active_bar < bar_cnt;
+        for (i = 0; i < bar_cnt; ++i) {
+            int sx = l.plot_x + (i * l.plot_w) / bar_cnt;
+            int sx_next = l.plot_x + ((i + 1) * l.plot_w) / bar_cnt;
+            int sw = imax(1, sx_next - sx);
+            int bx = sx + (sw - bar_w) / 2;
+            int64_t secs = app.daily_series.days[i].seconds;
+            int selected = (has_sel && app.graph_active_bar == i);
+            int bar_color = (!has_sel || selected) ? BLACK : 0x888888;
+            if (secs > 0) {
+                int raw_h = (int)((secs * (int64_t)l.plot_h) / y_max_secs);
+                int bar_h = imin(l.plot_h, imax(imax(3, dp(3)), raw_h));
+                draw_top_round_bar(bx, l.plot_bottom - bar_h, bar_w, bar_h,
+                                   dp(3), bar_color);
+            }
+            if (selected)
+                FillArea(bx, l.plot_bottom, bar_w, imax(2, dp(2)), BLACK);
+            char day_s[8];
+            snprintf(day_s, sizeof(day_s), "%d", app.daily_series.days[i].day);
+            set_font(app.tiny, selected ? BLACK : 0x888888);
+            text(sx, l.plot_bottom + l.x_label_gap, sw, l.x_label_h,
+                 day_s, ALIGN_CENTER | VALIGN_MIDDLE);
+        }
+    }
+
+    /* Empty-window message over white pill backdrop so 50% gridline stays clean */
+    if (app.daily_series.total_seconds <= 0) {
+        int pill_h = dp(24);
+        int pill_w = imin(l.plot_w - dp(8), dp(148));
+        if (pill_w > dp(20)) {
+            int pill_x = l.plot_x + (l.plot_w - pill_w) / 2;
+            int pill_y = l.plot_top + (l.plot_h - pill_h) / 2;
+            fill_round_rect(pill_x, pill_y, pill_w, pill_h, dp(4), WHITE);
+            set_font(app.tiny, 0x888888);
+            text(pill_x + dp(4), pill_y, pill_w - dp(8), pill_h,
+                 "No reading recorded", ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
+        }
+    }
+
+    /* Right card footer: selected bar details or window total + daily average */
+    graph_format_footer(&app.daily_series, app.graph_active_bar,
+                        value, sizeof(value));
+    set_font(app.tiny,
+             (app.graph_active_bar >= 0
+              && app.graph_active_bar < app.daily_series.count)
+             ? BLACK : 0x888888);
+    text(l.r_card_x + l.pad, l.footer_y, l.card_w - l.pad * 2, l.footer_h,
+         value, ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
+
+    /* Compact legend pinned cleanly to the bottom edge */
     int legend_x = l.margin;
-    int legend_cell = dp(15);
+    int legend_cell = dp(12);
     fill_round_rect(legend_x, l.legend_y, legend_cell, legend_cell,
                     dp(3), 0xd8d8d8);
-    set_font(app.small, 0x888888);
-    text(legend_x + legend_cell + dp(6), l.legend_y - dp(5), dp(84), dp(28),
+    set_font(app.tiny, 0x888888);
+    text(legend_x + legend_cell + dp(5), l.legend_y - dp(4), dp(72), dp(20),
          "not read", ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-    legend_x += dp(112);
-    fill_round_rect(legend_x, l.legend_y, legend_cell, legend_cell, dp(3), BLACK);
-    text(legend_x + legend_cell + dp(6), l.legend_y - dp(5), dp(62), dp(28),
+    legend_x += dp(96);
+    fill_round_rect(legend_x, l.legend_y, legend_cell, legend_cell,
+                    dp(3), BLACK);
+    text(legend_x + legend_cell + dp(5), l.legend_y - dp(4), dp(50), dp(20),
          "read", ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
-    legend_x += dp(88);
-    fill_round_rect(legend_x, l.legend_y, legend_cell, legend_cell, dp(3), BLACK);
+    legend_x += dp(72);
+    fill_round_rect(legend_x, l.legend_y, legend_cell, legend_cell,
+                    dp(3), BLACK);
     fill_circle(legend_x + legend_cell / 2, l.legend_y + legend_cell / 2,
-                dp(3), WHITE);
-    text(legend_x + legend_cell + dp(6), l.legend_y - dp(5), dp(112), dp(28),
+                imax(2, dp(2)), WHITE);
+    text(legend_x + legend_cell + dp(5), l.legend_y - dp(4), dp(104), dp(20),
          "book finished",
          ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 }
@@ -1895,7 +2151,9 @@ static int load_tab(void)
             app.book_idx = imax(0, (int)app.reading.count - 1);
     }
     else if (app.tab == TAB_STREAK)
-        ok = bs_load_year(app.context, app.real_year, &app.year, &app.error) == 0;
+        ok = bs_load_year(app.context, app.real_year, &app.year, &app.error) == 0
+            && bs_load_daily_series(app.context, app.graph_end_date, 7,
+                                    &app.daily_series, &app.error) == 0;
     else if (app.tab == TAB_CALENDAR) {
         ok = bs_load_month(app.context, app.calendar_year, app.calendar_month,
                            &app.month, &app.error) == 0;
@@ -2124,6 +2382,7 @@ static void poll_data_changes(void)
             app.heatmap_month = m;
             app.heatmap_active_day = -1;
         }
+        app.graph_active_bar = -1;
         if (app.calendar_year == app.real_year
             && app.calendar_month == app.real_month) {
             app.calendar_year = y;
@@ -2359,10 +2618,10 @@ static void pointer_up(int x, int y)
             }
         }
     } else if (app.tab == TAB_STREAK && app.error.code == 0) {
-        streak_heatmap_layout l = streak_layout(streak_top_bottom());
+        streak_cards_layout l = streak_layout(streak_top_bottom());
+        /* Left card: prev/next month header corner arrows */
         if (heatmap_can_retreat()
-            && point_in(x, y, l.card_x, l.mid_y,
-                        l.pad + l.arrow_w + dp(4), l.mid_h)) {
+            && point_in(x, y, l.l_card_x, l.card_y, l.arrow_hit, l.arrow_hit)) {
             app.heatmap_month -= 1;
             if (app.heatmap_month < 1) {
                 app.heatmap_month = 12;
@@ -2373,8 +2632,8 @@ static void pointer_up(int x, int y)
             return;
         }
         if (heatmap_can_advance()
-            && point_in(x, y, l.next_x - dp(4), l.mid_y,
-                        l.arrow_w + l.pad + dp(4), l.mid_h)) {
+            && point_in(x, y, l.l_card_x + l.card_w - l.arrow_hit, l.card_y,
+                        l.arrow_hit, l.arrow_hit)) {
             app.heatmap_month += 1;
             if (app.heatmap_month > 12) {
                 app.heatmap_month = 1;
@@ -2384,6 +2643,7 @@ static void pointer_up(int x, int y)
             draw();
             return;
         }
+        /* Left card: heatmap day cells */
         if (point_in(x, y, l.grid_x, l.grid_y, l.grid_w, l.grid_h)) {
             const bs_year *cyr = streak_card_year();
             int leap = is_leap_year(app.heatmap_year);
@@ -2403,8 +2663,53 @@ static void pointer_up(int x, int y)
                 }
             }
         }
-        if (app.heatmap_active_day >= 0) {
+        /* Right card: prev/next 7-day window header corner arrows */
+        if (app.daily_series.can_retreat && app.daily_series.prev_end_date[0]
+            && point_in(x, y, l.r_card_x, l.card_y, l.arrow_hit, l.arrow_hit)) {
+            snprintf(app.graph_end_date, sizeof(app.graph_end_date), "%s",
+                     app.daily_series.prev_end_date);
+            app.graph_active_bar = -1;
+            if (app.context) {
+                bs_error ignored;
+                memset(&ignored, 0, sizeof(ignored));
+                (void)bs_load_daily_series(app.context, app.graph_end_date, 7,
+                                           &app.daily_series, &ignored);
+            }
+            draw();
+            return;
+        }
+        if (app.daily_series.can_advance
+            && point_in(x, y, l.r_card_x + l.card_w - l.arrow_hit, l.card_y,
+                        l.arrow_hit, l.arrow_hit)) {
+            snprintf(app.graph_end_date, sizeof(app.graph_end_date), "%s",
+                     app.daily_series.next_end_date);
+            app.graph_active_bar = -1;
+            if (app.context) {
+                bs_error ignored;
+                memset(&ignored, 0, sizeof(ignored));
+                (void)bs_load_daily_series(app.context, app.graph_end_date, 7,
+                                           &app.daily_series, &ignored);
+            }
+            draw();
+            return;
+        }
+        /* Right card: 7 bar column full-height tap zones */
+        if (app.daily_series.count > 0
+            && point_in(x, y, l.plot_x, l.plot_top - dp(4),
+                        l.plot_w,
+                        l.plot_h + dp(4) + l.x_label_gap + l.x_label_h)) {
+            int idx = (x - l.plot_x) * app.daily_series.count
+                      / imax(1, l.plot_w);
+            if (idx >= 0 && idx < app.daily_series.count) {
+                app.graph_active_bar =
+                    app.graph_active_bar == idx ? -1 : idx;
+                draw();
+                return;
+            }
+        }
+        if (app.heatmap_active_day >= 0 || app.graph_active_bar >= 0) {
             app.heatmap_active_day = -1;
+            app.graph_active_bar = -1;
             draw();
         }
     } else if (app.tab == TAB_OVERVIEW && app.error.code == 0
@@ -2467,6 +2772,8 @@ static int handler(int type, int par1, int par2)
         app.dialog = DIALOG_NONE;
         app.update_state = UPDATE_IDLE;
         app.heatmap_active_day = -1;
+        app.graph_end_date[0] = '\0';
+        app.graph_active_bar = -1;
         app.exiting = 0;
         bs_context_open(&app.context, stats_db_path(), explorer_db_path(), &app.error);
         bs_autostart_get(&app.autostart);
