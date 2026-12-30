@@ -5,7 +5,7 @@ For testing BeyondStats, install ONLY from:
 
     live/
 
-That folder contains the latest BeyondStats build (BeyondStats-f169, commit ce0cd13).
+That folder contains the latest BeyondStats build (BeyondStats-f173, commit 21c0b8d).
 
 For on-device battery/performance diagnostics (same app + JSONL telemetry logs
 written to applications/beyondstats/logs/syslog.jsonl), use:

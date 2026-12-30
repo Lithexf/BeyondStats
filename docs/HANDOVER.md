@@ -7,6 +7,16 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f173` live build — Remove `~` Prefix from Overview `Read:` Time (2026-12-30, `21c0b8d`, `5af18b6`, `a1f54cd`)
+
+- **Overview formatting cleanup (`21c0b8d`):**
+  - Removed the `~` approximation prefix from `Read: …` under the Overview progress bar in `qt/qml/OverviewTab.qml`, `inkview/main.c`, and `syslog/inkview_main.c` while preserving the `book_seconds + prior_seconds` total calculation.
+- **Archive, ARM builds & PB619 deploy (`21c0b8d`, `5af18b6`, `a1f54cd`):**
+  - Archived `BeyondStats-f169` to `to_install/archive/BeyondStats-f169/`.
+  - Built & shipped **`BeyondStats-f173`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f173.zip` (SHA-256 `580f28f3e5e1f2d6c01b569dbc375c76bb11fbd294bbaf527613d66aed7f541a`).
+  - Built & shipped **`BeyondStats-f174-syslog`** in `to_install/to_syslog/BeyondStats-f174-syslog.zip` (SHA-256 `62e79a69ab39cd2a7cbd8fa3e427e69224607a2c7b16fa5ec41495af3052bc20`) and deployed it to `/media/sallai/PB619/applications/` (`current=f174`, all checksums verified on device, `beyondstats.db` untouched).
+  - Refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f169` live build — Remove Duplicate Streak Summary Line Above Cards (2026-12-30, `ce0cd13`, `ec2fd6d`, `e218297`)
 
 - **Streak header cleanup (`ce0cd13`):**
