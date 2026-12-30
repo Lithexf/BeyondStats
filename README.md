@@ -17,12 +17,14 @@ v1.4.5.
 ## What it does
 
 - **Four views:**
-  - **Overview** — your currently reading books with progress, today's reading
-    time, average session length, and reading speed, plus overall library totals.
-  - **Streak** — current and longest reading streaks, monthly and yearly reading
-    totals, and two equal side-by-side rounded cards: a compact 1-month heatmap
-    card (`‹ Month Year ›`) on the left and a 7-day daily reading bar graph
-    (`‹ Date Range ›`, tap any bar for exact daily time) on the right.
+  - **Overview** — your currently reading books with progress (`Read` and
+    `Until end`), per-book `Read Today`, `Avg. Min. / Session`, and
+    `Avg. Pages / Hour`, plus overall library totals and `Lifetime reading`.
+  - **Streak** — monthly and yearly reading totals, longest reading streak,
+    books read this year, and two equal side-by-side rounded cards: a compact
+    1-month heatmap card (`‹ Month Year ›`) on the left and a 7-day daily
+    reading bar graph (`‹ Date Range ›`, tap any bar for exact daily time) on
+    the right.
   - **Calendar** — day-by-day reading history and which books you read each day.
   - **Completed** — a cover shelf of your finished books with short titles
     under each cover; tap any cover to see the full title, full author name,
