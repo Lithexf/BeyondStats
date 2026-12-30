@@ -12,16 +12,51 @@ Item {
         yearSecs: 0, yearHours: 0, booksFinished: 0,
         longestStreak: 0, longestStreakStart: ""
     })
+    property var cardYr: yr
     property int yearNum: new Date().getFullYear()
     property int monthNum: new Date().getMonth() + 1
     property int dayNum: new Date().getDate()
-    property int hoveredDayIndex: -1
-    property int selectedDayIndex: -1
-    readonly property int activeDayIndex: hoveredDayIndex >= 0
-                                          ? hoveredDayIndex : selectedDayIndex
-    property bool hasAutoScrolled: false
+    property int viewYear: new Date().getFullYear()
+    property int viewMonth: new Date().getMonth() + 1
+    property int hoveredDay: -1
+    property int selectedDay: -1
+    readonly property int activeDay: hoveredDay >= 0 ? hoveredDay : selectedDay
+    readonly property bool canGoBack: viewYear > 1970 || (viewYear === 1970 && viewMonth > 1)
+    readonly property bool canAdvance: viewYear < yearNum
+                                       || (viewYear === yearNum && viewMonth < monthNum)
     readonly property bool hasError: stats.lastError !== ""
     readonly property real sideMargin: GlobalValues.defaultViewSideMargin
+    readonly property var weekdayInitials: ["M", "T", "W", "T", "F", "S", "S"]
+
+    function isLeapYear(y) {
+        return (y % 4 === 0 && y % 100 !== 0) || (y % 400 === 0);
+    }
+
+    function daysInMonth(y, m) {
+        var dim = [31, isLeapYear(y) ? 29 : 28,
+                   31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        return dim[Math.max(0, Math.min(11, m - 1))];
+    }
+
+    function monthStartDoy(y, m) {
+        var doy = 0;
+        for (var i = 1; i < m; i++)
+            doy += daysInMonth(y, i);
+        return doy;
+    }
+
+    readonly property int monthDays: daysInMonth(viewYear, viewMonth)
+    readonly property int monthDoy0: monthStartDoy(viewYear, viewMonth)
+    readonly property int monthFirstWeekday: ((cardYr.startWeekday || 0) + monthDoy0) % 7
+    readonly property int monthReadCount: {
+        var heat = cardYr.heat || [];
+        var cnt = 0;
+        for (var i = 0; i < monthDays; i++) {
+            if ((heat[monthDoy0 + i] || 0) > 0)
+                cnt++;
+        }
+        return cnt;
+    }
 
     function fmtHours(hours) {
         var v = Number(hours);
@@ -41,34 +76,16 @@ Item {
         return { year: y, month: m, day: d };
     }
 
-    function dateForDayIndex(index) {
-        if (index < 0)
-            return null;
-        var dim = [31, (tab.yr.ndays || 365) === 366 ? 29 : 28,
-                   31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-        var rem = index;
-        for (var m = 0; m < 12; m++) {
-            if (rem < dim[m])
-                return { year: tab.yearNum, month: m + 1, day: rem + 1 };
-            rem -= dim[m];
-        }
-        return null;
-    }
-
     function tooltipText() {
-        if (activeDayIndex < 0 || activeDayIndex >= (yr.ndays || 0))
+        if (activeDay < 1 || activeDay > monthDays)
             return "";
-        var dt = dateForDayIndex(activeDayIndex);
-        if (!dt)
-            return "";
-        var when = Tr.monthsShort[dt.month - 1] + " " + dt.day;
-        var st = (yr.heat || [])[activeDayIndex] || 0;
+        var st = (cardYr.heat || [])[monthDoy0 + activeDay - 1] || 0;
         var label = st === 2
             ? "Book finished"
             : st === 1
               ? "Read"
               : "Not read";
-        return when + " · " + label;
+        return Tr.monthsShort[viewMonth - 1] + " " + activeDay + " · " + label;
     }
 
     function insightText() {
@@ -86,55 +103,63 @@ Item {
                + (longest === 1 ? " day)" : " days)");
     }
 
-    function scrollToCurrentWeek() {
-        if (heatmapFlick.contentWidth <= heatmapFlick.width) {
-            heatmapFlick.contentX = 0;
+    function loadCardYear() {
+        if (viewYear === yearNum) {
+            cardYr = yr;
             return;
         }
-        var now = new Date();
-        var utcToday = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-        var utcStart = Date.UTC(tab.yearNum, 0, 1);
-        var doy = Math.max(0, Math.min((tab.yr.ndays || 365) - 1,
-                           Math.floor((utcToday - utcStart) / 86400000)));
-        var week = Math.floor((doy + (tab.yr.startWeekday || 0)) / 7);
-        var weekX = heatmap.cellX(week);
-        var maxX = Math.max(0, heatmapFlick.contentWidth - heatmapFlick.width);
-        var target = weekX - heatmapFlick.width * 0.75;
-        heatmapFlick.contentX = Math.max(0, Math.min(maxX, target));
+        var data = stats.year(viewYear);
+        if (data && typeof data === "object" && (data.ndays || 0) > 0)
+            cardYr = data;
     }
 
-    function scrollHeatmapBy(delta) {
-        var maxX = Math.max(0, heatmapFlick.contentWidth - heatmapFlick.width);
-        heatmapFlick.contentX = Math.max(0, Math.min(maxX, heatmapFlick.contentX + delta));
+    function shiftMonth(delta) {
+        if (delta > 0 && !canAdvance)
+            return;
+        if (delta < 0 && !canGoBack)
+            return;
+        var mo = viewMonth + delta;
+        var y = viewYear;
+        if (mo < 1) { mo = 12; y--; }
+        if (mo > 12) { mo = 1; y++; }
+        if (y < 1970)
+            return;
+        viewMonth = mo;
+        viewYear = y;
+        hoveredDay = -1;
+        selectedDay = -1;
+        loadCardYear();
     }
 
     function refresh() {
         var now = new Date();
         var newYear = now.getFullYear();
-        if (newYear !== yearNum)
-            hasAutoScrolled = false;
+        var newMonth = now.getMonth() + 1;
+        var wasOnCurrent = (viewYear === yearNum && viewMonth === monthNum);
         yearNum = newYear;
-        monthNum = now.getMonth() + 1;
+        monthNum = newMonth;
         dayNum = now.getDate();
+        if (wasOnCurrent || viewYear > yearNum
+                || (viewYear === yearNum && viewMonth > monthNum)) {
+            viewYear = yearNum;
+            viewMonth = monthNum;
+        }
         var data = stats.year(yearNum);
         if (data && typeof data === "object" && (data.ndays || 0) > 0)
             yr = data;
-        if (hoveredDayIndex >= (yr.ndays || 0))
-            hoveredDayIndex = -1;
-        if (selectedDayIndex >= (yr.ndays || 0))
-            selectedDayIndex = -1;
-        if (!hasAutoScrolled) {
-            hasAutoScrolled = true;
-            Qt.callLater(scrollToCurrentWeek);
-        }
+        loadCardYear();
+        if (hoveredDay > monthDays)
+            hoveredDay = -1;
+        if (selectedDay > monthDays)
+            selectedDay = -1;
     }
 
     Component.onCompleted: if (visible) refresh()
     onVisibleChanged: if (visible) refresh()
     Component.onDestruction: {
         dayRolloverTimer.stop();
-        hoveredDayIndex = -1;
-        selectedDayIndex = -1;
+        hoveredDay = -1;
+        selectedDay = -1;
     }
 
     Connections {
@@ -327,259 +352,245 @@ Item {
         }
     }
 
-    // Single-row heatmap anchored at the bottom above the legend, horizontally
-    // scrollable on narrow screens so cells stay legible and evenly sized.
+    // Bottom split workspace: left half holds the 1-month rounded heatmap card
+    // with prev/next arrows; right half is intentionally open for future widgets.
     Item {
-        id: heatmapSection
+        id: bottomArea
         visible: !tab.hasError
-        clip: true
 
         anchors.top: headBlock.bottom
-        anchors.topMargin: Global.dp(14)
+        anchors.topMargin: Global.dp(16)
         anchors.bottom: legend.top
-        anchors.bottomMargin: Global.dp(12)
+        anchors.bottomMargin: Global.dp(14)
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.leftMargin: tab.sideMargin
         anchors.rightMargin: tab.sideMargin
 
-        readonly property real maxFlickH: Math.max(
-            0, height - heatmapHeader.height - Global.dp(18))
+        Rectangle {
+            id: heatmapCard
 
-        Item {
-            id: heatmapHeader
+            readonly property real pad: Global.dp(12)
+            readonly property real arrowW: Global.dp(28)
+            readonly property real arrowGap: Global.dp(4)
+            readonly property real headerH: Global.dp(26)
+            readonly property real wdH: Global.dp(18)
+            readonly property real footerH: Global.dp(22)
+            readonly property real maxGridW: Math.max(
+                Global.dp(40), width - pad * 2 - arrowW * 2 - arrowGap * 2)
+            readonly property real maxGridH: Math.max(
+                Global.dp(40),
+                bottomArea.height - pad * 2 - headerH - wdH - footerH - Global.dp(16))
+            readonly property real cellFromW: maxGridW / (7 + 6 * 0.18)
+            readonly property real cellFromH: maxGridH / (6 + 5 * 0.18)
+            readonly property real cell: Math.max(
+                Global.dp(6), Math.min(cellFromW, cellFromH, Global.dp(24)))
+            readonly property real gap: Math.max(1, cell * 0.18)
+            readonly property real gridW: 7 * cell + 6 * gap
+            readonly property real gridH: 6 * cell + 5 * gap
 
             anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: heatmapFlick.top
-            anchors.bottomMargin: Global.dp(8)
-            height: Global.dp(28)
+            anchors.bottom: parent.bottom
+            width: Math.floor((parent.width - Global.dp(16)) / 2)
+            height: Math.min(parent.height,
+                             pad * 2 + headerH + Global.dp(6)
+                             + wdH + Global.dp(4) + gridH + Global.dp(8) + footerH)
+            radius: Global.dp(12)
+            color: GlobalValues.defaultBackgroundColor
+            border.width: Math.max(1, Global.dp(2))
+            border.color: GlobalValues.defaultTextColor
 
+            // Month & year title
             StyledText {
+                id: cardHeader
+                anchors.top: parent.top
+                anchors.topMargin: heatmapCard.pad
                 anchors.left: parent.left
-                anchors.right: scrollButtons.visible ? scrollButtons.left : parent.right
-                anchors.rightMargin: Global.dp(8)
-                anchors.verticalCenter: parent.verticalCenter
-                styledFont: FontStyles.Caption1
-                color: tab.activeDayIndex >= 0
-                       ? GlobalValues.defaultTextColor
-                       : GlobalValues.defaultDisabledTextColor
+                anchors.right: parent.right
+                anchors.leftMargin: heatmapCard.pad
+                anchors.rightMargin: heatmapCard.pad
+                height: heatmapCard.headerH
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                styledFont: FontStyles.BodyLBold
+                color: GlobalValues.defaultTextColor
                 elide: Text.ElideRight
-                text: {
-                    if (tab.activeDayIndex >= 0)
-                        return tab.tooltipText();
-                    var days = Number(tab.yr.daysRead) || 0;
-                    return days + (days === 1
-                        ? " READING DAY IN "
-                        : " READING DAYS IN ") + tab.yearNum;
-                }
+                text: Tr.monthsFull[tab.viewMonth - 1] + " " + tab.viewYear
             }
 
-            Row {
-                id: scrollButtons
-                visible: heatmapFlick.contentWidth > heatmapFlick.width + 1
+            // Middle body: left arrow | 1-month grid | right arrow
+            Item {
+                id: cardMiddle
+                anchors.top: cardHeader.bottom
+                anchors.topMargin: Global.dp(6)
+                anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Global.dp(16)
+                anchors.leftMargin: heatmapCard.pad
+                anchors.rightMargin: heatmapCard.pad
+                height: heatmapCard.wdH + Global.dp(4) + heatmapCard.gridH
 
+                // Previous month arrow
                 Item {
-                    width: Global.dp(32)
-                    height: Global.dp(28)
+                    id: prevBtn
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: heatmapCard.arrowW
 
                     StyledText {
                         anchors.centerIn: parent
-                        styledFont: FontStyles.Heading4
+                        styledFont: FontStyles.Heading3
                         color: GlobalValues.defaultTextColor
-                        opacity: heatmapFlick.contentX > 1 ? 1.0 : 0.3
+                        opacity: tab.canGoBack ? 1.0 : 0.3
                         text: "‹"
                     }
 
                     MouseArea {
                         anchors.fill: parent
-                        enabled: heatmapFlick.contentX > 1
-                        onClicked: tab.scrollHeatmapBy(-heatmapFlick.width * 0.7)
+                        enabled: tab.canGoBack
+                        onClicked: tab.shiftMonth(-1)
                     }
                 }
 
+                // Next month arrow
                 Item {
-                    width: Global.dp(32)
-                    height: Global.dp(28)
+                    id: nextBtn
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: heatmapCard.arrowW
 
                     StyledText {
                         anchors.centerIn: parent
-                        styledFont: FontStyles.Heading4
+                        styledFont: FontStyles.Heading3
                         color: GlobalValues.defaultTextColor
-                        opacity: heatmapFlick.contentX
-                                 < heatmapFlick.contentWidth - heatmapFlick.width - 1
-                                 ? 1.0 : 0.3
+                        opacity: tab.canAdvance ? 1.0 : 0.3
                         text: "›"
                     }
 
                     MouseArea {
                         anchors.fill: parent
-                        enabled: heatmapFlick.contentX
-                                 < heatmapFlick.contentWidth - heatmapFlick.width - 1
-                        onClicked: tab.scrollHeatmapBy(heatmapFlick.width * 0.7)
+                        enabled: tab.canAdvance
+                        onClicked: tab.shiftMonth(1)
                     }
                 }
-            }
-        }
 
-        Flickable {
-            id: heatmapFlick
+                // Centered 7-column single-month heatmap
+                Item {
+                    id: monthGridContainer
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.top
+                    width: heatmapCard.gridW
+                    height: parent.height
 
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: scrollTrack.top
-            anchors.bottomMargin: scrollTrack.visible ? Global.dp(6) : 0
-            height: Math.min(heatmap.totalH, heatmapSection.maxFlickH)
-            contentWidth: heatmap.totalW
-            contentHeight: heatmap.totalH
-            flickableDirection: Flickable.HorizontalFlick
-            boundsBehavior: Flickable.StopAtBounds
-            clip: true
+                    // Weekday initials (M T W T F S S)
+                    Row {
+                        id: weekdayLabels
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        spacing: heatmapCard.gap
 
-            onWidthChanged: if (tab.hasAutoScrolled) Qt.callLater(tab.scrollToCurrentWeek)
+                        Repeater {
+                            model: tab.weekdayInitials
 
-            Item {
-                id: heatmap
-
-                readonly property int totalWeeks:
-                    Math.max(1, Math.ceil(((tab.yr.startWeekday || 0)
-                                           + (tab.yr.ndays || 365)) / 7))
-                readonly property real labelH: Global.dp(24)
-                readonly property real minCell: Global.dp(16)
-                readonly property real maxCell: Global.dp(24)
-                readonly property real availH: Math.max(0, heatmapSection.maxFlickH)
-                readonly property real cellFromW:
-                    heatmapFlick.width / (totalWeeks + (totalWeeks - 1) * 0.18)
-                readonly property real cellFromH:
-                    Math.max(0, (availH - labelH) / (7 + 6 * 0.18))
-                readonly property real cell:
-                    cellFromW >= minCell
-                    ? Math.max(Global.dp(4), Math.min(cellFromW, cellFromH, maxCell))
-                    : Math.max(Global.dp(4), Math.min(cellFromH, maxCell))
-                readonly property real gap: Math.max(1, cell * 0.18)
-                readonly property real gridH: 7 * cell + 6 * gap
-                readonly property real totalW:
-                    Math.max(heatmapFlick.width,
-                             totalWeeks * cell + Math.max(0, totalWeeks - 1) * gap)
-                readonly property real totalH: gridH + labelH
-
-                width: totalW
-                height: totalH
-
-                function cellX(week) {
-                    return week * (cell + gap);
-                }
-
-                Repeater {
-                    model: tab.yr.ndays || 0
-
-                    Rectangle {
-                        required property int index
-
-                        readonly property int slot: index + (tab.yr.startWeekday || 0)
-                        readonly property int week: Math.floor(slot / 7)
-                        readonly property int state_: (tab.yr.heat || [])[index] || 0
-                        readonly property bool selected: tab.activeDayIndex === index
-
-                        x: heatmap.cellX(week)
-                        y: (slot % 7) * (heatmap.cell + heatmap.gap)
-                        width: heatmap.cell
-                        height: heatmap.cell
-                        radius: Math.max(1, heatmap.cell * 0.15)
-                        color: state_ > 0 ? GlobalValues.defaultTextColor : "#d8d8d8"
-                        border.width: selected ? Math.max(1, Global.dp(2)) : 0
-                        border.color: state_ > 0
-                                      ? GlobalValues.defaultDisabledTextColor
-                                      : GlobalValues.defaultTextColor
-
-                        Rectangle {
-                            visible: parent.state_ === 2
-                            anchors.centerIn: parent
-                            width: Math.max(4, heatmap.cell * 0.3)
-                            height: width
-                            radius: width / 2
-                            color: GlobalValues.defaultBackgroundColor
-                        }
-
-                        HoverHandler {
-                            onHoveredChanged: {
-                                if (hovered)
-                                    tab.hoveredDayIndex = index;
-                                else if (tab.hoveredDayIndex === index)
-                                    tab.hoveredDayIndex = -1;
+                            StyledText {
+                                required property string modelData
+                                width: heatmapCard.cell
+                                height: heatmapCard.wdH
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                styledFont: FontStyles.BodyXS
+                                color: GlobalValues.defaultDisabledTextColor
+                                text: modelData
                             }
                         }
+                    }
 
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: {
-                                tab.selectedDayIndex =
-                                    tab.selectedDayIndex === index ? -1 : index;
+                    // Month day squares (always 6-row height so card never jumps)
+                    Item {
+                        anchors.top: weekdayLabels.bottom
+                        anchors.topMargin: Global.dp(4)
+                        anchors.left: parent.left
+                        width: heatmapCard.gridW
+                        height: heatmapCard.gridH
+
+                        Repeater {
+                            model: tab.monthDays
+
+                            Rectangle {
+                                required property int index
+
+                                readonly property int dayNum_: index + 1
+                                readonly property int slot: tab.monthFirstWeekday + index
+                                readonly property int col: slot % 7
+                                readonly property int row: Math.floor(slot / 7)
+                                readonly property int state_:
+                                    (tab.cardYr.heat || [])[tab.monthDoy0 + index] || 0
+                                readonly property bool selected: tab.activeDay === dayNum_
+
+                                x: col * (heatmapCard.cell + heatmapCard.gap)
+                                y: row * (heatmapCard.cell + heatmapCard.gap)
+                                width: heatmapCard.cell
+                                height: heatmapCard.cell
+                                radius: Math.max(1, heatmapCard.cell * 0.15)
+                                color: state_ > 0 ? GlobalValues.defaultTextColor : "#d8d8d8"
+                                border.width: selected ? Math.max(1, Global.dp(2)) : 0
+                                border.color: state_ > 0
+                                              ? GlobalValues.defaultDisabledTextColor
+                                              : GlobalValues.defaultTextColor
+
+                                Rectangle {
+                                    visible: parent.state_ === 2
+                                    anchors.centerIn: parent
+                                    width: Math.max(4, heatmapCard.cell * 0.3)
+                                    height: width
+                                    radius: width / 2
+                                    color: GlobalValues.defaultBackgroundColor
+                                }
+
+                                HoverHandler {
+                                    onHoveredChanged: {
+                                        if (hovered)
+                                            tab.hoveredDay = dayNum_;
+                                        else if (tab.hoveredDay === dayNum_)
+                                            tab.hoveredDay = -1;
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        tab.selectedDay =
+                                            tab.selectedDay === dayNum_ ? -1 : dayNum_;
+                                    }
+                                }
                             }
                         }
                     }
                 }
-
-                // Month labels beneath the single-row heatmap
-                Repeater {
-                    model: Tr.monthsShort
-
-                    StyledText {
-                        required property string modelData
-                        required property int index
-
-                        readonly property int firstDoy: {
-                            var doy = 0;
-                            var dim = [31, 28, 31, 30, 31, 30,
-                                       31, 31, 30, 31, 30, 31];
-                            if ((tab.yr.ndays || 365) === 366)
-                                dim[1] = 29;
-                            for (var i = 0; i < index; i++)
-                                doy += dim[i];
-                            return doy;
-                        }
-                        readonly property int week:
-                            Math.floor((firstDoy + (tab.yr.startWeekday || 0)) / 7)
-
-                        x: heatmap.cellX(week)
-                        y: heatmap.gridH + Global.dp(4)
-                        styledFont: FontStyles.BodyXS
-                        color: GlobalValues.defaultDisabledTextColor
-                        text: modelData
-                    }
-                }
             }
-        }
 
-        // Subtle horizontal scroll indicator when heatmap overflows width
-        Rectangle {
-            id: scrollTrack
-
-            visible: heatmapFlick.contentWidth > heatmapFlick.width + 1
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            height: visible ? Global.dp(4) : 0
-            radius: height / 2
-            color: "#e4e4e4"
-
-            Rectangle {
-                height: parent.height
-                radius: height / 2
-                color: GlobalValues.defaultDisabledTextColor
-                width: heatmapFlick.contentWidth > 0
-                       ? Math.max(Global.dp(24),
-                                  parent.width * heatmapFlick.width
-                                  / heatmapFlick.contentWidth)
-                       : 0
-                x: {
-                    var maxScroll = heatmapFlick.contentWidth - heatmapFlick.width;
-                    if (maxScroll <= 0)
-                        return 0;
-                    return (parent.width - width) * heatmapFlick.contentX / maxScroll;
+            // Card footer: day tooltip when tapped, or monthly reading-day summary
+            StyledText {
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: heatmapCard.pad
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: heatmapCard.pad
+                anchors.rightMargin: heatmapCard.pad
+                height: heatmapCard.footerH
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                styledFont: FontStyles.BodyXS
+                color: tab.activeDay > 0
+                       ? GlobalValues.defaultTextColor
+                       : GlobalValues.defaultDisabledTextColor
+                elide: Text.ElideRight
+                text: {
+                    if (tab.activeDay > 0)
+                        return tab.tooltipText();
+                    var cnt = tab.monthReadCount;
+                    return cnt + (cnt === 1 ? " reading day" : " reading days");
                 }
             }
         }
