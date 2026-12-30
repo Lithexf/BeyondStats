@@ -23,7 +23,11 @@ SOFTWARE.
 
 ---
 
-Development Attribution Note:
+Partial Ai Development Attribution Note:
 The original upstream repository (BetterStats) was partially coded with Claude.
-Further updates in this fork (BeyondStats) were coded by hand and with
+Further updates in this fork (BeyondStats) were coded by hand and/or with
 assistance from Gemini Neon and DeepSeek harnesses.
+
+(c) Google DeepMind: Gemini, Antigravity 
+(c) DeepSeek Co. Ltd.
+(c) Anthropic Co. Claude Opus & Sonnet
