@@ -748,20 +748,40 @@ static void draw_overview(void)
     if (cur && cur->ok) {
         int first_separator = section_bottom + dp(14);
         separator(first_separator);
-        int metrics_top = first_separator + dp(14);
-        format_time(cur->today_seconds, value);
-        draw_metric_column(margin, metrics_top, column_w, value,
-                           "Book today");
-        snprintf(value, sizeof(value), "%.0f", cur->avg_session_min);
-        draw_metric_column(margin + column_w, metrics_top, column_w, value,
-                           "Book avg min/session");
+        int band_pad = dp(18);
+        int metrics_top = first_separator + band_pad;
+        const char *m_labels[3] = {
+            "Read Today",
+            "Avg. Min. / Session",
+            "Avg. Pages / Hour"
+        };
+        char m_vals[3][32];
+        format_time(cur->today_seconds, m_vals[0]);
+        snprintf(m_vals[1], sizeof(m_vals[1]), "%.0f", cur->avg_session_min);
         if (cur->pages_per_min > 0)
-            snprintf(value, sizeof(value), "%.0f", cur->pages_per_min * 60);
+            snprintf(m_vals[2], sizeof(m_vals[2]), "%.0f", cur->pages_per_min * 60);
         else
-            snprintf(value, sizeof(value), "%s", "—");
-        draw_metric_column(margin + column_w * 2, metrics_top, column_w, value,
-                           "Book pages/hour");
-        second_separator = metrics_top + dp(90);
+            snprintf(m_vals[2], sizeof(m_vals[2]), "%s", "—");
+
+        int max_lbl_h = dp(20);
+        set_font(app.small, 0x888888);
+        for (int m = 0; m < 3; ++m) {
+            int h = TextRectHeight(column_w - dp(8), m_labels[m],
+                                   ALIGN_LEFT | VALIGN_TOP);
+            if (h > max_lbl_h)
+                max_lbl_h = h;
+        }
+        max_lbl_h = imin(max_lbl_h, dp(44));
+        for (int m = 0; m < 3; ++m) {
+            int mx = margin + m * column_w;
+            set_font(app.metric, BLACK);
+            text(mx, metrics_top, column_w - dp(8), dp(36), m_vals[m],
+                 ALIGN_LEFT | VALIGN_TOP | DOTS);
+            set_font(app.small, 0x888888);
+            text(mx, metrics_top + dp(40), column_w - dp(8), max_lbl_h,
+                 m_labels[m], ALIGN_LEFT | VALIGN_TOP);
+        }
+        second_separator = metrics_top + dp(40) + max_lbl_h + band_pad;
     }
     separator(second_separator);
     set_font(app.small, 0x888888);
@@ -795,7 +815,7 @@ static void draw_overview(void)
                        "Books finished");
     snprintf(value, sizeof(value), "%.1f h", app.overall.total_hours);
     draw_metric_column(margin + column_w * 2, number_y, column_w, value,
-                       "Total reading time");
+                       "Lifetime reading");
 }
 
 static void format_hours(int64_t seconds, char out[32])

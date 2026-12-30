@@ -251,52 +251,71 @@ Item {
                 text: "No book opened yet"
             }
 
-            Rectangle {
+            // Per-book key stat tiles with equal top & bottom padding
+            Item {
                 visible: tab.book.ok === true
                 width: parent.width
-                height: GlobalValues.defaultSolidSeparatorThickness
-                color: GlobalValues.defaultBorderColor
-            }
+                height: keyStatRow.implicitHeight + Global.dp(36)
 
-            // Key stat tiles
-            Row {
-                visible: tab.book.ok === true
-                width: parent.width
+                Rectangle {
+                    anchors.top: parent.top
+                    width: parent.width
+                    height: GlobalValues.defaultSolidSeparatorThickness
+                    color: GlobalValues.defaultBorderColor
+                }
 
-                Repeater {
-                    model: [
-                        { v: Tr.fmtHM(tab.book.todaySecs || 0),
-                          l: "This book today" },
-                        { v: Math.round(tab.book.avgSessionMin || 0) + "",
-                          l: "This book avg min/session" },
-                        { v: (tab.book.pagesPerMin || 0) > 0
-                             ? ((tab.book.pagesPerMin || 0) * 60).toFixed(0) : "—",
-                          l: "This book pages per hour" }
-                    ]
+                Row {
+                    id: keyStatRow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: -Global.dp(2)
 
-                    Column {
-                        required property var modelData
-                        width: parent.width / 3
-                        spacing: Global.dp(4)
+                    Repeater {
+                        model: [
+                            { v: Tr.fmtHM(tab.book.todaySecs || 0),
+                              l: "Read Today" },
+                            { v: Math.round(tab.book.avgSessionMin || 0) + "",
+                              l: "Avg. Min. / Session" },
+                            { v: (tab.book.pagesPerMin || 0) > 0
+                                 ? ((tab.book.pagesPerMin || 0) * 60).toFixed(0) : "—",
+                              l: "Avg. Pages / Hour" }
+                        ]
 
-                        StyledText {
-                            styledFont: FontStyles.Heading2
-                            color: GlobalValues.defaultTextColor
-                            text: modelData.v
-                        }
+                        Column {
+                            required property var modelData
+                            width: parent.width / 3
+                            spacing: Global.dp(4)
 
-                        StyledText {
-                            width: parent.width - Global.dp(12)
-                            styledFont: FontStyles.BodyS
-                            color: GlobalValues.defaultDisabledTextColor
-                            text: modelData.l
-                            wrapMode: Text.Wrap
+                            StyledText {
+                                width: parent.width - Global.dp(8)
+                                styledFont: FontStyles.Heading2
+                                color: GlobalValues.defaultTextColor
+                                text: modelData.v
+                                elide: Text.ElideRight
+                            }
+
+                            StyledText {
+                                width: parent.width - Global.dp(8)
+                                styledFont: FontStyles.BodyS
+                                color: GlobalValues.defaultDisabledTextColor
+                                text: modelData.l
+                                wrapMode: Text.Wrap
+                            }
                         }
                     }
+                }
+
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: GlobalValues.defaultSolidSeparatorThickness
+                    color: GlobalValues.defaultBorderColor
                 }
             }
 
             Rectangle {
+                visible: tab.book.ok !== true
                 width: parent.width
                 height: GlobalValues.defaultSolidSeparatorThickness
                 color: GlobalValues.defaultBorderColor
@@ -373,7 +392,7 @@ Item {
                 Repeater {
                     model: [
                         { v: (tab.ov.booksFinished || 0) + "", l: "Books finished" },
-                        { v: (tab.ov.totalHours || 0).toFixed(1) + " h", l: "Total reading time" }
+                        { v: (tab.ov.totalHours || 0).toFixed(1) + " h", l: "Lifetime reading" }
                     ]
 
                     Column {
