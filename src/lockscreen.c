@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -35,6 +36,9 @@
 #ifndef LOCKSCREEN_CFG_PATH
 #define LOCKSCREEN_CFG_PATH STATS_DIR "/lockscreen.cfg"
 #endif
+#ifndef LOCKSCREEN_LOCK_PATH
+#define LOCKSCREEN_LOCK_PATH STATS_DIR "/lockscreen.lock"
+#endif
 #ifndef IV2SH_PATH
 #define IV2SH_PATH "/ebrmain/bin/iv2sh"
 #endif
@@ -51,9 +55,9 @@
 #define MIN_SCREEN_DIM 200
 #define MAX_COVER_FILE_BYTES (16u * 1024u * 1024u)
 #define MAX_FONT_FILE_BYTES (4u * 1024u * 1024u)
-/* Throttle active-reading checkpoint refreshes to at most once per 10 min
- * (book open/switch and book close still refresh immediately if changed). */
-#define LOCKSCREEN_MIN_THROTTLE_SEC 600
+/* Throttle same-book active-reading & resume refreshes to at most once per
+ * 15 min (book switches and book close still refresh immediately). */
+#define LOCKSCREEN_MIN_THROTTLE_SEC 900
 
 /* PocketBook firmware 6.x exact chroma-key transparency color for
  * taskmgr_lock_background*.bmp: RGB(128, 128, 64) / #808040. */
@@ -116,6 +120,30 @@ static int mkdir_p(const char *path)
     if (mkdir(tmp, 0755) != 0 && errno != EEXIST)
         return -1;
     return 0;
+}
+
+static int acquire_lockscreen_lock(void)
+{
+    if (mkdir_p(STATS_DIR) != 0)
+        return -1;
+    int fd = open(LOCKSCREEN_LOCK_PATH, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+    if (fd < 0)
+        return -1;
+    while (flock(fd, LOCK_EX) != 0) {
+        if (errno != EINTR) {
+            close(fd);
+            return -1;
+        }
+    }
+    return fd;
+}
+
+static void release_lockscreen_lock(int fd)
+{
+    if (fd >= 0) {
+        (void)flock(fd, LOCK_UN);
+        close(fd);
+    }
 }
 
 static void read_cfg(lockscreen_cfg *cfg)
@@ -1487,9 +1515,9 @@ static uint64_t fnv1a_bytes(uint64_t h, const void *data, size_t len)
     return h;
 }
 
-/* Bump card layout revision whenever visual geometry changes so upgrades
- * always refresh existing lockscreen BMPs once even if book stats didn't move. */
-#define LOCKSCREEN_LAYOUT_REV 5u
+/* Bump card layout revision whenever visual geometry or output policy changes
+ * so upgrades refresh once and clean up any leftover landscape BMP. */
+#define LOCKSCREEN_LAYOUT_REV 6u
 
 static uint64_t compute_card_signature(const bs_lockscreen_card *card,
                                        int w, int h)
@@ -1530,36 +1558,48 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
     if (result_out)
         memset(result_out, 0, sizeof(*result_out));
 
-    lockscreen_cfg cfg;
-    read_cfg(&cfg);
-    if (!cfg.enabled)
-        return 0;
-
     int64_t now_mono = mono_seconds();
     if (!force && has_last_sig && last_sync_mono > 0
         && (now_mono - last_sync_mono) < LOCKSCREEN_MIN_THROTTLE_SEC)
         return 0;
 
+    /* Serialize concurrent daemon + UI syncs so startup never double-renders. */
+    int lock_fd = acquire_lockscreen_lock();
+
+    lockscreen_cfg cfg;
+    read_cfg(&cfg);
+    if (!cfg.enabled) {
+        release_lockscreen_lock(lock_fd);
+        return 0;
+    }
+
     char dir[512], port_path[560], land_path[560];
     if (build_lock_paths(dir, sizeof(dir), port_path, sizeof(port_path),
-                         land_path, sizeof(land_path)) != 0)
+                         land_path, sizeof(land_path)) != 0) {
+        release_lockscreen_lock(lock_fd);
         return -1;
+    }
 
     bs_context *ctx = NULL;
     bs_error err;
     memset(&err, 0, sizeof(err));
-    if (bs_context_open(&ctx, stats_db, explorer_db, &err) != 0)
+    if (bs_context_open(&ctx, stats_db, explorer_db, &err) != 0) {
+        release_lockscreen_lock(lock_fd);
         return -1;
+    }
 
     bs_reading_list list;
     memset(&list, 0, sizeof(list));
     int load_rc = bs_load_reading_books(ctx, &list, &err);
     bs_context_close(ctx);
-    if (load_rc != 0)
+    if (load_rc != 0) {
+        release_lockscreen_lock(lock_fd);
         return -1;
+    }
 
     if (list.count == 0) {
         bs_reading_list_free(&list);
+        release_lockscreen_lock(lock_fd);
         return 0;
     }
 
@@ -1585,37 +1625,41 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
     const int sig_matches_mem = (has_last_sig && sig == last_card_sig);
     const int sig_matches_cfg = (cfg.has_sig && sig == cfg.last_sig);
     if (!force && (sig_matches_mem || sig_matches_cfg)
-        && access(port_path, F_OK) == 0 && access(land_path, F_OK) == 0) {
+        && access(port_path, F_OK) == 0) {
         has_last_sig = 1;
         last_card_sig = sig;
         last_sync_mono = now_mono;
         bs_reading_list_free(&list);
+        release_lockscreen_lock(lock_fd);
         return 0;
     }
 
     if (mkdir_p(dir) != 0) {
         bs_reading_list_free(&list);
+        release_lockscreen_lock(lock_fd);
         return -1;
     }
 
     sweep_stale_temps(dir);
     backup_if_unmanaged(port_path, cfg.managed);
-    backup_if_unmanaged(land_path, cfg.managed);
+    /* Portrait-only mode: clean up any landscape BMP left by an earlier build
+     * (or restore any original user landscape backup if one existed). */
+    if (cfg.managed && access(land_path, F_OK) == 0)
+        remove_or_restore(land_path);
 
     int64_t t0 = mono_ms();
     render_assets assets;
     load_render_assets(&assets, card.cover_path);
     size_t port_bytes = 0;
     int rc1 = render_card_with_assets(&card, &assets, pw, ph, port_path, &port_bytes);
-    int rc2 = (rc1 == 0)
-        ? render_card_with_assets(&card, &assets, ph, pw, land_path, NULL)
-        : -1;
     free_render_assets(&assets);
     int render_ms = (int)(mono_ms() - t0);
     bs_reading_list_free(&list);
 
-    if (rc1 != 0 || rc2 != 0)
+    if (rc1 != 0) {
+        release_lockscreen_lock(lock_fd);
         return -1;
+    }
 
     cfg.managed = 1;
     cfg.screen_w = pw;
@@ -1627,6 +1671,7 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
     has_last_sig = 1;
     last_card_sig = sig;
     last_sync_mono = now_mono;
+    release_lockscreen_lock(lock_fd);
 
     int notified = notify_taskmgr ? notify_taskmgr_reload() : 0;
     if (result_out) {
@@ -1642,6 +1687,7 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
 
 int bs_lockscreen_unload(int notify_taskmgr)
 {
+    int lock_fd = acquire_lockscreen_lock();
     lockscreen_cfg cfg;
     read_cfg(&cfg);
     cfg.enabled = 0;
@@ -1659,6 +1705,7 @@ int bs_lockscreen_unload(int notify_taskmgr)
     }
 
     bs_lockscreen_reset_cache();
+    release_lockscreen_lock(lock_fd);
     if (notify_taskmgr)
         (void)notify_taskmgr_reload();
     return cfg_rc;

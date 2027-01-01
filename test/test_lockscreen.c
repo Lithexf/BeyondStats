@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -274,7 +275,8 @@ int main(void)
         assert(res.updated == 1);
         assert(res.width == 758 && res.height == 1024);
         assert_valid_bmp24(PORT_BMP, 758, 1024);
-        assert_valid_bmp24(LAND_BMP, 1024, 758);
+        /* Portrait-only mode must not generate a landscape BMP. */
+        assert(access(LAND_BMP, F_OK) != 0);
         assert(access(PORT_ORIG, F_OK) == 0);
 
         /* Unchanged stats with force=0 must skip rewriting -- even across
@@ -285,10 +287,13 @@ int main(void)
         assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH, 0, 0, &res) == 0);
         assert(res.updated == 0);
 
-        /* Plant a stale .tmp fragment and verify sync sweeps it cleanly. */
+        /* Plant a stale .tmp fragment and a leftover landscape BMP from an
+         * earlier build; verify sync sweeps both cleanly. */
         {
             FILE *stale = fopen(PORT_BMP ".stale.tmp", "wb");
             assert(stale != NULL && fclose(stale) == 0);
+            FILE *old_land = fopen(LAND_BMP, "wb");
+            assert(old_land != NULL && fclose(old_land) == 0);
         }
 
         /* Repeated forced updates must never create extra/stale files. */
@@ -296,9 +301,10 @@ int main(void)
             assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH, 1, 0, &res) == 0);
             assert(res.updated == 1);
         }
-        /* Strictly 3 files: portrait BMP, landscape BMP, and the 1 orig backup. */
+        /* Strictly 2 files: portrait BMP and the 1 orig backup (no landscape). */
         assert(access(PORT_BMP ".stale.tmp", F_OK) != 0);
-        assert(count_files_in_dir(LINE_DIR) == 3);
+        assert(access(LAND_BMP, F_OK) != 0);
+        assert(count_files_in_dir(LINE_DIR) == 2);
 
         /* Unload: must restore USER_ORIGINAL_LOCK_BMP, remove landscape BMP,
          * and disable future syncs. */
@@ -321,12 +327,39 @@ int main(void)
         assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH, 1, 0, &res) == 0);
         assert(res.updated == 0);
 
-        /* Remove original, re-enable, sync, then unload -> 0 files left behind. */
+        /* Remove original, re-enable, test concurrent daemon+UI sync via fork()
+         * (flock must serialize so strictly 1 process renders), then unload. */
         unlink(PORT_BMP);
         assert(bs_lockscreen_set_enabled(1) == 0);
-        assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH, 1, 0, &res) == 0);
-        assert(res.updated == 1);
-        assert(count_files_in_dir(LINE_DIR) == 2);
+        bs_lockscreen_reset_cache();
+        {
+            int pipefd[2];
+            assert(pipe(pipefd) == 0);
+            pid_t pid = fork();
+            assert(pid >= 0);
+            if (pid == 0) {
+                close(pipefd[0]);
+                bs_lockscreen_result cres;
+                int crc = bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH, 0, 0, &cres);
+                int out_val = (crc == 0 && cres.updated) ? 1 : (crc == 0 ? 0 : -1);
+                ssize_t wr = write(pipefd[1], &out_val, sizeof(out_val));
+                (void)wr;
+                close(pipefd[1]);
+                _exit(0);
+            }
+            close(pipefd[1]);
+            bs_lockscreen_result pres;
+            assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH, 0, 0, &pres) == 0);
+            int child_upd = -1;
+            assert(read(pipefd[0], &child_upd, sizeof(child_upd)) == (ssize_t)sizeof(child_upd));
+            close(pipefd[0]);
+            int st = 0;
+            assert(waitpid(pid, &st, 0) == pid);
+            assert(child_upd == 0 || child_upd == 1);
+            assert((pres.updated ? 1 : 0) + child_upd == 1);
+        }
+        assert(count_files_in_dir(LINE_DIR) == 1);
+        assert(access(LAND_BMP, F_OK) != 0);
         assert(bs_lockscreen_unload(0) == 0);
         assert(count_files_in_dir(LINE_DIR) == 0);
     }

@@ -868,6 +868,7 @@ int run_daemon(void)
     int64_t prev_loop_mono = 0;
     int64_t present = 0;
     int was_active = 0;
+    int64_t last_ls_book_id = 0;
     int cached_reader_pid = 0;
     int pidfd = -1;
     int pidfd_pid = 0;
@@ -1008,8 +1009,13 @@ int run_daemon(void)
                             bs_telemetry_log("daemon", "session_resume_after_lock",
                                              NULL, data);
 #endif
-                            sync_lockscreen_logged(t.explorer_path, obs == 1,
-                                                   obs == 1 ? "book_open" : "resume_db");
+                            const int book_switched =
+                                (last_ls_book_id != 0 && t.cur_book > 0
+                                 && t.cur_book != last_ls_book_id);
+                            if (t.cur_book > 0)
+                                last_ls_book_id = t.cur_book;
+                            sync_lockscreen_logged(t.explorer_path, book_switched,
+                                                   book_switched ? "book_switch" : "resume_db");
                             last_activity_mono = presence_clock_seconds();
                         } else {
                             last_activity_mono =
@@ -1046,8 +1052,14 @@ int run_daemon(void)
                                              obs == 1 ? "book_open" : "page_turn",
                                              NULL, data);
 #endif
-                            sync_lockscreen_logged(t.explorer_path, obs == 1,
-                                                   obs == 1 ? "book_open" : "page_turn");
+                            const int book_switched =
+                                (last_ls_book_id != 0 && t.cur_book > 0
+                                 && t.cur_book != last_ls_book_id);
+                            if (t.cur_book > 0)
+                                last_ls_book_id = t.cur_book;
+                            sync_lockscreen_logged(t.explorer_path, book_switched,
+                                                   book_switched ? "book_switch"
+                                                   : (obs == 1 ? "book_open" : "page_turn"));
                             last_activity_mono = presence_clock_seconds();
                         } else if (was_active && !t.session_broken
                                    && last_activity_mono > 0

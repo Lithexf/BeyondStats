@@ -182,13 +182,21 @@ int main(void)
     raw = NULL;
     assert(sqlite3_open(stats_path, &raw) == SQLITE_OK);
     exec_sql(raw,
-        "INSERT INTO books(book_id,title,author,cover,cpage,npage,completed,completed_ts,last_seen)"
-        " VALUES(3,'Gamma','Gina','',100,100,1,strftime('%s','now'),strftime('%s','now'));"
-        "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
-        " VALUES"
-        " (3,strftime('%s','now','start of year','+10 days'),"
-        "     strftime('%s','now','start of year','+10 days','+1000 seconds'),1000,10,50,0),"
-        " (3,strftime('%s','now','-1000 seconds'),strftime('%s','now'),1000,50,100,0);");
+        local.tm_mon == 0
+        ? "INSERT INTO books(book_id,title,author,cover,cpage,npage,completed,completed_ts,last_seen)"
+          " VALUES(3,'Gamma','Gina','',100,100,1,strftime('%s','now'),strftime('%s','now'));"
+          "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
+          " VALUES"
+          " (3,strftime('%s','now','-2000 seconds'),"
+          "     strftime('%s','now','-1000 seconds'),1000,10,50,0),"
+          " (3,strftime('%s','now','-1000 seconds'),strftime('%s','now'),1000,50,100,0);"
+        : "INSERT INTO books(book_id,title,author,cover,cpage,npage,completed,completed_ts,last_seen)"
+          " VALUES(3,'Gamma','Gina','',100,100,1,strftime('%s','now'),strftime('%s','now'));"
+          "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,pages_start,pages_end,recovered)"
+          " VALUES"
+          " (3,strftime('%s','now','start of year','+10 days'),"
+          "     strftime('%s','now','start of year','+10 days','+1000 seconds'),1000,10,50,0),"
+          " (3,strftime('%s','now','-1000 seconds'),strftime('%s','now'),1000,50,100,0);");
     sqlite3_close(raw);
 
     bs_year allocated;

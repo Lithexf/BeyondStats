@@ -798,6 +798,7 @@ int run_daemon(void)
     int64_t prev_loop_mono = 0;
     int64_t present = 0;
     int was_active = 0;
+    int64_t last_ls_book_id = 0;
     int cached_reader_pid = 0;
     int pidfd = -1;
     int pidfd_pid = 0;
@@ -886,9 +887,14 @@ int run_daemon(void)
                         tracker_break_session(&t, present);
                         int obs = tracker_observe(&t, &s, present);
                         if (obs > 0) {
+                            const int book_switched =
+                                (last_ls_book_id != 0 && t.cur_book > 0
+                                 && t.cur_book != last_ls_book_id);
+                            if (t.cur_book > 0)
+                                last_ls_book_id = t.cur_book;
                             (void)bs_lockscreen_sync(stats_db_path(),
                                                      t.explorer_path,
-                                                     obs == 1, 1, NULL);
+                                                     book_switched, 1, NULL);
                             last_activity_mono = presence_clock_seconds();
                             wake_anchor = 0;
                         } else {
@@ -903,9 +909,14 @@ int run_daemon(void)
                         int obs = tracker_observe(&t, &s, candidate);
                         if (obs > 0) {
                             present = candidate;
+                            const int book_switched =
+                                (last_ls_book_id != 0 && t.cur_book > 0
+                                 && t.cur_book != last_ls_book_id);
+                            if (t.cur_book > 0)
+                                last_ls_book_id = t.cur_book;
                             (void)bs_lockscreen_sync(stats_db_path(),
                                                      t.explorer_path,
-                                                     obs == 1, 1, NULL);
+                                                     book_switched, 1, NULL);
                             last_activity_mono = presence_clock_seconds();
                             wake_anchor = 0;
                         } else if (was_active && !t.session_broken
