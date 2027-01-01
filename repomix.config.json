@@ -29,6 +29,7 @@
       "vendor/**",
       "to_install/**",
       "third_party/**",
+      "sdk/**",
       "build*/**",
       "audit/**",
       "syslog/**",

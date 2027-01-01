@@ -1,11 +1,52 @@
 # BeyondStats — Engineering Handover
 
-**Date:** 2026-12-29  
+**Date:** 2027-01-01  
 **Repository:** `https://github.com/Lithexf/BeyondStats`  
 **Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (completed; see [audit/AUDIT_5_CLOSURE.md](../audit/AUDIT_5_CLOSURE.md)),
 [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (completed),
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
+
+## `BeyondStats-f198` live build — UI Foreground Guard, Suspend-Thaw Filter & `> 10 s` Read Today Threshold (2027-01-01, `27b67e2`, `dc5cdb9`, `1fd27b9`, `54e0035`)
+
+- **On-device phantom `Read Today` diagnosis (`f195-syslog`):**
+  - Unplugging the reader, exiting an auto-resumed book after ~2 s, and inspecting BeyondStats credited 4 zero-page sessions (`7 s + 2 s + 84 s + 202 s = 295 s` → `4m`).
+  - Root causes: (1) PocketBook keeps `eink-reader` resident in RAM while BeyondStats UI is foreground, so background DB reads / suspend cycles ticked `reader_vcsw_delta = 4..6` with `cpu_delta = 0`; (2) `gap > 2 s` suspend-thaw ticks (`suspended_sec = 137`, `cpu = 0`, `vcsw = 6`) exceeded `READER_ACTIVITY_VCSW = 4` and credited deep sleep as reading; (3) brief `<= 10 s` book opens counted toward `Read Today`.
+- **Three-part fix (`27b67e2`):**
+  - **Foreground UI guard (`src/daemon.{h,c}`, `syslog/daemon.c`, `qt/src/stats_bridge.cpp`, `syslog/stats_bridge.cpp`, `inkview/main.c`, `syslog/inkview_main.c`):** Added RAM-only (`tmpfs`) marker `/tmp/beyondstats-ui.active` (`bs_ui_set_active(1/0)`, PID-liveness verified via `kill(pid, 0)` so crashes never leave stale locks). While BeyondStats UI is foreground, the daemon ignores resident background `eink-reader` processes.
+  - **Suspend-thaw filter (`src/daemon.c`, `syslog/daemon.c`):** For gaps `> 2 s`, require real CPU work (`cpu_delta >= 1`) or a substantial burst (`vcsw_delta >= READER_WAKE_VCSW` = 24) rather than `vcsw >= 4`, eliminating kernel freeze/thaw false credits while preserving 100% of real reading (verified against Run 8).
+  - **`> 10 s` `Read Today` threshold (`src/stats_db.c`):** Both `stats_book_activity()` (`today_seconds`) and `stats_overall()` (`today_secs`, used on the lock-screen card) now require `active_seconds > 10`.
+  - Added regression tests in `test/test_daemon.c` (foreground UI guard) and `test/test_stats_model.c` (`<= 10 s` excluded vs `11 s` counted); passed full `make check` (9 tripwires, 11 normal + 11 ASan/UBSan `-Werror` suites, normal + ASan fuzz smoke).
+- **Archive, ARM builds & device deploy (`dc5cdb9`, `1fd27b9`, `54e0035`):**
+  - Archived `BeyondStats-f194` to `to_install/archive/BeyondStats-f194/`.
+  - Built & shipped **`BeyondStats-f198`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f198.zip` (SHA-256 `4939890b0c8b0f5dc484a6046b41bdf2ba51d819dfe13196b619184eee85d2e0`).
+  - Built & shipped **`BeyondStats-f199-syslog`** in `to_install/to_syslog/BeyondStats-f199-syslog.zip` (SHA-256 `c96668c2d49ac46acc916401157fb284802a063c42af130565e6c21049ec930b`) and deployed it to `<device>/applications/` (`current=f199`, all checksums verified on device).
+
+## `BeyondStats-f194` live build — Streak Lifetime Hours, Single-Screen Overview & High-Contrast Bento Cards (2027-01-01, `8a6a8ec`, `e166535`, `432174a`, `35c75c8`)
+
+- **Streak New-Year rollover resilience (`8a6a8ec`):**
+  - Added `lifetime_hours` to `bs_year` (`src/stats_model.{h,c}`, populated from the existing `stats_overall()` call inside `bs_load_year()`) and exposed `lifetimeHours` in `qt/src/stats_bridge.cpp` & `syslog/stats_bridge.cpp`.
+  - Swapped Streak KPI #5 from `Longest streak (days)` to **`Lifetime reading hours`** across `qt/qml/StreakTab.qml`, `inkview/main.c`, and `syslog/inkview_main.c` so lifetime progress remains visible after year rollover.
+- **No-scroll Overview & high-contrast asymmetric bento cards (`8a6a8ec`):**
+  - Scaled Overview vertical padding, cover (`88×132 dp`), and bottom dual-card minimum height (`194 dp`) so the full Overview tab fits on one screen without vertical scrolling on 6" and 7" PocketBook panels.
+  - Upgraded both inner sub-cards on the right (`Pages turned` + `WHEN YOU READ`) to solid `2 dp` black borders matching the outer cards and pure solid black text (`GlobalValues.defaultTextColor` / `BLACK`) with `#c8c8c8` bar tracks for crisp e-ink contrast.
+  - Redesigned the left `ALL BOOKS` card into a matching asymmetric bento mirror: top `LIBRARY PROGRESS` inner sub-card (with a responsive `54–96 dp` donut + `<finished> / <total>` ratio) and bottom `Lifetime reading` inner mini-card.
+- **Archive, ARM builds & device deploy (`e166535`, `432174a`, `35c75c8`):**
+  - Archived `BeyondStats-f189` to `to_install/archive/BeyondStats-f189/`.
+  - Built & shipped **`BeyondStats-f194`** in `to_install/live/BeyondStats-f194.zip` and **`BeyondStats-f195-syslog`** in `to_install/to_syslog/BeyondStats-f195-syslog.zip`.
+
+## `BeyondStats-f189` live build — Overview Pages Turned, Lifetime Rhythm (`WHEN YOU READ`), Vendored SDK & Privacy Scrub (2027-01-01, `a19d068`, `fff3d35`, `259727d`, `ba9f9aa`, `75c6cc5`, `c72afc7`)
+
+- **Overview Global Pages Turned & Lifetime Rhythm (`a19d068`, `259727d`):**
+  - Added global `total_pages_turned` and all-time 4-bucket reading rhythm (`rhythm_pct[4]`: Morning 06–12, Afternoon 12–18, Evening 18–22, Night 22–06, Largest-Remainder rounding summing strictly to `100%`, plus rolling 2-hour `peak_hour_start`) to `overall_stats` / `bs_overall` (`src/stats_db.{h,c}`, `src/stats_model.{h,c}`, `qt/src/stats_bridge.cpp`, `syslog/stats_bridge.cpp`).
+  - Updated Overview left card `Books finished` to display dynamic `<finished> / <total>` storage ratio, vertically centered Card 1 (`Read Today` / `Avg. Min. / Session` / `Avg. Pages / Hour`), moved `ALL BOOKS` directly beneath the horizontal separator above both cards, and populated the right card with a `Pages turned` mini-card + 4-bar `WHEN YOU READ` rhythm sub-card (`Peak: HH:00 – HH:00`).
+  - Added unit tests in `test/test_stats_model.c` (empty DB, backward/recovered/future exclusions, Largest-Remainder `100%` sum, midnight-wraparound `23:00–01:00` peak).
+- **Vendored SDK & Privacy Scrub (`fff3d35`, `c72afc7`):**
+  - Vendored `fstanis/pocketbook-sdk-qt6` + sparse `SDK-B288` headers/stub libs into `sdk/` (docs/READMEs and nested `.git` stripped).
+  - Scrubbed all personal usernames and local filesystem paths across docs, audit notes, and archived logs.
+- **Archive & ARM builds (`259727d`, `ba9f9aa`, `75c6cc5`):**
+  - Archived `BeyondStats-f183` to `to_install/archive/BeyondStats-f183/`.
+  - Built & shipped **`BeyondStats-f189`** (`to_install/live/BeyondStats-f189.zip`) and **`BeyondStats-f190-syslog`** (`to_install/to_syslog/BeyondStats-f190-syslog.zip`).
 
 ## `BeyondStats-f183` live build — Lock-Screen Battery/Flash Optimizations (Run 8) & Overview Card UI (2027-01-01, `67bbeca`, `3e02e96`, `4d95522`, `62397d2`)
 

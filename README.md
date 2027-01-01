@@ -19,14 +19,17 @@ v1.4.5.
 - **Four views:**
   - **Overview** — your currently reading books with progress (`Read` and
     `Until end`), per-book `Read Today`, `Avg. Min. / Session`, and
-    `Avg. Pages / Hour` inside a rounded card, plus a dual-card bottom section
-    featuring your compact `ALL BOOKS` triangle card (`% finished`,
-    `Books finished`, and `Lifetime reading`) on the left.
-  - **Streak** — monthly and yearly reading totals, longest reading streak,
-    books read this year, and two equal side-by-side rounded cards: a compact
-    1-month heatmap card (`‹ Month Year ›`) on the left and a 7-day daily
-    reading bar graph (`‹ Date Range ›`, tap any bar for exact daily time) on
-    the right.
+    `Avg. Pages / Hour` inside a vertically centered rounded card, plus a
+    single-screen `ALL BOOKS` dual-card bento section: `LIBRARY PROGRESS`
+    (responsive `% finished` ring + `<finished> / <total>` books counter) and
+    `Lifetime reading` on the left, paired with global `Pages turned` and your
+    4-bar `WHEN YOU READ` Lifetime Rhythm (`Morning`, `Afternoon`, `Evening`,
+    `Night` + peak 2-hour window) on the right.
+  - **Streak** — monthly, yearly, and lifetime reading hours, monthly/yearly
+    reading days, books read this year, and two equal side-by-side rounded
+    cards: a compact 1-month heatmap card (`‹ Month Year ›`) on the left and a
+    7-day daily reading bar graph (`‹ Date Range ›`, tap any bar for exact
+    daily time) on the right.
   - **Calendar** — day-by-day reading history and which books you read each day.
   - **Completed** — a cover shelf of your finished books with short titles
     under each cover; tap any cover to see the full title, full author name,
@@ -38,8 +41,10 @@ v1.4.5.
   from your reading pace — and Streak's monthly and yearly totals match the
   Completed shelf.
 - **Accurate reading sessions:**
-  - Only reads of **1 minute or more** count as sessions, so quick accidental
-    opens don't skew your stats.
+  - Brief accidental book opens (`<= 10 seconds`) are ignored in `Read Today`,
+    and only reads of **1 minute or more** count toward session averages.
+  - Browsing BeyondStats or waking from deep sleep never falsely credits
+    background reader time.
   - Reading past midnight or stepping away briefly (up to 5 minutes, e.g., to
     check stats or the home screen) stays one continuous session.
   - Putting your reader down or locking it for longer than 5 minutes cleanly
@@ -73,7 +78,7 @@ v1.4.5.
 
 ## Install & update
 
-1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f183.zip`**, or GitHub Releases) and extract it.
+1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f198.zip`**, or GitHub Releases) and extract it.
 2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
    and `icons/` into your reader's existing `applications/` folder.
 3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
@@ -98,7 +103,7 @@ and open BeyondStats once after a reboot to start tracking manually.
 ## Versioning
 
 Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
-**BeyondStats-f183** was built from commit 183 (`Fork + 183`). On your reader,
+**BeyondStats-f198** was built from commit 198 (`Fork + 198`). On your reader,
 the app always appears simply as **BeyondStats**.
 
 ## Project layout
@@ -119,11 +124,12 @@ BeyondStats
 +-- test/                      automated tests & fuzz smoke
 +-- tools/                     icon generator & check scripts
 +-- vendor/                    bundled SQLite & miniz
++-- sdk/                       vendored PocketBook Qt6 & SDK-B288 headers/stub libs
 +-- docs/                      BUILDING, HANDOVER, KOREADER, repomix-output.xml, screenshots
 +-- audit/                     audit reports & remediation plans
 +-- syslog/                    separate, test-only diagnostic logger variant & archived test logs (not in main build)
 \-- to_install/                prebuilt bundles
-    +-- live/                  <-- latest ready-to-install main bundle (BeyondStats-f183, zero telemetry)
+    +-- live/                  <-- latest ready-to-install main bundle (BeyondStats-f198, zero telemetry)
     +-- to_syslog/             separate test-only diagnostic logger bundle
     \-- archive/               older builds & original upstream v1.4.5
 ```
