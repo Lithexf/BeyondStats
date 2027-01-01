@@ -131,7 +131,7 @@ int stats_overall(sqlite3 *db, overall_stats *o)
         o->pages_per_min = pages / mins;
     o->today_secs = (int)q_double(db,
         "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-        " WHERE recovered = 0"
+        " WHERE recovered = 0 AND active_seconds > 10"
         " AND date(end_time,'unixepoch','localtime') = date('now','localtime')");
 
     /* Streak: consecutive reading days up to today (or yesterday). */
@@ -321,7 +321,7 @@ int stats_book_activity(sqlite3 *db, int64_t bookid, int *today_seconds,
     sqlite3_stmt *st = NULL;
     const char *sql =
         "SELECT"
-        " IFNULL(SUM(CASE WHEN recovered=0"
+        " IFNULL(SUM(CASE WHEN recovered=0 AND active_seconds>10"
         "   AND date(end_time,'unixepoch','localtime')"
         "       = date('now','localtime') THEN active_seconds ELSE 0 END),0),"
         " COUNT(DISTINCT CASE WHEN active_seconds>0 AND recovered=0"

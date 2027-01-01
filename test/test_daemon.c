@@ -604,6 +604,60 @@ int main(int argc, char **argv)
         unsetenv("BEYONDSTATS_IDLE_SECONDS");
     }
 
+    /* Regression: while BeyondStats UI is active in the foreground, a resident
+     * background eink-reader process (even with CPU/vcsw blips) must NOT open
+     * or credit phantom reading sessions. */
+    {
+        unlink(STATS_DB_TEST);
+        unlink(STATS_DB_TEST "-wal");
+        unlink(STATS_DB_TEST "-shm");
+        unlink(EXPLORER_DB_TEST);
+        unlink(PIDFILE);
+        unlink(UI_ACTIVE_FILE);
+
+        sqlite3 *exp = NULL;
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        sql_exec(exp,
+                 "CREATE TABLE books_impl (id INTEGER PRIMARY KEY, title TEXT, author TEXT);"
+                 "CREATE TABLE files (book_id INTEGER, storageid INTEGER, fast_hash BLOB);"
+                 "CREATE TABLE books_settings (bookid INTEGER, profileid INTEGER,"
+                 " position TEXT, position_ts INTEGER, cpage INTEGER, npage INTEGER,"
+                 " opentime INTEGER, completed INTEGER, completed_ts INTEGER);"
+                 "INSERT INTO books_impl VALUES (20,'Resident Book','Author');"
+                 "INSERT INTO files VALUES (20,1,x'2233');"
+                 "INSERT INTO books_settings VALUES (20,1,'p',1798700010,50,200,1798700000,0,0);");
+        sqlite3_close(exp);
+
+        write_cmdline_args(MOCK_READER_PID,
+                           "/ebrmain/bin/eink-reader.app",
+                           "/mnt/ext1/books/resident.epub");
+        write_proc_stat(MOCK_READER_PID, 500, 0);
+        write_proc_status(MOCK_READER_PID, 2000);
+
+        /* Mark BeyondStats UI foreground (using our own live PID). */
+        bs_ui_set_active(1);
+
+        pid_t d = spawn_daemon(argv[0]);
+        wait_for_pidfile();
+        usleep(400 * 1000);
+
+        for (int i = 0; i < 3; ++i) {
+            usleep(600 * 1000);
+            write_proc_stat(MOCK_READER_PID, 500 + (unsigned long)(i + 1) * 5, 0);
+            write_proc_status(MOCK_READER_PID, 2000 + (unsigned long)(i + 1) * 15);
+        }
+        assert(sql_q1(STATS_DB_TEST,
+                      "SELECT COUNT(*) FROM sessions WHERE book_id=20") == 0);
+
+        bs_ui_set_active(0);
+        remove_cmdline(MOCK_READER_PID);
+        assert(stop_daemon() == 0);
+        int st = 0;
+        assert(waitpid(d, &st, 0) == d);
+        remove_cmdline(d);
+        assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    }
+
     puts("all daemon tests ok");
     return 0;
 }

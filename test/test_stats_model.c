@@ -1026,6 +1026,27 @@ int main(void)
                + rov.rhythm_pct[2] + rov.rhythm_pct[3] == 100);
         assert(rov.rhythm_pct[3] == 0);
 
+        /* Brief <= 10 s book opens today must NOT count in Read Today
+         * (overall.today_secs or per-book today_seconds), while > 10 s does. */
+        sql(rtr.stats, "DELETE FROM sessions");
+        sql(rtr.stats,
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,recovered) VALUES"
+            " (1,strftime('%s','now','-2 seconds'),strftime('%s','now'),2,0),"
+            " (1,strftime('%s','now','-10 seconds'),strftime('%s','now'),10,0);");
+        assert(stats_overall(rtr.stats, &os) == 0);
+        assert(os.today_secs == 0);
+        int book_today = -1;
+        assert(stats_book_activity(rtr.stats, 1, &book_today, NULL, NULL, NULL) == 0);
+        assert(book_today == 0);
+
+        sql(rtr.stats,
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,recovered) VALUES"
+            " (1,strftime('%s','now','-11 seconds'),strftime('%s','now'),11,0);");
+        assert(stats_overall(rtr.stats, &os) == 0);
+        assert(os.today_secs == 11);
+        assert(stats_book_activity(rtr.stats, 1, &book_today, NULL, NULL, NULL) == 0);
+        assert(book_today == 11);
+
         bs_context_close(rctx);
         tracker_close(&rtr);
         unlink(rhythm_path);

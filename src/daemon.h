@@ -14,6 +14,9 @@
 #ifndef LEGACY_PIDFILE
 #define LEGACY_PIDFILE STATS_DIR "/beyondstats.pid"
 #endif
+#ifndef UI_ACTIVE_FILE
+#define UI_ACTIVE_FILE "/tmp/beyondstats-ui.active"
+#endif
 #ifndef COVER_DIR
 #define COVER_DIR "/mnt/ext1/system/cover_chache/hashed"
 #endif
@@ -30,6 +33,7 @@ extern "C" {
 
 int run_daemon(void);
 int stop_daemon(void);
+void bs_ui_set_active(int active);
 const char *stats_db_path(void);
 const char *explorer_db_path(void);
 

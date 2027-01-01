@@ -2916,6 +2916,7 @@ static int handler(int type, int par1, int par2)
         app.graph_end_date[0] = '\0';
         app.graph_active_bar = -1;
         app.exiting = 0;
+        bs_ui_set_active(1);
         bs_context_open(&app.context, stats_db_path(), explorer_db_path(), &app.error);
         bs_autostart_get(&app.autostart);
         bs_update_read_current(&app.update);
@@ -2929,10 +2930,12 @@ static int handler(int type, int par1, int par2)
     if (type == EVT_HIDE || type == EVT_BACKGROUND) {
         app.ui_visible = 0;
         app.data_watch_scheduled = 0;
+        bs_ui_set_active(0);
         return 1;
     }
     if (type == EVT_SHOW || type == EVT_FOREGROUND || type == EVT_REPAINT) {
         app.ui_visible = 1;
+        bs_ui_set_active(1);
         draw();
         if (!app.auto_update_scheduled) {
             app.auto_update_scheduled = 1;
@@ -3014,6 +3017,7 @@ static int handler(int type, int par1, int par2)
     }
     if (type == EVT_EXIT) {
         app.exiting = 1;
+        bs_ui_set_active(0);
         if (ClearTimer) {
             ClearTimer(poll_data_changes);
             ClearTimer(automatic_update);

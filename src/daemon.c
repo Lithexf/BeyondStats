@@ -155,6 +155,43 @@ static int is_numeric_name(const char *s)
     return 1;
 }
 
+void bs_ui_set_active(int active)
+{
+    if (!active) {
+        unlink(UI_ACTIVE_FILE);
+        return;
+    }
+    int fd = open(UI_ACTIVE_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0)
+        return;
+    char buf[32];
+    int n = snprintf(buf, sizeof(buf), "%ld\n", (long)getpid());
+    if (n > 0 && (size_t)n < sizeof(buf)) {
+        ssize_t wr = write(fd, buf, (size_t)n);
+        (void)wr;
+    }
+    close(fd);
+}
+
+static int beyondstats_ui_active(void)
+{
+    FILE *f = fopen(UI_ACTIVE_FILE, "r");
+    if (!f)
+        return 0;
+    long pid = 0;
+    int ok = (fscanf(f, "%ld", &pid) == 1);
+    fclose(f);
+    if (!ok || pid <= 0 || pid > 2147483647L) {
+        unlink(UI_ACTIVE_FILE);
+        return 0;
+    }
+    if (kill((pid_t)pid, 0) == 0 || errno == EPERM)
+        return 1;
+    if (errno == ESRCH)
+        unlink(UI_ACTIVE_FILE);
+    return 0;
+}
+
 static int pid_is_reader(int pid)
 {
     if (pid <= 0)
@@ -820,7 +857,9 @@ int run_daemon(void)
                 ? (mono_now - prev_loop_mono)
                 : 0;
         prev_loop_mono = mono_now;
-        const int reader_pid = reader_process_pid(&cached_reader_pid);
+        const int reader_pid = beyondstats_ui_active()
+            ? 0
+            : reader_process_pid(&cached_reader_pid);
         const int active = (reader_pid > 0);
 
         if (reader_pid != pidfd_pid) {
@@ -958,7 +997,9 @@ int run_daemon(void)
                                 (loop_boot_delta >= idle_secs) ? 1 : 0;
                         } else if (t.cur_book > 0
                                    && (cpu_delta >= READER_ACTIVITY_JIFFIES
-                                       || vcsw_delta >= READER_ACTIVITY_VCSW)
+                                       || vcsw_delta >= (gap > 2
+                                                         ? READER_WAKE_VCSW
+                                                         : READER_ACTIVITY_VCSW))
                                    && last_activity_mono > 0 && gap > 0) {
                             present += gap;
                             last_activity_mono = mono_now;
@@ -990,7 +1031,9 @@ int run_daemon(void)
                                  && vcsw_delta < READER_WAKE_VCSW);
                             const int reader_resumed =
                                 (cpu_delta >= READER_ACTIVITY_JIFFIES
-                                 || vcsw_delta >= READER_RESUME_VCSW);
+                                 || vcsw_delta >= (gap > 2
+                                                   ? READER_WAKE_VCSW
+                                                   : READER_RESUME_VCSW));
                             if (t.cur_book > 0
                                 && reader_resumed
                                 && !wake_housekeeping) {

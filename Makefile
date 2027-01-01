@@ -71,6 +71,7 @@ test: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl
 	  -DSTATS_DIR='"/tmp/bs_daemon_test"' \
 	  -DPIDFILE='"/tmp/bs_daemon_test/daemon.pid"' \
 	  -DLEGACY_PIDFILE='"/tmp/bs_daemon_test/legacy.pid"' \
+	  -DUI_ACTIVE_FILE='"/tmp/bs_daemon_test/ui.active"' \
 	  -DPROC_ROOT='"/tmp/bs_daemon_test/proc"' \
 	  -DGLOBAL_CFG_PATH='"/tmp/bs_daemon_test/global.cfg"' \
 	  -DSYSTEM_RESOURCES_DIR='"/tmp/bs_daemon_test/resources"' \

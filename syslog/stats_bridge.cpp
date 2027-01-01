@@ -117,6 +117,7 @@ StatsBridge::StatsBridge(QObject *parent) : QObject(parent)
         openError_ = lastError_;
     }
     bs_update_read_current(&update_);
+    bs_ui_set_active(1);
     if (qGuiApp && qGuiApp->primaryScreen()) {
         const QSize sz = qGuiApp->primaryScreen()->size();
         bs_lockscreen_save_screen_size(sz.width(), sz.height());
@@ -160,6 +161,7 @@ StatsBridge::StatsBridge(QObject *parent) : QObject(parent)
         connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
                 [this](Qt::ApplicationState state) {
                     if (state == Qt::ApplicationActive) {
+                        bs_ui_set_active(1);
                         bool now = isScreenInverted();
                         if (now != inverted_) {
                             inverted_ = now;
@@ -170,10 +172,13 @@ StatsBridge::StatsBridge(QObject *parent) : QObject(parent)
                             inversionTimer_->start(2000);
                         bs_telemetry_log("qt", "ui_state", nullptr,
                                          "{\"state\":\"active\",\"timers\":\"resumed\"}");
-                    } else if (inversionTimer_) {
-                        inversionTimer_->stop();
-                        bs_telemetry_log("qt", "ui_state", nullptr,
-                                         "{\"state\":\"background\",\"timers\":\"paused\"}");
+                    } else {
+                        bs_ui_set_active(0);
+                        if (inversionTimer_) {
+                            inversionTimer_->stop();
+                            bs_telemetry_log("qt", "ui_state", nullptr,
+                                             "{\"state\":\"background\",\"timers\":\"paused\"}");
+                        }
                     }
                 });
         if (qGuiApp->applicationState() == Qt::ApplicationActive)
@@ -185,6 +190,7 @@ StatsBridge::StatsBridge(QObject *parent) : QObject(parent)
 
 StatsBridge::~StatsBridge()
 {
+    bs_ui_set_active(0);
     bs_telemetry_log("qt", "ui_exit", nullptr, "{}");
     if (inversionTimer_)
         inversionTimer_->stop();
