@@ -1,0 +1,6 @@
+Release: BeyondStats-f194
+Build commit: e166535
+Version in manifest/current: f194
+Version rationale: Built from commit 194 (Fork + 194). App display name remains BeyondStats.
+Package ZIP: BeyondStats-f194.zip
+Package ZIP SHA-256: d4316e648e97a37ab9931e383d0118c820455486ffe1ab7e74ccb0d93d14d37b
