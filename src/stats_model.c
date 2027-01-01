@@ -2024,7 +2024,12 @@ int bs_load_overall(bs_context *context, bs_overall *out, bs_error *error)
     out->avg_session_min = overall.avg_session_min;
     out->pages_per_min = overall.pages_per_min;
     out->total_hours = overall.total_hours;
+    out->total_pages_turned = overall.total_pages_turned;
     out->streak_days = overall.streak_days;
+    for (int i = 0; i < 4; ++i)
+        out->rhythm_pct[i] = overall.rhythm_pct[i];
+    out->has_rhythm = overall.has_rhythm;
+    out->peak_hour_start = overall.peak_hour_start;
 
     finished_list finished;
     if (finished_books(context, 0, 0, &finished, error) != 0)

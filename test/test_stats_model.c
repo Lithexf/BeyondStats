@@ -951,6 +951,85 @@ int main(void)
         bs_context_close(local_ctx);
     }
 
+    /* Global total_pages_turned + Lifetime Rhythm (4 time-of-day buckets,
+     * Largest-Remainder sum == 100%, wraparound 23:00-01:00 peak, empty DB,
+     * and exclusion of recovered=1, future-dated, and backward-page rows). */
+    {
+        char rhythm_path[128];
+        snprintf(rhythm_path, sizeof(rhythm_path), "/tmp/bs_model_%ld_rhythm.db",
+                 (long)getpid());
+        unlink(rhythm_path);
+
+        tracker rtr;
+        assert(tracker_init(&rtr, rhythm_path, explorer_path) == 0);
+
+        /* Empty DB baseline */
+        overall_stats os;
+        assert(stats_overall(rtr.stats, &os) == 0);
+        assert(os.total_pages_turned == 0);
+        assert(os.has_rhythm == 0);
+        assert(os.peak_hour_start == -1);
+        for (int b = 0; b < 4; ++b)
+            assert(os.rhythm_pct[b] == 0);
+
+        /* Seed sessions in UTC (TZ=UTC set at top of main):
+         * - Morning 09:00..09:10:     600s, +15 pages
+         * - Afternoon 14:00..14:15:   500s, +25 pages
+         * - Afternoon 14:20..14:25:   100s, backward 50->40 (must not subtract)
+         * - Evening 19:00..19:10:     600s, +10 pages
+         * - Night 23:20..23:40:       700s, +20 pages  (hr=23)
+         * - Night 00:20..00:40:       500s, +30 pages  (hr=0 -> pair 23+0 = 1200s peak!)
+         * - recovered=1 at 10:05:     9000s, +999 pages (must be excluded)
+         * - Future date at +5 days:   9000s, +888 pages (must be excluded)
+         * Valid total_pages_turned = 15 + 25 + 10 + 20 + 30 = 100.
+         * Valid rhythm seconds = 600 + 600 + 600 + 1200 = 3000:
+         *   Morning=20%, Afternoon=20%, Evening=20%, Night=40%. */
+        sql(rtr.stats,
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,"
+            " pages_start,pages_end,recovered) VALUES"
+            " (1,strftime('%s','2024-05-01 09:00:00'),strftime('%s','2024-05-01 09:10:00'),600,10,25,0),"
+            " (1,strftime('%s','2024-05-01 14:00:00'),strftime('%s','2024-05-01 14:15:00'),500,25,50,0),"
+            " (1,strftime('%s','2024-05-01 14:20:00'),strftime('%s','2024-05-01 14:25:00'),100,50,40,0),"
+            " (2,strftime('%s','2024-05-02 19:00:00'),strftime('%s','2024-05-02 19:10:00'),600,1,11,0),"
+            " (2,strftime('%s','2024-05-02 23:20:00'),strftime('%s','2024-05-02 23:40:00'),700,11,31,0),"
+            " (2,strftime('%s','2024-05-03 00:20:00'),strftime('%s','2024-05-03 00:40:00'),500,31,61,0),"
+            " (1,strftime('%s','2024-05-03 10:05:00'),strftime('%s','2024-05-03 10:35:00'),9000,1,1000,1),"
+            " (1,strftime('%s','now','+5 days'),strftime('%s','now','+5 days'),9000,1,889,0);");
+
+        bs_context *rctx = NULL;
+        assert(bs_context_open(&rctx, rhythm_path, explorer_path, &error) == 0);
+        bs_overall rov;
+        assert(bs_load_overall(rctx, &rov, &error) == 0);
+        assert(rov.total_pages_turned == 100);
+        assert(rov.has_rhythm == 1);
+        assert(rov.rhythm_pct[0] == 20);
+        assert(rov.rhythm_pct[1] == 20);
+        assert(rov.rhythm_pct[2] == 20);
+        assert(rov.rhythm_pct[3] == 40);
+        assert(rov.rhythm_pct[0] + rov.rhythm_pct[1]
+               + rov.rhythm_pct[2] + rov.rhythm_pct[3] == 100);
+        assert(rov.peak_hour_start == 23);
+
+        /* Largest-Remainder rounding check: 3 equal buckets (1/3 each -> 34+33+33 = 100) */
+        sql(rtr.stats, "DELETE FROM sessions");
+        sql(rtr.stats,
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,"
+            " pages_start,pages_end,recovered) VALUES"
+            " (1,strftime('%s','2024-05-01 08:00:00'),strftime('%s','2024-05-01 08:10:00'),100,1,5,0),"
+            " (1,strftime('%s','2024-05-01 13:00:00'),strftime('%s','2024-05-01 13:10:00'),100,5,10,0),"
+            " (1,strftime('%s','2024-05-01 20:00:00'),strftime('%s','2024-05-01 20:10:00'),100,10,20,0);");
+        assert(bs_load_overall(rctx, &rov, &error) == 0);
+        assert(rov.total_pages_turned == 19);
+        assert(rov.has_rhythm == 1);
+        assert(rov.rhythm_pct[0] + rov.rhythm_pct[1]
+               + rov.rhythm_pct[2] + rov.rhythm_pct[3] == 100);
+        assert(rov.rhythm_pct[3] == 0);
+
+        bs_context_close(rctx);
+        tracker_close(&rtr);
+        unlink(rhythm_path);
+    }
+
     bs_context_close(context);
     unlink("/tmp/bs_model_cache/covers/aa.png");
     unlink("/tmp/bs_model_cache/covers/dd.png");

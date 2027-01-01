@@ -648,6 +648,26 @@ static void draw_metric_column(int x, int y, int width,
 }
 
 static void draw_card_frame(int x, int y, int w, int h);
+static void draw_thin_card_frame(int x, int y, int w, int h,
+                                 int rad, int border_color);
+
+static void format_pages(int64_t pages, char out[32])
+{
+    if (pages < 0)
+        pages = 0;
+    char raw[24];
+    snprintf(raw, sizeof(raw), "%lld", (long long)pages);
+    size_t len = strlen(raw);
+    size_t pos = 0;
+    for (size_t i = 0; i < len && pos + 4 < 32; ++i) {
+        if (i > 0 && (len - i) % 3 == 0)
+            out[pos++] = ',';
+        out[pos++] = raw[i];
+    }
+    out[pos++] = ' ';
+    out[pos++] = 'p';
+    out[pos] = '\0';
+}
 
 static void draw_overview(void)
 {
@@ -753,7 +773,7 @@ static void draw_overview(void)
         separator(first_separator);
         int card_y = first_separator + dp(12);
         int card_pad_x = dp(14);
-        int card_pad_y = dp(14);
+        int card_pad_y = dp(16);
         int inner_w = imax(dp(120), content_w - card_pad_x * 2);
         int col_w = inner_w / 3;
         const char *m_labels[3] = {
@@ -769,46 +789,51 @@ static void draw_overview(void)
         else
             snprintf(m_vals[2], sizeof(m_vals[2]), "%s", "—");
 
-        int max_lbl_h = dp(20);
+        int val_h = dp(34);
+        int gap_vl = dp(4);
+        int col_lbl_h[3];
+        int max_lbl_h = dp(18);
         set_font(app.small, 0x888888);
         for (int m = 0; m < 3; ++m) {
             int h = TextRectHeight(col_w - dp(8), m_labels[m],
                                    ALIGN_LEFT | VALIGN_TOP);
-            if (h > max_lbl_h)
-                max_lbl_h = h;
+            col_lbl_h[m] = imax(dp(18), imin(h, dp(44)));
+            if (col_lbl_h[m] > max_lbl_h)
+                max_lbl_h = col_lbl_h[m];
         }
-        max_lbl_h = imin(max_lbl_h, dp(44));
-        int card_h = card_pad_y * 2 + dp(40) + max_lbl_h;
+        int card_h = card_pad_y * 2 + val_h + gap_vl + max_lbl_h;
         draw_card_frame(margin, card_y, content_w, card_h);
 
-        int metrics_top = card_y + card_pad_y;
         for (int m = 0; m < 3; ++m) {
             int mx = margin + card_pad_x + m * col_w;
+            int col_h = val_h + gap_vl + col_lbl_h[m];
+            int my = card_y + (card_h - col_h) / 2;
             set_font(app.metric, BLACK);
-            text(mx, metrics_top, col_w - dp(8), dp(36), m_vals[m],
-                 ALIGN_LEFT | VALIGN_TOP | DOTS);
+            text(mx, my, col_w - dp(8), val_h, m_vals[m],
+                 ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
             set_font(app.small, 0x888888);
-            text(mx, metrics_top + dp(40), col_w - dp(8), max_lbl_h,
+            text(mx, my + val_h + gap_vl, col_w - dp(8), col_lbl_h[m],
                  m_labels[m], ALIGN_LEFT | VALIGN_TOP);
         }
         second_separator = card_y + card_h + dp(12);
     }
     separator(second_separator);
 
-    /* Bottom dual-card row: Left = ALL BOOKS triangle card, Right = empty card */
+    set_font(app.tiny, 0x888888);
+    text(margin, second_separator + dp(6), content_w, dp(18),
+         "ALL BOOKS", ALIGN_LEFT | VALIGN_MIDDLE);
+
+    /* Bottom dual-card row: Left = ALL BOOKS triangle card,
+     * Right = Pages turned & Lifetime Rhythm */
     int card_gap = dp(16);
     int card_w = imax(dp(120), (content_w - card_gap) / 2);
     int l_card_x = margin;
     int r_card_x = margin + content_w - card_w;
-    int b_card_y = second_separator + dp(14);
-    int b_card_h = imax(dp(224), app.content_height - b_card_y - dp(16));
+    int b_card_y = second_separator + dp(28);
+    int b_card_h = imax(dp(256), app.content_height - b_card_y - dp(16));
 
     draw_card_frame(l_card_x, b_card_y, card_w, b_card_h);
     draw_card_frame(r_card_x, b_card_y, card_w, b_card_h);
-
-    set_font(app.tiny, 0x888888);
-    text(l_card_x + dp(14), b_card_y + dp(12), card_w - dp(28), dp(20),
-         "ALL BOOKS", ALIGN_LEFT | VALIGN_MIDDLE);
 
     int inner_x = l_card_x + dp(12);
     int inner_w = imax(dp(80), card_w - dp(24));
@@ -819,8 +844,8 @@ static void draw_overview(void)
     int bot_row_h = dp(36) + dp(2) + dp(20);
     int tri_gap = dp(14);
     int tri_h = top_row_h + tri_gap + bot_row_h;
-    int body_top = b_card_y + dp(36);
-    int body_h = imax(tri_h, b_card_h - dp(48));
+    int body_top = b_card_y + dp(12);
+    int body_h = imax(tri_h, b_card_h - dp(24));
     int tri_y = body_top + imax(0, (body_h - tri_h) / 2);
 
     /* Top-left vertex: compact circular progress ring */
@@ -842,10 +867,11 @@ static void draw_overview(void)
     text(inner_x, donut_y + donut_size + dp(4), half_w, dp(34),
          "of your books finished", ALIGN_CENTER | VALIGN_TOP);
 
-    /* Top-right vertex: Books finished */
+    /* Top-right vertex: Books finished / total books in storage */
     int tr_x = inner_x + half_w + half_gap;
-    snprintf(value, sizeof(value), "%d", app.overall.books_finished);
-    set_font(app.metric, BLACK);
+    snprintf(value, sizeof(value), "%d / %d",
+             app.overall.books_finished, app.overall.books_total);
+    set_font(strlen(value) > 7 ? app.heading : app.metric, BLACK);
     text(tr_x, tri_y, half_w, donut_size, value,
          ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
     set_font(app.tiny, 0x888888);
@@ -861,6 +887,95 @@ static void draw_overview(void)
     set_font(app.tiny, 0x888888);
     text(inner_x, bot_y + dp(38), inner_w, dp(20),
          "Lifetime reading", ALIGN_CENTER | VALIGN_TOP);
+
+    /* ==================== RIGHT CARD: PAGES TURNED & LIFETIME RHYTHM ==================== */
+    int r_pad = dp(12);
+    int r_in_x = r_card_x + r_pad;
+    int r_in_w = imax(dp(80), card_w - r_pad * 2);
+
+    /* Top inner mini-card: global total pages turned */
+    int mini_y = b_card_y + r_pad;
+    int mini_h = dp(64);
+    draw_thin_card_frame(r_in_x, mini_y, r_in_w, mini_h, dp(8), 0xaaaaaa);
+    char pages_str[32];
+    format_pages(app.overall.total_pages_turned, pages_str);
+    set_font(strlen(pages_str) > 8 ? app.heading : app.metric, BLACK);
+    text(r_in_x + dp(6), mini_y + dp(6), r_in_w - dp(12), dp(34),
+         pages_str, ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
+    set_font(app.tiny, 0x888888);
+    text(r_in_x + dp(6), mini_y + dp(40), r_in_w - dp(12), dp(18),
+         "Pages turned", ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
+
+    /* Bottom inner sub-card: WHEN YOU READ */
+    int sub_y = mini_y + mini_h + dp(10);
+    int sub_h = imax(dp(166), b_card_y + b_card_h - r_pad - sub_y);
+    draw_thin_card_frame(r_in_x, sub_y, r_in_w, sub_h, dp(8), 0xd0d0d0);
+
+    set_font(app.tiny, 0x888888);
+    text(r_in_x + dp(10), sub_y + dp(7), r_in_w - dp(20), dp(18),
+         "WHEN YOU READ", ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+
+    int has_rhythm = app.overall.has_rhythm != 0;
+    int max_pct = 0;
+    for (int r = 0; r < 4; ++r) {
+        if (app.overall.rhythm_pct[r] > max_pct)
+            max_pct = app.overall.rhythm_pct[r];
+    }
+
+    static const char *const r_labels[4] = {
+        "Morning \xc2\xb7 06\xe2\x80\x9312",
+        "Afternoon \xc2\xb7 12\xe2\x80\x9318",
+        "Evening \xc2\xb7 18\xe2\x80\x9322",
+        "Night \xc2\xb7 22\xe2\x80\x9306"
+    };
+    int bars_top = sub_y + dp(28);
+    int bars_bottom = sub_y + sub_h - dp(28);
+    int slot_h = imax(dp(22), (bars_bottom - bars_top) / 4);
+    int row_x = r_in_x + dp(10);
+    int row_w = imax(dp(40), r_in_w - dp(20));
+    int lbl_h = dp(15);
+    int bar_h = imax(2, dp(6));
+    int gap_lb = dp(3);
+    int row_h = lbl_h + gap_lb + bar_h;
+    int pct_w = dp(36);
+    for (int r = 0; r < 4; ++r) {
+        int ry = bars_top + r * slot_h + imax(0, (slot_h - row_h) / 2);
+        int pct = has_rhythm ? imax(0, imin(100, app.overall.rhythm_pct[r])) : 0;
+        int is_peak = has_rhythm && pct > 0 && pct == max_pct;
+
+        set_font(app.tiny, is_peak ? BLACK : 0x777777);
+        text(row_x, ry, imax(dp(20), row_w - pct_w - dp(4)), lbl_h,
+             r_labels[r], ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+
+        char pct_str[16];
+        if (has_rhythm)
+            snprintf(pct_str, sizeof(pct_str), "%d%%", pct);
+        else
+            snprintf(pct_str, sizeof(pct_str), "\xe2\x80\x94");
+        set_font(app.tiny, is_peak ? BLACK : 0x888888);
+        text(row_x + row_w - pct_w, ry, pct_w, lbl_h,
+             pct_str, ALIGN_RIGHT | VALIGN_MIDDLE);
+
+        int by = ry + lbl_h + gap_lb;
+        fill_round_rect(row_x, by, row_w, bar_h, bar_h / 2, 0xe0e0e0);
+        if (has_rhythm && pct > 0) {
+            int fw = row_w * pct / 100;
+            fw = imin(row_w, imax(fw, bar_h));
+            fill_round_rect(row_x, by, fw, bar_h, bar_h / 2, BLACK);
+        }
+    }
+
+    if (has_rhythm && app.overall.peak_hour_start >= 0) {
+        int h0 = app.overall.peak_hour_start % 24;
+        int h1 = (h0 + 2) % 24;
+        snprintf(value, sizeof(value), "Peak: %02d:00 \xe2\x80\x93 %02d:00", h0, h1);
+        set_font(app.tiny, BLACK);
+    } else {
+        snprintf(value, sizeof(value), "No reading data yet");
+        set_font(app.tiny, 0x888888);
+    }
+    text(r_in_x + dp(8), sub_y + sub_h - dp(24), r_in_w - dp(16), dp(18),
+         value, ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
 }
 
 static void format_hours(int64_t seconds, char out[32])
@@ -1038,6 +1153,15 @@ static void draw_card_frame(int x, int y, int w, int h)
     int border = imax(2, dp(2));
     int rad = dp(12);
     fill_round_rect(x, y, w, h, rad, BLACK);
+    fill_round_rect(x + border, y + border, w - border * 2, h - border * 2,
+                    imax(1, rad - border), WHITE);
+}
+
+static void draw_thin_card_frame(int x, int y, int w, int h,
+                                 int rad, int border_color)
+{
+    int border = imax(1, dp(1));
+    fill_round_rect(x, y, w, h, rad, border_color);
     fill_round_rect(x + border, y + border, w - border * 2, h - border * 2,
                     imax(1, rad - border), WHITE);
 }

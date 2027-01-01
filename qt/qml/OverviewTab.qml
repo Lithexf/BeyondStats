@@ -12,6 +12,30 @@ Item {
     property string errorMessage: stats.lastError
     readonly property bool hasError: errorMessage !== "" || stats.lastError !== ""
 
+    function fmtPages(n) {
+        var v = Math.max(0, Math.floor(Number(n) || 0));
+        return v.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",") + " p";
+    }
+
+    function fmtPeakWindow(hasRhythm, startHour) {
+        if (!hasRhythm || startHour === undefined || startHour === null || Number(startHour) < 0)
+            return "No reading data yet";
+        var h0 = ((Math.floor(Number(startHour)) % 24) + 24) % 24;
+        var h1 = (h0 + 2) % 24;
+        var p0 = (h0 < 10 ? "0" : "") + h0;
+        var p1 = (h1 < 10 ? "0" : "") + h1;
+        return "Peak: " + p0 + ":00 \u2013 " + p1 + ":00";
+    }
+
+    function rhythmMaxPct() {
+        return Math.max(
+            Number(ov.rhythmMorning) || 0,
+            Number(ov.rhythmAfternoon) || 0,
+            Number(ov.rhythmEvening) || 0,
+            Number(ov.rhythmNight) || 0
+        );
+    }
+
     function refresh() {
         var o = stats.overall();
         var err = stats.lastError;
@@ -264,7 +288,7 @@ Item {
             Rectangle {
                 visible: tab.book.ok === true
                 width: parent.width
-                height: keyStatRow.implicitHeight + Global.dp(28)
+                height: keyStatRow.height + Global.dp(32)
                 radius: Global.dp(12)
                 color: GlobalValues.defaultBackgroundColor
                 border.width: Math.max(1, Global.dp(2))
@@ -277,7 +301,7 @@ Item {
                     anchors.leftMargin: Global.dp(14)
                     anchors.rightMargin: Global.dp(14)
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -Global.dp(1)
+                    anchors.verticalCenterOffset: Global.dp(2)
 
                     Repeater {
                         model: [
@@ -293,6 +317,7 @@ Item {
                         Column {
                             required property var modelData
                             width: parent.width / 3
+                            y: Math.round((parent.height - height) / 2)
                             spacing: Global.dp(4)
 
                             StyledText {
@@ -315,60 +340,66 @@ Item {
                 }
             }
 
-            // Second straight separator line
-            Rectangle {
+            // Second straight separator line + ALL BOOKS header + bottom dual-card row
+            Column {
+                id: allBooksSection
                 width: parent.width
-                height: GlobalValues.defaultSolidSeparatorThickness
-                color: GlobalValues.defaultBorderColor
-            }
+                spacing: 0
 
-            // Bottom dual-card row: Left = ALL BOOKS triangle card, Right = empty card
-            Item {
-                id: bottomCardsRow
-                width: parent.width
-                readonly property real cardGap: Global.dp(16)
-                readonly property real cardW: Math.max(
-                    Global.dp(120), Math.floor((width - cardGap) / 2))
-                readonly property real minCardH: Math.max(
-                    Global.dp(224), allBooksBody.implicitHeight + Global.dp(46))
-                readonly property real availH: overviewFlick.height - overviewColumn.y - y - Global.dp(16)
-                height: Math.max(minCardH, availH)
-
-                // ==================== LEFT CARD: ALL BOOKS (TRIANGLE) ====================
                 Rectangle {
-                    id: allBooksCard
-                    x: 0
-                    y: 0
-                    width: bottomCardsRow.cardW
-                    height: bottomCardsRow.height
-                    radius: Global.dp(12)
-                    color: GlobalValues.defaultBackgroundColor
-                    border.width: Math.max(1, Global.dp(2))
-                    border.color: GlobalValues.defaultTextColor
+                    width: parent.width
+                    height: GlobalValues.defaultSolidSeparatorThickness
+                    color: GlobalValues.defaultBorderColor
+                }
 
-                    StyledText {
-                        id: allBooksTitle
-                        anchors.top: parent.top
-                        anchors.topMargin: Global.dp(12)
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: Global.dp(14)
-                        anchors.rightMargin: Global.dp(14)
-                        styledFont: FontStyles.Caption1
-                        color: GlobalValues.defaultDisabledTextColor
-                        text: "ALL BOOKS"
-                    }
+                Item { width: 1; height: Global.dp(6) }
 
-                    // Triangle layout: 2 stats on top row, 1 stat centered below
-                    Column {
-                        id: allBooksBody
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: Global.dp(12)
-                        anchors.rightMargin: Global.dp(12)
-                        y: (allBooksTitle.y + allBooksTitle.implicitHeight + Global.dp(6))
-                           + Math.max(0, (parent.height - (allBooksTitle.y + allBooksTitle.implicitHeight + Global.dp(6)) - Global.dp(12) - height) / 2)
-                        spacing: Global.dp(14)
+                StyledText {
+                    id: allBooksTitle
+                    width: parent.width
+                    styledFont: FontStyles.Caption1
+                    color: GlobalValues.defaultDisabledTextColor
+                    text: "ALL BOOKS"
+                }
+
+                Item { width: 1; height: Global.dp(6) }
+
+                // Bottom dual-card row: Left = ALL BOOKS triangle card, Right = Pages turned & Lifetime Rhythm
+                Item {
+                    id: bottomCardsRow
+                    width: parent.width
+                    readonly property real cardGap: Global.dp(16)
+                    readonly property real cardW: Math.max(
+                        Global.dp(120), Math.floor((width - cardGap) / 2))
+                    readonly property real minCardH: Math.max(
+                        Global.dp(256),
+                        allBooksBody.implicitHeight + Global.dp(28),
+                        rhythmMiniCard.height + Global.dp(170) + Global.dp(34))
+                    readonly property real availH:
+                        overviewFlick.height - overviewColumn.y - allBooksSection.y - y - Global.dp(16)
+                    height: Math.max(minCardH, availH)
+
+                    // ==================== LEFT CARD: ALL BOOKS (TRIANGLE) ====================
+                    Rectangle {
+                        id: allBooksCard
+                        x: 0
+                        y: 0
+                        width: bottomCardsRow.cardW
+                        height: bottomCardsRow.height
+                        radius: Global.dp(12)
+                        color: GlobalValues.defaultBackgroundColor
+                        border.width: Math.max(1, Global.dp(2))
+                        border.color: GlobalValues.defaultTextColor
+
+                        // Triangle layout: 2 stats on top row, 1 stat centered below
+                        Column {
+                            id: allBooksBody
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: Global.dp(12)
+                            anchors.rightMargin: Global.dp(12)
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: Global.dp(14)
 
                         // Top two triangle vertices: Donut (%) + Books finished
                         Row {
@@ -446,10 +477,14 @@ Item {
                                         anchors.centerIn: parent
                                         width: parent.width
                                         horizontalAlignment: Text.AlignHCenter
-                                        styledFont: FontStyles.Heading2
+                                        readonly property string ratioText:
+                                            (tab.ov.booksFinished || 0) + " / " + (tab.ov.booksTotal || 0)
+                                        styledFont: ratioText.length > 7
+                                                    ? FontStyles.Heading3
+                                                    : FontStyles.Heading2
                                         color: GlobalValues.defaultTextColor
                                         elide: Text.ElideRight
-                                        text: (tab.ov.booksFinished || 0) + ""
+                                        text: ratioText
                                     }
                                 }
 
@@ -490,8 +525,9 @@ Item {
                     }
                 }
 
-                // ==================== RIGHT CARD: RESERVED EMPTY CARD ====================
+                // ==================== RIGHT CARD: PAGES TURNED & LIFETIME RHYTHM ====================
                 Rectangle {
+                    id: rhythmCard
                     x: bottomCardsRow.width - bottomCardsRow.cardW
                     y: 0
                     width: bottomCardsRow.cardW
@@ -500,7 +536,183 @@ Item {
                     color: GlobalValues.defaultBackgroundColor
                     border.width: Math.max(1, Global.dp(2))
                     border.color: GlobalValues.defaultTextColor
+
+                    readonly property real pad: Global.dp(12)
+                    readonly property real innerW: Math.max(Global.dp(80), width - pad * 2)
+
+                    // Top inner mini-card: Global total pages turned
+                    Rectangle {
+                        id: rhythmMiniCard
+                        x: rhythmCard.pad
+                        y: rhythmCard.pad
+                        width: rhythmCard.innerW
+                        height: pagesCol.implicitHeight + Global.dp(14)
+                        radius: Global.dp(8)
+                        color: GlobalValues.defaultBackgroundColor
+                        border.width: Math.max(1, Global.dp(1))
+                        border.color: "#aaaaaa"
+
+                        Column {
+                            id: pagesCol
+                            anchors.centerIn: parent
+                            width: parent.width - Global.dp(12)
+                            spacing: Global.dp(1)
+
+                            StyledText {
+                                readonly property string pagesStr: tab.fmtPages(tab.ov.totalPagesTurned)
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                styledFont: pagesStr.length > 8
+                                            ? FontStyles.Heading3
+                                            : FontStyles.Heading2
+                                color: GlobalValues.defaultTextColor
+                                elide: Text.ElideRight
+                                text: pagesStr
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                styledFont: FontStyles.BodyXS
+                                color: GlobalValues.defaultDisabledTextColor
+                                text: "Pages turned"
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+
+                    // Bottom inner sub-card: WHEN YOU READ (4-bucket time-of-day rhythm)
+                    Rectangle {
+                        id: rhythmSubCard
+                        x: rhythmCard.pad
+                        y: rhythmMiniCard.y + rhythmMiniCard.height + Global.dp(10)
+                        width: rhythmCard.innerW
+                        height: Math.max(Global.dp(166), parent.height - y - rhythmCard.pad)
+                        radius: Global.dp(8)
+                        color: GlobalValues.defaultBackgroundColor
+                        border.width: Math.max(1, Global.dp(1))
+                        border.color: "#d0d0d0"
+
+                        StyledText {
+                            id: rhythmHeader
+                            anchors.top: parent.top
+                            anchors.topMargin: Global.dp(7)
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: Global.dp(10)
+                            anchors.rightMargin: Global.dp(10)
+                            styledFont: FontStyles.Caption1
+                            color: GlobalValues.defaultDisabledTextColor
+                            text: "WHEN YOU READ"
+                            elide: Text.ElideRight
+                        }
+
+                        Item {
+                            id: rhythmBarsArea
+                            anchors.top: rhythmHeader.bottom
+                            anchors.topMargin: Global.dp(5)
+                            anchors.bottom: rhythmFooter.top
+                            anchors.bottomMargin: Global.dp(5)
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: Global.dp(10)
+                            anchors.rightMargin: Global.dp(10)
+
+                            readonly property real slotH: height / 4
+
+                            Repeater {
+                                model: [
+                                    { label: "Morning \u00b7 06\u201312",   pct: Number(tab.ov.rhythmMorning) || 0 },
+                                    { label: "Afternoon \u00b7 12\u201318", pct: Number(tab.ov.rhythmAfternoon) || 0 },
+                                    { label: "Evening \u00b7 18\u201322",   pct: Number(tab.ov.rhythmEvening) || 0 },
+                                    { label: "Night \u00b7 22\u201306",     pct: Number(tab.ov.rhythmNight) || 0 }
+                                ]
+
+                                Item {
+                                    required property int index
+                                    required property var modelData
+                                    readonly property int pct: Math.max(0, Math.min(100, modelData.pct))
+                                    readonly property bool hasData: tab.ov.hasRhythm === true
+                                    readonly property bool isPeak: hasData && pct > 0 && pct === tab.rhythmMaxPct()
+
+                                    x: 0
+                                    y: Math.round(index * rhythmBarsArea.slotH)
+                                    width: rhythmBarsArea.width
+                                    height: Math.max(Global.dp(22), Math.floor(rhythmBarsArea.slotH))
+
+                                    Column {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width
+                                        spacing: Global.dp(3)
+
+                                        Item {
+                                            width: parent.width
+                                            height: rowLbl.implicitHeight
+
+                                            StyledText {
+                                                id: rowLbl
+                                                anchors.left: parent.left
+                                                anchors.right: rowPct.left
+                                                anchors.rightMargin: Global.dp(4)
+                                                styledFont: FontStyles.BodyXS
+                                                color: isPeak
+                                                       ? GlobalValues.defaultTextColor
+                                                       : GlobalValues.defaultDisabledTextColor
+                                                text: modelData.label
+                                                elide: Text.ElideRight
+                                            }
+
+                                            StyledText {
+                                                id: rowPct
+                                                anchors.right: parent.right
+                                                styledFont: FontStyles.BodyXS
+                                                color: isPeak
+                                                       ? GlobalValues.defaultTextColor
+                                                       : GlobalValues.defaultDisabledTextColor
+                                                text: hasData ? (pct + "%") : "\u2014"
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            width: parent.width
+                                            height: Math.max(2, Global.dp(6))
+                                            radius: height / 2
+                                            color: "#e0e0e0"
+
+                                            Rectangle {
+                                                visible: hasData && pct > 0
+                                                width: Math.min(parent.width,
+                                                                Math.max(parent.height,
+                                                                         Math.round(parent.width * pct / 100)))
+                                                height: parent.height
+                                                radius: height / 2
+                                                color: GlobalValues.defaultTextColor
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        StyledText {
+                            id: rhythmFooter
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: Global.dp(7)
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: Global.dp(8)
+                            anchors.rightMargin: Global.dp(8)
+                            horizontalAlignment: Text.AlignHCenter
+                            styledFont: FontStyles.BodyXS
+                            color: tab.ov.hasRhythm === true
+                                   ? GlobalValues.defaultTextColor
+                                   : GlobalValues.defaultDisabledTextColor
+                            text: tab.fmtPeakWindow(tab.ov.hasRhythm === true, tab.ov.peakHourStart)
+                            elide: Text.ElideRight
+                        }
+                    }
                 }
+            }
             }
         }
     }

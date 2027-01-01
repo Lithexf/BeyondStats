@@ -586,10 +586,17 @@ QVariantMap StatsBridge::overall()
     out[QStringLiteral("avgSessionMin")] = stats.avg_session_min;
     out[QStringLiteral("pagesPerMin")] = stats.pages_per_min;
     out[QStringLiteral("totalHours")] = stats.total_hours;
+    out[QStringLiteral("totalPagesTurned")] = static_cast<qlonglong>(stats.total_pages_turned);
     out[QStringLiteral("booksTotal")] = stats.books_total;
     out[QStringLiteral("booksFinished")] = stats.books_finished;
     out[QStringLiteral("finishedFrac")] = stats.finished_fraction;
     out[QStringLiteral("streakDays")] = stats.streak_days;
+    out[QStringLiteral("hasRhythm")] = stats.has_rhythm != 0;
+    out[QStringLiteral("rhythmMorning")] = stats.rhythm_pct[0];
+    out[QStringLiteral("rhythmAfternoon")] = stats.rhythm_pct[1];
+    out[QStringLiteral("rhythmEvening")] = stats.rhythm_pct[2];
+    out[QStringLiteral("rhythmNight")] = stats.rhythm_pct[3];
+    out[QStringLiteral("peakHourStart")] = stats.peak_hour_start;
     return out;
 }
 

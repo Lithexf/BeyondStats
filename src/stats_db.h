@@ -14,11 +14,15 @@
 
 typedef struct {
     double total_hours;
+    int64_t total_pages_turned;
     int session_count;
     double avg_session_min;
-    double pages_per_min;      /* nur aus Sessions mit bekannten Seiten */
+    double pages_per_min;      /* only from sessions with known pages */
     int streak_days;
     int today_secs;
+    int rhythm_pct[4];         /* 0=06-12, 1=12-18, 2=18-22, 3=22-06 (sum 100) */
+    int has_rhythm;
+    int peak_hour_start;       /* 0..23 start of peak 2h window, or -1 if none */
 } overall_stats;
 
 int stats_overall(sqlite3 *db, overall_stats *o);

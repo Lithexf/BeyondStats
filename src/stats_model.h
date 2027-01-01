@@ -33,10 +33,14 @@ typedef struct {
     double avg_session_min;
     double pages_per_min;
     double total_hours;
+    int64_t total_pages_turned;
     int books_total;
     int books_finished;
     double finished_fraction;
     int streak_days;
+    int rhythm_pct[4];     /* 0=06-12, 1=12-18, 2=18-22, 3=22-06 */
+    int has_rhythm;
+    int peak_hour_start;   /* 0..23 or -1 if none */
 } bs_overall;
 
 typedef struct {

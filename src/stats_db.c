@@ -94,12 +94,20 @@ int stats_overall(sqlite3 *db, overall_stats *o)
     if (!o)
         return -1;
     memset(o, 0, sizeof(*o));
+    o->peak_hour_start = -1;
     if (!db)
         return -1;
     o->total_hours = q_double(db,
         "SELECT SUM(active_seconds)/3600.0 FROM sessions"
         " WHERE recovered = 0"
         " AND date(end_time,'unixepoch','localtime') <= date('now','localtime')");
+    o->total_pages_turned = (int64_t)q_double(db,
+        "SELECT IFNULL(SUM(pages_end - pages_start),0) FROM sessions"
+        " WHERE recovered = 0 AND active_seconds > 0"
+        " AND pages_start IS NOT NULL AND pages_end > pages_start"
+        " AND date(end_time,'unixepoch','localtime') <= date('now','localtime')");
+    if (o->total_pages_turned < 0)
+        o->total_pages_turned = 0;
     /* recovered = 1 is a wall-clock estimate, not measured reading: exclude it
      * and future-dated rows from totals and derived metrics.
      * Re-merge rows within SESSION_MERGE_GAP_SECONDS (midnight splits and brief
@@ -171,6 +179,82 @@ int stats_overall(sqlite3 *db, overall_stats *o)
                 expect = day;
             }
             o->streak_days = streak;
+        }
+    }
+    sqlite3_finalize(st);
+
+    /* Lifetime time-of-day rhythm across all tracked sessions:
+     * 4 buckets (Morning 06-12, Afternoon 12-18, Evening 18-22, Night 22-06)
+     * plus peak rolling 2-hour window [h .. (h+2)%24]. */
+    st = NULL;
+    const char *rhythm_sql =
+        "SELECT CAST(strftime('%H',"
+        "   CASE WHEN start_time > 0 AND end_time >= start_time"
+        "        THEN (start_time + end_time) / 2"
+        "        ELSE end_time END,"
+        "   'unixepoch','localtime') AS INTEGER) AS hr,"
+        "   SUM(active_seconds)"
+        " FROM sessions"
+        " WHERE recovered = 0 AND active_seconds > 0"
+        "   AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
+        " GROUP BY hr";
+    if (sqlite3_prepare_v2(db, rhythm_sql, -1, &st, NULL) == SQLITE_OK) {
+        int64_t hrs[24];
+        memset(hrs, 0, sizeof(hrs));
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            if (sqlite3_column_type(st, 0) == SQLITE_NULL)
+                continue;
+            int hr = sqlite3_column_int(st, 0);
+            int64_t secs = sqlite3_column_int64(st, 1);
+            if (hr >= 0 && hr < 24 && secs > 0)
+                hrs[hr] += secs;
+        }
+        int64_t buckets[4] = {0, 0, 0, 0};
+        for (int h = 0; h < 24; ++h) {
+            if (h >= 6 && h < 12)
+                buckets[0] += hrs[h];
+            else if (h >= 12 && h < 18)
+                buckets[1] += hrs[h];
+            else if (h >= 18 && h < 22)
+                buckets[2] += hrs[h];
+            else
+                buckets[3] += hrs[h];
+        }
+        int64_t total_rhythm = buckets[0] + buckets[1] + buckets[2] + buckets[3];
+        if (total_rhythm > 0) {
+            o->has_rhythm = 1;
+            int pct[4];
+            double rem[4];
+            int sum_pct = 0;
+            for (int b = 0; b < 4; ++b) {
+                double exact = (double)buckets[b] * 100.0 / (double)total_rhythm;
+                pct[b] = (int)exact;
+                rem[b] = exact - (double)pct[b];
+                sum_pct += pct[b];
+            }
+            while (sum_pct < 100) {
+                int best = 0;
+                for (int b = 1; b < 4; ++b) {
+                    if (rem[b] > rem[best])
+                        best = b;
+                }
+                pct[best]++;
+                rem[best] = -1.0;
+                sum_pct++;
+            }
+            for (int b = 0; b < 4; ++b)
+                o->rhythm_pct[b] = pct[b];
+
+            int best_h = 0;
+            int64_t best_pair = -1;
+            for (int h = 0; h < 24; ++h) {
+                int64_t pair = hrs[h] + hrs[(h + 1) % 24];
+                if (pair > best_pair) {
+                    best_pair = pair;
+                    best_h = h;
+                }
+            }
+            o->peak_hour_start = best_h;
         }
     }
     sqlite3_finalize(st);
