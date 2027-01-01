@@ -647,6 +647,8 @@ static void draw_metric_column(int x, int y, int width,
          ALIGN_LEFT | VALIGN_TOP);
 }
 
+static void draw_card_frame(int x, int y, int w, int h);
+
 static void draw_overview(void)
 {
     int margin = dp(28);
@@ -743,14 +745,17 @@ static void draw_overview(void)
         section_bottom = dots_y + dot_r * 2;
     }
 
-    int column_w = (app.width - margin * 2) / 3;
+    int content_w = imax(dp(200), app.width - margin * 2);
     char value[64];
     int second_separator = section_bottom + dp(14);
     if (cur && cur->ok) {
         int first_separator = section_bottom + dp(14);
         separator(first_separator);
-        int band_pad = dp(18);
-        int metrics_top = first_separator + band_pad;
+        int card_y = first_separator + dp(12);
+        int card_pad_x = dp(14);
+        int card_pad_y = dp(14);
+        int inner_w = imax(dp(120), content_w - card_pad_x * 2);
+        int col_w = inner_w / 3;
         const char *m_labels[3] = {
             "Read Today",
             "Avg. Min. / Session",
@@ -767,56 +772,95 @@ static void draw_overview(void)
         int max_lbl_h = dp(20);
         set_font(app.small, 0x888888);
         for (int m = 0; m < 3; ++m) {
-            int h = TextRectHeight(column_w - dp(8), m_labels[m],
+            int h = TextRectHeight(col_w - dp(8), m_labels[m],
                                    ALIGN_LEFT | VALIGN_TOP);
             if (h > max_lbl_h)
                 max_lbl_h = h;
         }
         max_lbl_h = imin(max_lbl_h, dp(44));
+        int card_h = card_pad_y * 2 + dp(40) + max_lbl_h;
+        draw_card_frame(margin, card_y, content_w, card_h);
+
+        int metrics_top = card_y + card_pad_y;
         for (int m = 0; m < 3; ++m) {
-            int mx = margin + m * column_w;
+            int mx = margin + card_pad_x + m * col_w;
             set_font(app.metric, BLACK);
-            text(mx, metrics_top, column_w - dp(8), dp(36), m_vals[m],
+            text(mx, metrics_top, col_w - dp(8), dp(36), m_vals[m],
                  ALIGN_LEFT | VALIGN_TOP | DOTS);
             set_font(app.small, 0x888888);
-            text(mx, metrics_top + dp(40), column_w - dp(8), max_lbl_h,
+            text(mx, metrics_top + dp(40), col_w - dp(8), max_lbl_h,
                  m_labels[m], ALIGN_LEFT | VALIGN_TOP);
         }
-        second_separator = metrics_top + dp(40) + max_lbl_h + band_pad;
+        second_separator = card_y + card_h + dp(12);
     }
     separator(second_separator);
-    set_font(app.small, 0x888888);
-    text(margin, second_separator + dp(12), app.width - margin * 2, dp(28),
+
+    /* Bottom dual-card row: Left = ALL BOOKS triangle card, Right = empty card */
+    int card_gap = dp(16);
+    int card_w = imax(dp(120), (content_w - card_gap) / 2);
+    int l_card_x = margin;
+    int r_card_x = margin + content_w - card_w;
+    int b_card_y = second_separator + dp(14);
+    int b_card_h = imax(dp(224), app.content_height - b_card_y - dp(16));
+
+    draw_card_frame(l_card_x, b_card_y, card_w, b_card_h);
+    draw_card_frame(r_card_x, b_card_y, card_w, b_card_h);
+
+    set_font(app.tiny, 0x888888);
+    text(l_card_x + dp(14), b_card_y + dp(12), card_w - dp(28), dp(20),
          "ALL BOOKS", ALIGN_LEFT | VALIGN_MIDDLE);
 
-    int all_top = second_separator + dp(44);
-    int donut_size = dp(96);
-    int donut_center_x = margin + donut_size / 2;
-    int donut_center_y = all_top + donut_size / 2;
+    int inner_x = l_card_x + dp(12);
+    int inner_w = imax(dp(80), card_w - dp(24));
+    int half_gap = dp(8);
+    int half_w = imax(dp(36), (inner_w - half_gap) / 2);
+    int donut_size = dp(66);
+    int top_row_h = donut_size + dp(4) + dp(34);
+    int bot_row_h = dp(36) + dp(2) + dp(20);
+    int tri_gap = dp(14);
+    int tri_h = top_row_h + tri_gap + bot_row_h;
+    int body_top = b_card_y + dp(36);
+    int body_h = imax(tri_h, b_card_h - dp(48));
+    int tri_y = body_top + imax(0, (body_h - tri_h) / 2);
+
+    /* Top-left vertex: compact circular progress ring */
+    int donut_x = inner_x + (half_w - donut_size) / 2;
+    int donut_y = tri_y;
     double finished_fraction = app.overall.finished_fraction;
     if (finished_fraction < 0.0)
         finished_fraction = 0.0;
     if (finished_fraction > 1.0)
         finished_fraction = 1.0;
-    draw_donut(donut_center_x, donut_center_y, donut_size / 2 - dp(2),
-               dp(11), finished_fraction);
+    draw_donut(donut_x + donut_size / 2, donut_y + donut_size / 2,
+               donut_size / 2 - dp(4), imax(2, dp(7)), finished_fraction);
     snprintf(value, sizeof(value), "%d %%",
              (int)(finished_fraction * 100.0 + 0.5));
-    set_font(app.heading, BLACK);
-    text(margin, all_top, donut_size, donut_size, value,
+    set_font(app.small, BLACK);
+    text(donut_x, donut_y, donut_size, donut_size, value,
          ALIGN_CENTER | VALIGN_MIDDLE);
-    set_font(app.small, 0x888888);
-    text(margin, all_top + donut_size + dp(6), column_w - dp(8), dp(48),
-         "of your books finished",
-         ALIGN_LEFT | VALIGN_TOP);
+    set_font(app.tiny, 0x888888);
+    text(inner_x, donut_y + donut_size + dp(4), half_w, dp(34),
+         "of your books finished", ALIGN_CENTER | VALIGN_TOP);
 
-    int number_y = all_top + donut_size / 2 - dp(24);
+    /* Top-right vertex: Books finished */
+    int tr_x = inner_x + half_w + half_gap;
     snprintf(value, sizeof(value), "%d", app.overall.books_finished);
-    draw_metric_column(margin + column_w, number_y, column_w, value,
-                       "Books finished");
+    set_font(app.metric, BLACK);
+    text(tr_x, tri_y, half_w, donut_size, value,
+         ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
+    set_font(app.tiny, 0x888888);
+    text(tr_x, tri_y + donut_size + dp(4), half_w, dp(34),
+         "Books finished", ALIGN_CENTER | VALIGN_TOP);
+
+    /* Bottom apex: Lifetime reading centered */
+    int bot_y = tri_y + top_row_h + tri_gap;
     snprintf(value, sizeof(value), "%.1f h", app.overall.total_hours);
-    draw_metric_column(margin + column_w * 2, number_y, column_w, value,
-                       "Lifetime reading");
+    set_font(app.metric, BLACK);
+    text(inner_x, bot_y, inner_w, dp(36), value,
+         ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
+    set_font(app.tiny, 0x888888);
+    text(inner_x, bot_y + dp(38), inner_w, dp(20),
+         "Lifetime reading", ALIGN_CENTER | VALIGN_TOP);
 }
 
 static void format_hours(int64_t seconds, char out[32])

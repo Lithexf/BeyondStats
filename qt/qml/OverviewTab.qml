@@ -65,12 +65,13 @@ Item {
     // Fits on one screen with bottom clearance above the firmware nav bar;
     // falls back to vertical scrolling only on unusually small screens/large fonts.
     Flickable {
+        id: overviewFlick
         anchors.fill: parent
         anchors.bottomMargin: Global.dp(24)
         visible: !tab.hasError
         clip: true
         contentWidth: width
-        contentHeight: overviewColumn.height + Global.dp(28)
+        contentHeight: overviewColumn.y + overviewColumn.height + Global.dp(16)
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
@@ -251,25 +252,32 @@ Item {
                 text: "No book opened yet"
             }
 
-            // Per-book key stat tiles with equal top & bottom padding
-            Item {
+            // First straight separator line
+            Rectangle {
                 visible: tab.book.ok === true
                 width: parent.width
-                height: keyStatRow.implicitHeight + Global.dp(36)
+                height: GlobalValues.defaultSolidSeparatorThickness
+                color: GlobalValues.defaultBorderColor
+            }
 
-                Rectangle {
-                    anchors.top: parent.top
-                    width: parent.width
-                    height: GlobalValues.defaultSolidSeparatorThickness
-                    color: GlobalValues.defaultBorderColor
-                }
+            // Per-book key stat tiles inside a long rounded-rectangle card
+            Rectangle {
+                visible: tab.book.ok === true
+                width: parent.width
+                height: keyStatRow.implicitHeight + Global.dp(28)
+                radius: Global.dp(12)
+                color: GlobalValues.defaultBackgroundColor
+                border.width: Math.max(1, Global.dp(2))
+                border.color: GlobalValues.defaultTextColor
 
                 Row {
                     id: keyStatRow
                     anchors.left: parent.left
                     anchors.right: parent.right
+                    anchors.leftMargin: Global.dp(14)
+                    anchors.rightMargin: Global.dp(14)
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -Global.dp(2)
+                    anchors.verticalCenterOffset: -Global.dp(1)
 
                     Repeater {
                         model: [
@@ -305,121 +313,193 @@ Item {
                         }
                     }
                 }
-
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: GlobalValues.defaultSolidSeparatorThickness
-                    color: GlobalValues.defaultBorderColor
-                }
             }
 
+            // Second straight separator line
             Rectangle {
-                visible: tab.book.ok !== true
                 width: parent.width
                 height: GlobalValues.defaultSolidSeparatorThickness
                 color: GlobalValues.defaultBorderColor
             }
 
-            StyledText {
-                styledFont: FontStyles.Caption1
-                color: GlobalValues.defaultDisabledTextColor
-                text: "ALL BOOKS"
-            }
-
-            // Donut + figures in one row, caption below each
-            Row {
+            // Bottom dual-card row: Left = ALL BOOKS triangle card, Right = empty card
+            Item {
+                id: bottomCardsRow
                 width: parent.width
-                spacing: Global.dp(16)
+                readonly property real cardGap: Global.dp(16)
+                readonly property real cardW: Math.max(
+                    Global.dp(120), Math.floor((width - cardGap) / 2))
+                readonly property real minCardH: Math.max(
+                    Global.dp(224), allBooksBody.implicitHeight + Global.dp(46))
+                readonly property real availH: overviewFlick.height - overviewColumn.y - y - Global.dp(16)
+                height: Math.max(minCardH, availH)
 
-                // Column 1: donut with caption below
-                Column {
-                    width: (parent.width - 2 * Global.dp(16)) / 3
-                    spacing: Global.dp(6)
+                // ==================== LEFT CARD: ALL BOOKS (TRIANGLE) ====================
+                Rectangle {
+                    id: allBooksCard
+                    x: 0
+                    y: 0
+                    width: bottomCardsRow.cardW
+                    height: bottomCardsRow.height
+                    radius: Global.dp(12)
+                    color: GlobalValues.defaultBackgroundColor
+                    border.width: Math.max(1, Global.dp(2))
+                    border.color: GlobalValues.defaultTextColor
 
-                    Item {
-                        id: donut
-                        width: Global.dp(96)
-                        height: width
+                    StyledText {
+                        id: allBooksTitle
+                        anchors.top: parent.top
+                        anchors.topMargin: Global.dp(12)
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: Global.dp(14)
+                        anchors.rightMargin: Global.dp(14)
+                        styledFont: FontStyles.Caption1
+                        color: GlobalValues.defaultDisabledTextColor
+                        text: "ALL BOOKS"
+                    }
 
-                        property real frac: Math.max(0, Math.min(1, Number(tab.ov.finishedFrac) || 0))
+                    // Triangle layout: 2 stats on top row, 1 stat centered below
+                    Column {
+                        id: allBooksBody
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: Global.dp(12)
+                        anchors.rightMargin: Global.dp(12)
+                        y: (allBooksTitle.y + allBooksTitle.implicitHeight + Global.dp(6))
+                           + Math.max(0, (parent.height - (allBooksTitle.y + allBooksTitle.implicitHeight + Global.dp(6)) - Global.dp(12) - height) / 2)
+                        spacing: Global.dp(14)
 
-                        onFracChanged: donutCanvas.requestPaint()
+                        // Top two triangle vertices: Donut (%) + Books finished
+                        Row {
+                            width: parent.width
+                            spacing: Global.dp(8)
+                            readonly property real halfW: (width - spacing) / 2
 
-                        Canvas {
-                            id: donutCanvas
-                            anchors.fill: parent
-                            onPaint: {
-                                var ctx = getContext("2d");
-                                ctx.reset();
-                                var cx = width / 2, cy = height / 2;
-                                var r = width / 2 - Global.dp(6);
-                                ctx.lineWidth = Global.dp(11);
-                                /* light ring: defaultBorderColor is nearly
-                                 * black on the grayscale panel */
-                                ctx.strokeStyle = "#d8d8d8";
-                                ctx.beginPath();
-                                ctx.arc(cx, cy, r, 0, 2 * Math.PI);
-                                ctx.stroke();
-                                if (donut.frac > 0) {
-                                    ctx.strokeStyle = GlobalValues.defaultTextColor;
-                                    ctx.beginPath();
-                                    ctx.arc(cx, cy, r, -Math.PI / 2,
-                                            -Math.PI / 2 + donut.frac * 2 * Math.PI);
-                                    ctx.stroke();
+                            // Top-left: compact circular progress ring
+                            Column {
+                                width: parent.halfW
+                                spacing: Global.dp(4)
+
+                                Item {
+                                    id: donut
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: Global.dp(66)
+                                    height: width
+
+                                    property real frac: Math.max(
+                                        0, Math.min(1, Number(tab.ov.finishedFrac) || 0))
+
+                                    onFracChanged: donutCanvas.requestPaint()
+
+                                    Canvas {
+                                        id: donutCanvas
+                                        anchors.fill: parent
+                                        onPaint: {
+                                            var ctx = getContext("2d");
+                                            ctx.reset();
+                                            var cx = width / 2, cy = height / 2;
+                                            var r = width / 2 - Global.dp(4.5);
+                                            ctx.lineWidth = Global.dp(7.5);
+                                            ctx.strokeStyle = "#d8d8d8";
+                                            ctx.beginPath();
+                                            ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+                                            ctx.stroke();
+                                            if (donut.frac > 0) {
+                                                ctx.strokeStyle = GlobalValues.defaultTextColor;
+                                                ctx.beginPath();
+                                                ctx.arc(cx, cy, r, -Math.PI / 2,
+                                                        -Math.PI / 2 + donut.frac * 2 * Math.PI);
+                                                ctx.stroke();
+                                            }
+                                        }
+                                    }
+
+                                    StyledText {
+                                        anchors.centerIn: parent
+                                        styledFont: FontStyles.BodySBold
+                                        color: GlobalValues.defaultTextColor
+                                        text: Math.round(donut.frac * 100) + " %"
+                                    }
+                                }
+
+                                StyledText {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    styledFont: FontStyles.BodyXS
+                                    color: GlobalValues.defaultDisabledTextColor
+                                    text: "of your books finished"
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+
+                            // Top-right: Books finished
+                            Column {
+                                width: parent.halfW
+                                spacing: Global.dp(4)
+
+                                Item {
+                                    width: parent.width
+                                    height: donut.height
+
+                                    StyledText {
+                                        anchors.centerIn: parent
+                                        width: parent.width
+                                        horizontalAlignment: Text.AlignHCenter
+                                        styledFont: FontStyles.Heading2
+                                        color: GlobalValues.defaultTextColor
+                                        elide: Text.ElideRight
+                                        text: (tab.ov.booksFinished || 0) + ""
+                                    }
+                                }
+
+                                StyledText {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    styledFont: FontStyles.BodyXS
+                                    color: GlobalValues.defaultDisabledTextColor
+                                    text: "Books finished"
+                                    wrapMode: Text.Wrap
                                 }
                             }
                         }
 
-                        StyledText {
-                            anchors.centerIn: parent
-                            styledFont: FontStyles.BodyLBold
-                            color: GlobalValues.defaultTextColor
-                            text: Math.round(donut.frac * 100) + " %"
-                        }
-                    }
+                        // Bottom triangle apex: Lifetime reading centered
+                        Column {
+                            width: parent.width
+                            spacing: Global.dp(2)
 
-                    StyledText {
-                        width: parent.width - Global.dp(8)
-                        styledFont: FontStyles.BodyS
-                        color: GlobalValues.defaultDisabledTextColor
-                        text: "of your books finished"
-                        wrapMode: Text.Wrap
+                            StyledText {
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                styledFont: FontStyles.Heading2
+                                color: GlobalValues.defaultTextColor
+                                elide: Text.ElideRight
+                                text: (tab.ov.totalHours || 0).toFixed(1) + " h"
+                            }
+
+                            StyledText {
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                styledFont: FontStyles.BodyXS
+                                color: GlobalValues.defaultDisabledTextColor
+                                text: "Lifetime reading"
+                                wrapMode: Text.Wrap
+                            }
+                        }
                     }
                 }
 
-                // Columns 2+3: number on top (at donut height), caption below
-                Repeater {
-                    model: [
-                        { v: (tab.ov.booksFinished || 0) + "", l: "Books finished" },
-                        { v: (tab.ov.totalHours || 0).toFixed(1) + " h", l: "Lifetime reading" }
-                    ]
-
-                    Column {
-                        required property var modelData
-                        width: (parent.width - 2 * Global.dp(16)) / 3
-                        spacing: Global.dp(6)
-
-                        Item {
-                            width: parent.width
-                            height: donut.height
-
-                            StyledText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                styledFont: FontStyles.Heading2
-                                color: GlobalValues.defaultTextColor
-                                text: modelData.v
-                            }
-                        }
-
-                        StyledText {
-                            width: parent.width - Global.dp(8)
-                            styledFont: FontStyles.BodyS
-                            color: GlobalValues.defaultDisabledTextColor
-                            text: modelData.l
-                            wrapMode: Text.Wrap
-                        }
-                    }
+                // ==================== RIGHT CARD: RESERVED EMPTY CARD ====================
+                Rectangle {
+                    x: bottomCardsRow.width - bottomCardsRow.cardW
+                    y: 0
+                    width: bottomCardsRow.cardW
+                    height: bottomCardsRow.height
+                    radius: Global.dp(12)
+                    color: GlobalValues.defaultBackgroundColor
+                    border.width: Math.max(1, Global.dp(2))
+                    border.color: GlobalValues.defaultTextColor
                 }
             }
         }
