@@ -2629,6 +2629,7 @@ int bs_load_year(bs_context *context, int year, bs_year *out, bs_error *error)
         out->month_seconds = 0;
     overall_stats overall;
     stats_overall(context->stats, &overall);
+    out->lifetime_hours = overall.total_hours;
     int64_t month_seconds =
         (year == now_year) ? out->month_seconds : 0;
     int alloc_rc = add_finished_book_hour_allocation(

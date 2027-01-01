@@ -86,16 +86,16 @@ Item {
         }
     }
 
-    // Fits on one screen with bottom clearance above the firmware nav bar;
-    // falls back to vertical scrolling only on unusually small screens/large fonts.
+    // Fits on one screen with zero vertical scrolling on PB619/Era;
+    // falls back to scrolling only on unusually small screens/large fonts.
     Flickable {
         id: overviewFlick
         anchors.fill: parent
-        anchors.bottomMargin: Global.dp(24)
+        anchors.bottomMargin: Global.dp(4)
         visible: !tab.hasError
         clip: true
         contentWidth: width
-        contentHeight: overviewColumn.y + overviewColumn.height + Global.dp(16)
+        contentHeight: overviewColumn.y + overviewColumn.height + Global.dp(6)
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
@@ -103,9 +103,9 @@ Item {
         Column {
             id: overviewColumn
             x: GlobalValues.defaultViewSideMargin
-            y: Global.dp(12)
+            y: Global.dp(6)
             width: parent.width - 2 * GlobalValues.defaultViewSideMargin
-            spacing: Global.dp(14)
+            spacing: Global.dp(8)
 
             // Current book with side arrows
             Item {
@@ -171,8 +171,8 @@ Item {
                                    : coverUrl)
                                 : ""
                         visible: coverUrl !== "" && status !== Image.Error
-                        width: Global.dp(110)
-                        height: Global.dp(165)
+                        width: Global.dp(88)
+                        height: Global.dp(132)
                         sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
                         fillMode: Image.PreserveAspectFit
                     }
@@ -180,7 +180,7 @@ Item {
                     Column {
                         width: parent.width
                                - (cover.visible ? cover.width + Global.dp(20) : 0)
-                        spacing: Global.dp(5)
+                        spacing: Global.dp(3)
 
                         StyledText {
                             width: parent.width
@@ -211,7 +211,7 @@ Item {
 
                         ProgressBar {
                             width: parent.width
-                            height: Global.dp(10)
+                            height: Global.dp(8)
                             minValue: 0
                             maxValue: 100
                             value: {
@@ -288,7 +288,7 @@ Item {
             Rectangle {
                 visible: tab.book.ok === true
                 width: parent.width
-                height: keyStatRow.height + Global.dp(32)
+                height: keyStatRow.height + Global.dp(20)
                 radius: Global.dp(12)
                 color: GlobalValues.defaultBackgroundColor
                 border.width: Math.max(1, Global.dp(2))
@@ -301,7 +301,7 @@ Item {
                     anchors.leftMargin: Global.dp(14)
                     anchors.rightMargin: Global.dp(14)
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: Global.dp(2)
+                    anchors.verticalCenterOffset: Global.dp(1)
 
                     Repeater {
                         model: [
@@ -318,7 +318,7 @@ Item {
                             required property var modelData
                             width: parent.width / 3
                             y: Math.round((parent.height - height) / 2)
-                            spacing: Global.dp(4)
+                            spacing: Global.dp(2)
 
                             StyledText {
                                 width: parent.width - Global.dp(8)
@@ -352,7 +352,7 @@ Item {
                     color: GlobalValues.defaultBorderColor
                 }
 
-                Item { width: 1; height: Global.dp(6) }
+                Item { width: 1; height: Global.dp(4) }
 
                 StyledText {
                     id: allBooksTitle
@@ -362,24 +362,24 @@ Item {
                     text: "ALL BOOKS"
                 }
 
-                Item { width: 1; height: Global.dp(6) }
+                Item { width: 1; height: Global.dp(4) }
 
-                // Bottom dual-card row: Left = ALL BOOKS triangle card, Right = Pages turned & Lifetime Rhythm
+                // Bottom dual-card row: Left = LIBRARY PROGRESS + Lifetime reading, Right = Pages turned + WHEN YOU READ
                 Item {
                     id: bottomCardsRow
                     width: parent.width
-                    readonly property real cardGap: Global.dp(16)
+                    readonly property real cardGap: Global.dp(12)
                     readonly property real cardW: Math.max(
                         Global.dp(120), Math.floor((width - cardGap) / 2))
                     readonly property real minCardH: Math.max(
-                        Global.dp(256),
-                        allBooksBody.implicitHeight + Global.dp(28),
-                        rhythmMiniCard.height + Global.dp(170) + Global.dp(34))
+                        Global.dp(198),
+                        lifetimeCol.implicitHeight + Global.dp(150),
+                        rhythmMiniCard.height + Global.dp(134) + Global.dp(22))
                     readonly property real availH:
-                        overviewFlick.height - overviewColumn.y - allBooksSection.y - y - Global.dp(16)
+                        overviewFlick.height - overviewColumn.y - allBooksSection.y - y - Global.dp(6)
                     height: Math.max(minCardH, availH)
 
-                    // ==================== LEFT CARD: ALL BOOKS (TRIANGLE) ====================
+                    // ==================== LEFT CARD: LIBRARY PROGRESS & LIFETIME READING ====================
                     Rectangle {
                         id: allBooksCard
                         x: 0
@@ -391,139 +391,201 @@ Item {
                         border.width: Math.max(1, Global.dp(2))
                         border.color: GlobalValues.defaultTextColor
 
-                        // Triangle layout: 2 stats on top row, 1 stat centered below
-                        Column {
-                            id: allBooksBody
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.leftMargin: Global.dp(12)
-                            anchors.rightMargin: Global.dp(12)
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: Global.dp(14)
+                        readonly property real pad: Global.dp(8)
+                        readonly property real innerW: Math.max(Global.dp(80), width - pad * 2)
+                        readonly property real botH: Math.max(
+                            lifetimeCol.implicitHeight + Global.dp(12),
+                            Math.min(Global.dp(84), Math.round(height * 0.25)))
+                        readonly property real topH: Math.max(
+                            Global.dp(116), height - pad * 2 - Global.dp(6) - botH)
 
-                        // Top two triangle vertices: Donut (%) + Books finished
-                        Row {
-                            width: parent.width
-                            spacing: Global.dp(8)
-                            readonly property real halfW: (width - spacing) / 2
+                        // Top inner sub-card: responsive Donut (%) + Books finished
+                        Rectangle {
+                            id: libraryProgressCard
+                            x: allBooksCard.pad
+                            y: allBooksCard.pad
+                            width: allBooksCard.innerW
+                            height: allBooksCard.topH
+                            radius: Global.dp(8)
+                            color: GlobalValues.defaultBackgroundColor
+                            border.width: Math.max(1, Global.dp(2))
+                            border.color: GlobalValues.defaultTextColor
 
-                            // Top-left: compact circular progress ring
-                            Column {
-                                width: parent.halfW
-                                spacing: Global.dp(4)
+                            StyledText {
+                                id: libHeader
+                                anchors.top: parent.top
+                                anchors.topMargin: Global.dp(5)
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.leftMargin: Global.dp(8)
+                                anchors.rightMargin: Global.dp(8)
+                                styledFont: FontStyles.BodySBold
+                                color: GlobalValues.defaultTextColor
+                                text: "LIBRARY PROGRESS"
+                                elide: Text.ElideRight
+                            }
 
-                                Item {
-                                    id: donut
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    width: Global.dp(66)
-                                    height: width
+                            Item {
+                                id: libBodyArea
+                                anchors.top: libHeader.bottom
+                                anchors.topMargin: Global.dp(4)
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: Global.dp(6)
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.leftMargin: Global.dp(6)
+                                anchors.rightMargin: Global.dp(6)
 
-                                    property real frac: Math.max(
-                                        0, Math.min(1, Number(tab.ov.finishedFrac) || 0))
+                                Row {
+                                    id: topStatsRow
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width
+                                    spacing: Global.dp(6)
+                                    readonly property real halfW: (width - spacing) / 2
+                                    readonly property real donutSz: Math.max(
+                                        Global.dp(54),
+                                        Math.min(Global.dp(96),
+                                                 Math.floor(Math.min(
+                                                     halfW * 0.84,
+                                                     Math.max(Global.dp(54),
+                                                              libBodyArea.height - Global.dp(40)) * 0.88))))
 
-                                    onFracChanged: donutCanvas.requestPaint()
+                                    // Top-left: responsive circular progress ring
+                                    Column {
+                                        width: topStatsRow.halfW
+                                        spacing: Global.dp(5)
 
-                                    Canvas {
-                                        id: donutCanvas
-                                        anchors.fill: parent
-                                        onPaint: {
-                                            var ctx = getContext("2d");
-                                            ctx.reset();
-                                            var cx = width / 2, cy = height / 2;
-                                            var r = width / 2 - Global.dp(4.5);
-                                            ctx.lineWidth = Global.dp(7.5);
-                                            ctx.strokeStyle = "#d8d8d8";
-                                            ctx.beginPath();
-                                            ctx.arc(cx, cy, r, 0, 2 * Math.PI);
-                                            ctx.stroke();
-                                            if (donut.frac > 0) {
-                                                ctx.strokeStyle = GlobalValues.defaultTextColor;
-                                                ctx.beginPath();
-                                                ctx.arc(cx, cy, r, -Math.PI / 2,
-                                                        -Math.PI / 2 + donut.frac * 2 * Math.PI);
-                                                ctx.stroke();
+                                        Item {
+                                            id: donut
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: topStatsRow.donutSz
+                                            height: width
+
+                                            property real frac: Math.max(
+                                                0, Math.min(1, Number(tab.ov.finishedFrac) || 0))
+
+                                            onFracChanged: donutCanvas.requestPaint()
+                                            onWidthChanged: donutCanvas.requestPaint()
+
+                                            Canvas {
+                                                id: donutCanvas
+                                                anchors.fill: parent
+                                                onPaint: {
+                                                    var ctx = getContext("2d");
+                                                    ctx.reset();
+                                                    var cx = width / 2, cy = height / 2;
+                                                    var lw = Math.max(Global.dp(6), width * 0.115);
+                                                    var r = Math.max(2, width / 2 - lw / 2 - 1);
+                                                    ctx.lineWidth = lw;
+                                                    ctx.strokeStyle = "#cccccc";
+                                                    ctx.beginPath();
+                                                    ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+                                                    ctx.stroke();
+                                                    if (donut.frac > 0) {
+                                                        ctx.strokeStyle = GlobalValues.defaultTextColor;
+                                                        ctx.beginPath();
+                                                        ctx.arc(cx, cy, r, -Math.PI / 2,
+                                                                -Math.PI / 2 + donut.frac * 2 * Math.PI);
+                                                        ctx.stroke();
+                                                    }
+                                                }
                                             }
+
+                                            StyledText {
+                                                anchors.centerIn: parent
+                                                styledFont: donut.width >= Global.dp(74)
+                                                            ? FontStyles.Heading4
+                                                            : FontStyles.BodySBold
+                                                color: GlobalValues.defaultTextColor
+                                                text: Math.round(donut.frac * 100) + " %"
+                                            }
+                                        }
+
+                                        StyledText {
+                                            width: parent.width
+                                            horizontalAlignment: Text.AlignHCenter
+                                            styledFont: FontStyles.BodyXS
+                                            color: GlobalValues.defaultTextColor
+                                            text: "of your books finished"
+                                            wrapMode: Text.Wrap
                                         }
                                     }
 
-                                    StyledText {
-                                        anchors.centerIn: parent
-                                        styledFont: FontStyles.BodySBold
-                                        color: GlobalValues.defaultTextColor
-                                        text: Math.round(donut.frac * 100) + " %"
+                                    // Top-right: Books finished / total books in storage
+                                    Column {
+                                        width: topStatsRow.halfW
+                                        spacing: Global.dp(5)
+
+                                        Item {
+                                            width: parent.width
+                                            height: donut.height
+
+                                            StyledText {
+                                                anchors.centerIn: parent
+                                                width: parent.width
+                                                horizontalAlignment: Text.AlignHCenter
+                                                readonly property string ratioText:
+                                                    (tab.ov.booksFinished || 0) + " / " + (tab.ov.booksTotal || 0)
+                                                styledFont: ratioText.length > 7
+                                                            ? FontStyles.Heading4
+                                                            : FontStyles.Heading3
+                                                color: GlobalValues.defaultTextColor
+                                                elide: Text.ElideRight
+                                                text: ratioText
+                                            }
+                                        }
+
+                                        StyledText {
+                                            width: parent.width
+                                            horizontalAlignment: Text.AlignHCenter
+                                            styledFont: FontStyles.BodyXS
+                                            color: GlobalValues.defaultTextColor
+                                            text: "Books finished"
+                                            wrapMode: Text.Wrap
+                                        }
                                     }
-                                }
-
-                                StyledText {
-                                    width: parent.width
-                                    horizontalAlignment: Text.AlignHCenter
-                                    styledFont: FontStyles.BodyXS
-                                    color: GlobalValues.defaultDisabledTextColor
-                                    text: "of your books finished"
-                                    wrapMode: Text.Wrap
-                                }
-                            }
-
-                            // Top-right: Books finished
-                            Column {
-                                width: parent.halfW
-                                spacing: Global.dp(4)
-
-                                Item {
-                                    width: parent.width
-                                    height: donut.height
-
-                                    StyledText {
-                                        anchors.centerIn: parent
-                                        width: parent.width
-                                        horizontalAlignment: Text.AlignHCenter
-                                        readonly property string ratioText:
-                                            (tab.ov.booksFinished || 0) + " / " + (tab.ov.booksTotal || 0)
-                                        styledFont: ratioText.length > 7
-                                                    ? FontStyles.Heading3
-                                                    : FontStyles.Heading2
-                                        color: GlobalValues.defaultTextColor
-                                        elide: Text.ElideRight
-                                        text: ratioText
-                                    }
-                                }
-
-                                StyledText {
-                                    width: parent.width
-                                    horizontalAlignment: Text.AlignHCenter
-                                    styledFont: FontStyles.BodyXS
-                                    color: GlobalValues.defaultDisabledTextColor
-                                    text: "Books finished"
-                                    wrapMode: Text.Wrap
                                 }
                             }
                         }
 
-                        // Bottom triangle apex: Lifetime reading centered
-                        Column {
-                            width: parent.width
-                            spacing: Global.dp(2)
+                        // Bottom inner mini-card: Lifetime reading (mirrors right card's Pages turned)
+                        Rectangle {
+                            id: lifetimeMiniCard
+                            x: allBooksCard.pad
+                            y: libraryProgressCard.y + libraryProgressCard.height + Global.dp(6)
+                            width: allBooksCard.innerW
+                            height: allBooksCard.botH
+                            radius: Global.dp(8)
+                            color: GlobalValues.defaultBackgroundColor
+                            border.width: Math.max(1, Global.dp(2))
+                            border.color: GlobalValues.defaultTextColor
 
-                            StyledText {
-                                width: parent.width
-                                horizontalAlignment: Text.AlignHCenter
-                                styledFont: FontStyles.Heading2
-                                color: GlobalValues.defaultTextColor
-                                elide: Text.ElideRight
-                                text: (tab.ov.totalHours || 0).toFixed(1) + " h"
-                            }
+                            Column {
+                                id: lifetimeCol
+                                anchors.centerIn: parent
+                                width: parent.width - Global.dp(10)
+                                spacing: Global.dp(2)
 
-                            StyledText {
-                                width: parent.width
-                                horizontalAlignment: Text.AlignHCenter
-                                styledFont: FontStyles.BodyXS
-                                color: GlobalValues.defaultDisabledTextColor
-                                text: "Lifetime reading"
-                                wrapMode: Text.Wrap
+                                StyledText {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    styledFont: FontStyles.Heading2
+                                    color: GlobalValues.defaultTextColor
+                                    elide: Text.ElideRight
+                                    text: (tab.ov.totalHours || 0).toFixed(1) + " h"
+                                }
+
+                                StyledText {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    styledFont: FontStyles.BodyXS
+                                    color: GlobalValues.defaultTextColor
+                                    text: "Lifetime reading"
+                                    elide: Text.ElideRight
+                                }
                             }
                         }
                     }
-                }
 
                 // ==================== RIGHT CARD: PAGES TURNED & LIFETIME RHYTHM ====================
                 Rectangle {
@@ -537,7 +599,7 @@ Item {
                     border.width: Math.max(1, Global.dp(2))
                     border.color: GlobalValues.defaultTextColor
 
-                    readonly property real pad: Global.dp(12)
+                    readonly property real pad: Global.dp(8)
                     readonly property real innerW: Math.max(Global.dp(80), width - pad * 2)
 
                     // Top inner mini-card: Global total pages turned
@@ -546,16 +608,16 @@ Item {
                         x: rhythmCard.pad
                         y: rhythmCard.pad
                         width: rhythmCard.innerW
-                        height: pagesCol.implicitHeight + Global.dp(14)
+                        height: pagesCol.implicitHeight + Global.dp(8)
                         radius: Global.dp(8)
                         color: GlobalValues.defaultBackgroundColor
-                        border.width: Math.max(1, Global.dp(1))
-                        border.color: "#aaaaaa"
+                        border.width: Math.max(1, Global.dp(2))
+                        border.color: GlobalValues.defaultTextColor
 
                         Column {
                             id: pagesCol
                             anchors.centerIn: parent
-                            width: parent.width - Global.dp(12)
+                            width: parent.width - Global.dp(10)
                             spacing: Global.dp(1)
 
                             StyledText {
@@ -563,8 +625,8 @@ Item {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
                                 styledFont: pagesStr.length > 8
-                                            ? FontStyles.Heading3
-                                            : FontStyles.Heading2
+                                            ? FontStyles.BodyLBold
+                                            : FontStyles.Heading3
                                 color: GlobalValues.defaultTextColor
                                 elide: Text.ElideRight
                                 text: pagesStr
@@ -574,7 +636,7 @@ Item {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
                                 styledFont: FontStyles.BodyXS
-                                color: GlobalValues.defaultDisabledTextColor
+                                color: GlobalValues.defaultTextColor
                                 text: "Pages turned"
                                 elide: Text.ElideRight
                             }
@@ -585,24 +647,24 @@ Item {
                     Rectangle {
                         id: rhythmSubCard
                         x: rhythmCard.pad
-                        y: rhythmMiniCard.y + rhythmMiniCard.height + Global.dp(10)
+                        y: rhythmMiniCard.y + rhythmMiniCard.height + Global.dp(6)
                         width: rhythmCard.innerW
-                        height: Math.max(Global.dp(166), parent.height - y - rhythmCard.pad)
+                        height: Math.max(Global.dp(134), parent.height - y - rhythmCard.pad)
                         radius: Global.dp(8)
                         color: GlobalValues.defaultBackgroundColor
-                        border.width: Math.max(1, Global.dp(1))
-                        border.color: "#d0d0d0"
+                        border.width: Math.max(1, Global.dp(2))
+                        border.color: GlobalValues.defaultTextColor
 
                         StyledText {
                             id: rhythmHeader
                             anchors.top: parent.top
-                            anchors.topMargin: Global.dp(7)
+                            anchors.topMargin: Global.dp(5)
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            anchors.leftMargin: Global.dp(10)
-                            anchors.rightMargin: Global.dp(10)
-                            styledFont: FontStyles.Caption1
-                            color: GlobalValues.defaultDisabledTextColor
+                            anchors.leftMargin: Global.dp(8)
+                            anchors.rightMargin: Global.dp(8)
+                            styledFont: FontStyles.BodySBold
+                            color: GlobalValues.defaultTextColor
                             text: "WHEN YOU READ"
                             elide: Text.ElideRight
                         }
@@ -610,13 +672,13 @@ Item {
                         Item {
                             id: rhythmBarsArea
                             anchors.top: rhythmHeader.bottom
-                            anchors.topMargin: Global.dp(5)
+                            anchors.topMargin: Global.dp(3)
                             anchors.bottom: rhythmFooter.top
-                            anchors.bottomMargin: Global.dp(5)
+                            anchors.bottomMargin: Global.dp(3)
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            anchors.leftMargin: Global.dp(10)
-                            anchors.rightMargin: Global.dp(10)
+                            anchors.leftMargin: Global.dp(8)
+                            anchors.rightMargin: Global.dp(8)
 
                             readonly property real slotH: height / 4
 
@@ -638,12 +700,12 @@ Item {
                                     x: 0
                                     y: Math.round(index * rhythmBarsArea.slotH)
                                     width: rhythmBarsArea.width
-                                    height: Math.max(Global.dp(22), Math.floor(rhythmBarsArea.slotH))
+                                    height: Math.max(Global.dp(18), Math.floor(rhythmBarsArea.slotH))
 
                                     Column {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: parent.width
-                                        spacing: Global.dp(3)
+                                        spacing: Global.dp(2)
 
                                         Item {
                                             width: parent.width
@@ -654,10 +716,10 @@ Item {
                                                 anchors.left: parent.left
                                                 anchors.right: rowPct.left
                                                 anchors.rightMargin: Global.dp(4)
-                                                styledFont: FontStyles.BodyXS
-                                                color: isPeak
-                                                       ? GlobalValues.defaultTextColor
-                                                       : GlobalValues.defaultDisabledTextColor
+                                                styledFont: isPeak
+                                                            ? FontStyles.BodySBold
+                                                            : FontStyles.BodyS
+                                                color: GlobalValues.defaultTextColor
                                                 text: modelData.label
                                                 elide: Text.ElideRight
                                             }
@@ -665,19 +727,19 @@ Item {
                                             StyledText {
                                                 id: rowPct
                                                 anchors.right: parent.right
-                                                styledFont: FontStyles.BodyXS
-                                                color: isPeak
-                                                       ? GlobalValues.defaultTextColor
-                                                       : GlobalValues.defaultDisabledTextColor
+                                                styledFont: isPeak
+                                                            ? FontStyles.BodySBold
+                                                            : FontStyles.BodyS
+                                                color: GlobalValues.defaultTextColor
                                                 text: hasData ? (pct + "%") : "\u2014"
                                             }
                                         }
 
                                         Rectangle {
                                             width: parent.width
-                                            height: Math.max(2, Global.dp(6))
+                                            height: Math.max(2, Global.dp(5))
                                             radius: height / 2
-                                            color: "#e0e0e0"
+                                            color: "#c8c8c8"
 
                                             Rectangle {
                                                 visible: hasData && pct > 0
@@ -697,16 +759,14 @@ Item {
                         StyledText {
                             id: rhythmFooter
                             anchors.bottom: parent.bottom
-                            anchors.bottomMargin: Global.dp(7)
+                            anchors.bottomMargin: Global.dp(5)
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            anchors.leftMargin: Global.dp(8)
-                            anchors.rightMargin: Global.dp(8)
+                            anchors.leftMargin: Global.dp(6)
+                            anchors.rightMargin: Global.dp(6)
                             horizontalAlignment: Text.AlignHCenter
                             styledFont: FontStyles.BodyXS
-                            color: tab.ov.hasRhythm === true
-                                   ? GlobalValues.defaultTextColor
-                                   : GlobalValues.defaultDisabledTextColor
+                            color: GlobalValues.defaultTextColor
                             text: tab.fmtPeakWindow(tab.ov.hasRhythm === true, tab.ov.peakHourStart)
                             elide: Text.ElideRight
                         }

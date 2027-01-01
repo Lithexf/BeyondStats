@@ -9,7 +9,7 @@ Item {
         heat: [], startWeekday: 0, ndays: 365, daysRead: 0,
         currentStreak: 0, bestStreak: 0, bestStreakStart: "",
         monthDaysRead: 0, monthSecs: 0, monthHours: 0,
-        yearSecs: 0, yearHours: 0, booksFinished: 0,
+        yearSecs: 0, yearHours: 0, lifetimeHours: 0, booksFinished: 0,
         longestStreak: 0, longestStreakStart: ""
     })
     property var cardYr: yr
@@ -356,8 +356,8 @@ Item {
                         l: "Days read this year"
                     },
                     {
-                        v: String(Number(tab.yr.longestStreak) || 0),
-                        l: "Longest streak (days)"
+                        v: tab.fmtHours(tab.yr.lifetimeHours),
+                        l: "Lifetime reading hours"
                     },
                     {
                         v: String(Number(tab.yr.booksFinished) || 0),

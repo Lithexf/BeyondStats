@@ -73,6 +73,7 @@ typedef struct {
     int month_days_read;
     int64_t month_seconds;
     int64_t year_seconds;
+    double lifetime_hours;
     int books_finished;
     int longest_streak;
     char longest_streak_start[11];

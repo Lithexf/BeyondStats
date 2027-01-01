@@ -626,6 +626,7 @@ QVariantMap StatsBridge::year(int value)
     out[QStringLiteral("monthHours")] = double(stats.month_seconds) / 3600.0;
     out[QStringLiteral("yearSecs")] = qlonglong(stats.year_seconds);
     out[QStringLiteral("yearHours")] = double(stats.year_seconds) / 3600.0;
+    out[QStringLiteral("lifetimeHours")] = stats.lifetime_hours;
     out[QStringLiteral("booksFinished")] = stats.books_finished;
     out[QStringLiteral("longestStreak")] = stats.longest_streak;
     out[QStringLiteral("longestStreakStart")] =

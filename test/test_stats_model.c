@@ -441,6 +441,7 @@ int main(void)
      * 120 s (1 page/min), 98 untracked pages -> 5880 prior seconds. */
     assert(year.year_seconds == 6600);
     assert(year.books_finished == 2);
+    assert(year.lifetime_hours > 0.199 && year.lifetime_hours < 0.201); /* 720 s */
     assert(year.longest_streak == 2);
     assert(strcmp(year.longest_streak_start, "2024-02-28") == 0);
 
