@@ -19,7 +19,9 @@ v1.4.5.
 - **Four views:**
   - **Overview** — your currently reading books with progress (`Read` and
     `Until end`), per-book `Read Today`, `Avg. Min. / Session`, and
-    `Avg. Pages / Hour`, plus overall library totals and `Lifetime reading`.
+    `Avg. Pages / Hour` inside a rounded card, plus a dual-card bottom section
+    featuring your compact `ALL BOOKS` triangle card (`% finished`,
+    `Books finished`, and `Lifetime reading`) on the left.
   - **Streak** — monthly and yearly reading totals, longest reading streak,
     books read this year, and two equal side-by-side rounded cards: a compact
     1-month heatmap card (`‹ Month Year ›`) on the left and a 7-day daily
@@ -71,7 +73,7 @@ v1.4.5.
 
 ## Install & update
 
-1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f177.zip`**, or GitHub Releases) and extract it.
+1. Grab the latest release ZIP from [`to_install/live/`](to_install/live/) (currently **`BeyondStats-f183.zip`**, or GitHub Releases) and extract it.
 2. Connect your PocketBook over USB and copy `BeyondStats.app`, `beyondstats/`,
    and `icons/` into your reader's existing `applications/` folder.
 3. Eject safely and open **BeyondStats** once. Tracking and the custom app icon
@@ -96,7 +98,7 @@ and open BeyondStats once after a reboot to start tracking manually.
 ## Versioning
 
 Releases use the naming scheme `BeyondStats-f<commit_count>` — for example,
-**BeyondStats-f177** was built from commit 177 (`Fork + 177`). On your reader,
+**BeyondStats-f183** was built from commit 183 (`Fork + 183`). On your reader,
 the app always appears simply as **BeyondStats**.
 
 ## Project layout
@@ -121,7 +123,7 @@ BeyondStats
 +-- audit/                     audit reports & remediation plans
 +-- syslog/                    separate, test-only diagnostic logger variant & archived test logs (not in main build)
 \-- to_install/                prebuilt bundles
-    +-- live/                  <-- latest ready-to-install main bundle (BeyondStats-f177, zero telemetry)
+    +-- live/                  <-- latest ready-to-install main bundle (BeyondStats-f183, zero telemetry)
     +-- to_syslog/             separate test-only diagnostic logger bundle
     \-- archive/               older builds & original upstream v1.4.5
 ```

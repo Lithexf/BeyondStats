@@ -7,6 +7,24 @@
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
 
+## `BeyondStats-f183` live build — Lock-Screen Battery/Flash Optimizations (Run 8) & Overview Card UI (2027-01-01, `67bbeca`, `3e02e96`, `4d95522`, `62397d2`)
+
+- **38.6-hour PB619 Run 8 telemetry analysis (`f178-syslog`, 609 JSONL lines, archived to `syslog/device_logs/run-08_2027-01-01_pb619_f178_syslog.jsonl`):**
+  - Overnight standby confirmed A+ across two full nights: **99.96% kernel deep sleep**, `0.36–0.39%/hr` battery drain, `~11 ms/hr` daemon CPU, zero overnight lock-screen renders, flat `5.0–6.1 MB` RSS; reading time recorded `117.3 min` (`1.96 h`, 33 pages turned) matching ~2 hours of actual reading.
+  - Caught three daytime lock-screen overheads (`8.0 s` out of `11.8 s` total daytime daemon CPU + `~47 MB` flash writes): (1) same-book resume after `>5 min` lock passed `force = 1` (`obs == 1`), triggering 8 unthrottled renders; (2) rendering both portrait and landscape 24-bit BMPs (`4.66 MB` / `~1.0 s`) on a portrait-only reader; (3) a `daemon` + `qt` startup double-render race (`902 ms` + `898 ms`).
+- **Lock-screen & daemon optimizations (`67bbeca`):**
+  - `src/lockscreen.c`: switched to portrait-only (standing orientation) BMP generation (`LOCKSCREEN_LAYOUT_REV = 6u`, automatically cleaning up/restoring any leftover landscape BMP on upgrade, halving render CPU and flash writes); added `flock` cross-process lock (`STATS_DIR "/lockscreen.lock"`) serializing concurrent daemon/UI syncs to eliminate startup double-renders; raised `LOCKSCREEN_MIN_THROTTLE_SEC` to `900 s` (15 min).
+  - `src/daemon.c` & `syslog/daemon.c`: tracked `last_ls_book_id` so only an actual book switch (or `book_close`) passes `force = 1`; same-book resumes after lock and checkpoints respect the 15-minute throttle.
+  - Updated `test/test_lockscreen.c` (portrait-only, leftover landscape cleanup, and `fork()` concurrent-sync serialization test) and fixed a Jan 1–10 future-date fixture in `test/test_consistency.c`; passed full `make check` (9 tripwires, 11 normal + 11 ASan/UBSan `-Werror` suites, normal + ASan fuzz smoke).
+- **Overview rounded-card UI (`3e02e96`):**
+  - Wrapped Overview's per-book stat band (`Read Today`, `Avg. Min. / Session`, `Avg. Pages / Hour`) in a full-width rounded-rectangle card between the two straight horizontal separator lines across `qt/qml/OverviewTab.qml`, `inkview/main.c`, and `syslog/inkview_main.c`.
+  - Replaced the flat `ALL BOOKS` row with two equal-width rounded cards side-by-side: left card displays `ALL BOOKS` in a compact triangle layout (smaller `dp(66)` `% finished` donut + `Books finished` on top, `Lifetime reading` centered below); right card is reserved empty for upcoming widgets. Verified via `758×1024` (PB619) and `1264×1680` (Era) visual renders.
+- **Archive, ARM builds & PB619 deploy (`67bbeca`, `4d95522`, `62397d2`):**
+  - Archived `BeyondStats-f177` to `to_install/archive/BeyondStats-f177/`.
+  - Built & shipped **`BeyondStats-f183`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f183.zip` (SHA-256 `2b873ca9d65b01d4d94279c289a37e4e52e30491f1507751dfe07c50429b167a`).
+  - Built & shipped **`BeyondStats-f184-syslog`** in `to_install/to_syslog/BeyondStats-f184-syslog.zip` (SHA-256 `e2aee35cbefcee7fbeed6ac0be7a16b5cc8c7627f29040b82c73cd7b8f87d685`) and deployed it to `/media/sallai/PB619/applications/` (`current=f184`, all checksums verified on device, `beyondstats.db` untouched).
+  - Refreshed code-only `docs/repomix-output.xml`.
+
 ## `BeyondStats-f177` live build — Overview Mid-Band Padding & Counter Labels (2026-12-30, `415e017`, `3a5cc98`, `20a6d6e`)
 
 - **Overview UI polish (`415e017`):**
