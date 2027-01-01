@@ -1,12 +1,12 @@
 === CURRENT VERSION ===
 f103
 összesen 36
-drwxr-xr-x 2 sallai sallai  4096 dec   25 15:15 .
-drwxr-xr-x 4 sallai sallai  4096 dec   25 14:58 ..
--rw-r--r-- 1 sallai sallai   737 dec   25 14:58 README_LOGS.txt
--rw-r--r-- 1 sallai sallai 23079 dec   25 18:26 syslog.jsonl
+drwxr-xr-x 2 user user  4096 dec   25 15:15 .
+drwxr-xr-x 4 user user  4096 dec   25 14:58 ..
+-rw-r--r-- 1 user user   737 dec   25 14:58 README_LOGS.txt
+-rw-r--r-- 1 user user 23079 dec   25 18:26 syslog.jsonl
 === SYSLOG.JSONL LINE COUNT & CONTENTS ===
-42 /media/sallai/PB619/applications/beyondstats/logs/syslog.jsonl
+42 <device>/applications/beyondstats/logs/syslog.jsonl
 {"ts":"2026-12-25T15:15:48+0100","epoch":1798208148,"boot_s":8,"mono_s":8,"pid":924,"src":"daemon","event":"daemon_start","sys":{"battery_pct":21,"battery_status":"Charging","battery_mv":3861,"battery_temp_c":2.3,"ram_total_kb":512880,"ram_used_kb":72204,"ram_used_pct":14.1,"proc_rss_kb":5012,"proc_cpu_ms":90,"load_1m":0.24},"data":{"inotify_ok":true,"poll_secs":30,"idle_secs":300,"explorer_db":"/mnt/ext1/system/explorer-3/explorer-3.db"}}
 {"ts":"2026-12-25T15:15:48+0100","epoch":1798208148,"boot_s":8,"mono_s":8,"pid":924,"src":"daemon","event":"env_probe","sys":{"battery_pct":21,"battery_status":"Charging","battery_mv":3861,"battery_temp_c":2.3,"ram_total_kb":512880,"ram_used_kb":72732,"ram_used_pct":14.2,"proc_rss_kb":5100,"proc_cpu_ms":90,"load_1m":0.24},"data":{"reason":"startup","tmp_entries":["beyondstats.pid","logo.store.lock","desktop_update.cfg.back","desktop_update.cfg","bookshelf.self.check.back","bookshelf.self.check","fonts",".orientation.lock","test","netagent.log"],"power_supplies":["ac","usb","battery"]}}
 {"ts":"2026-12-25T15:15:48+0100","epoch":1798208148,"boot_s":8,"mono_s":8,"pid":924,"src":"daemon","event":"book_open","sys":{"battery_pct":21,"battery_status":"Charging","battery_mv":3861,"battery_temp_c":2.3,"ram_total_kb":512880,"ram_used_kb":72644,"ram_used_pct":14.2,"proc_rss_kb":5232,"proc_cpu_ms":120,"load_1m":0.24},"data":{"book_id":139,"title":"DanMachi - Vol. 02","cpage":71,"npage":205,"opentime":1798202828,"position_ts":1798203018,"gap_sec":0,"credited_sec":0,"present_total_sec":0,"reader_pid":918,"pidfd_active":false}}

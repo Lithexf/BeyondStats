@@ -506,7 +506,7 @@ Tr.t("Der andere Reader bleibt Standard. Der Better-Stats-Handler ist zusätzlic
 // README.md:116
     +-- beyondstats-v1.5.6-fork.59/   <-- test this bundle
 ```
-- **What's wrong:** German Settings UI in both Qt and InkView still says `Better-Stats-Handler`; `docs/KOREADER.md:56` still says `Better Stats`; `src/updater.c:54-61` still embeds hardcoded `1.3.2` release notes; `README.md:116` still points to the archived `beyondstats-v1.5.6-fork.59/` directory instead of `to_install/live/`; `docs/HANDOVER.md` still contains a personal Windows path (`C:\Users\marti\Desktop\programming\ebook`) and stale `v1.5.6-fork.59` "Current State" section.
+- **What's wrong:** German Settings UI in both Qt and InkView still says `Better-Stats-Handler`; `docs/KOREADER.md:56` still says `Better Stats`; `src/updater.c:54-61` still embeds hardcoded `1.3.2` release notes; `README.md:116` still points to the archived `beyondstats-v1.5.6-fork.59/` directory instead of `to_install/live/`; `docs/HANDOVER.md` still contains a personal Windows path (`<local-windows-path>`) and stale `v1.5.6-fork.59` "Current State" section.
 - **Impact:** Confusing brand/install instructions for users and next-session engineers.
 - **Root cause / vibe-code pattern:** Partial search-and-replace during rebrand and `to_install/live/` reorganization.
 - **Related findings:** `AUD-106`

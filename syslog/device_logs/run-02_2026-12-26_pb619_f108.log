@@ -1,30 +1,30 @@
--rw-r--r-- 1 sallai sallai    5 dec   25 18:54 /media/sallai/PB619/applications/beyondstats/current
+-rw-r--r-- 1 user user    5 dec   25 18:54 <device>/applications/beyondstats/current
 
-/media/sallai/PB619/applications/beyondstats/logs/:
+<device>/applications/beyondstats/logs/:
 összesen 120
-drwxr-xr-x 2 sallai sallai   4096 dec   25 20:12 .
-drwxr-xr-x 4 sallai sallai   4096 dec   25 18:54 ..
--rw-r--r-- 1 sallai sallai    737 dec   25 18:54 README_LOGS.txt
--rw-r--r-- 1 sallai sallai 109467 dec   26 12:52 syslog.jsonl
+drwxr-xr-x 2 user user   4096 dec   25 20:12 .
+drwxr-xr-x 4 user user   4096 dec   25 18:54 ..
+-rw-r--r-- 1 user user    737 dec   25 18:54 README_LOGS.txt
+-rw-r--r-- 1 user user 109467 dec   26 12:52 syslog.jsonl
 
-/media/sallai/PB619/system/beyondstats/:
+<device>/system/beyondstats/:
 összesen 208
-drwxr-xr-x  3 sallai sallai   4096 dec   21 21:23 .
-drwxr-xr-x 29 sallai sallai   4096 dec   21 21:17 ..
--rw-r--r--  1 sallai sallai 137920 dec   22 22:29 app.log
--rw-r--r--  1 sallai sallai      0 dec   21 18:06 betterstats.db-journal
--rw-r--r--  1 sallai sallai  24576 dec   21 16:44 betterstats.db.premigrate
--rw-r--r--  1 sallai sallai  32768 dec   26 12:52 beyondstats.db
--rw-r--r--  1 sallai sallai      0 dec   26 12:52 beyondstats.db-journal
--rw-r--r--  1 sallai sallai      0 dec   17 21:33 cbz-cover-fix
--rw-r--r--  1 sallai sallai      0 dec   17 21:33 cover-fallback-fix
-drwxr-xr-x  2 sallai sallai   4096 dec   22 11:05 covers
--rw-r--r--  1 sallai sallai      0 dec   17 21:33 hardcoversync.db
--rw-r--r--  1 sallai sallai      7 dec   17 21:33 release-notes-seen
+drwxr-xr-x  3 user user   4096 dec   21 21:23 .
+drwxr-xr-x 29 user user   4096 dec   21 21:17 ..
+-rw-r--r--  1 user user 137920 dec   22 22:29 app.log
+-rw-r--r--  1 user user      0 dec   21 18:06 betterstats.db-journal
+-rw-r--r--  1 user user  24576 dec   21 16:44 betterstats.db.premigrate
+-rw-r--r--  1 user user  32768 dec   26 12:52 beyondstats.db
+-rw-r--r--  1 user user      0 dec   26 12:52 beyondstats.db-journal
+-rw-r--r--  1 user user      0 dec   17 21:33 cbz-cover-fix
+-rw-r--r--  1 user user      0 dec   17 21:33 cover-fallback-fix
+drwxr-xr-x  2 user user   4096 dec   22 11:05 covers
+-rw-r--r--  1 user user      0 dec   17 21:33 hardcoversync.db
+-rw-r--r--  1 user user      7 dec   17 21:33 release-notes-seen
 === VERSION ===
 f108
 === LOG LINES ===
-191 /media/sallai/PB619/applications/beyondstats/logs/syslog.jsonl
+191 <device>/applications/beyondstats/logs/syslog.jsonl
 Total JSONL lines: 191
 Valid JSON lines: 191, invalid: 0
 Event counts: {'daemon_start': 1, 'env_probe': 2, 'book_open': 7, 'ui_launch': 2, 'buffered_activity': 9, 'wakeup': 93, 'ui_state': 2, 'ui_exit': 2, 'unlock_or_wake_from_suspend': 61, 'session_break_idle_lock': 6, 'page_turn': 3, 'session_resume_after_lock': 2, 'book_close': 1}

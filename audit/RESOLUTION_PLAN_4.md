@@ -294,7 +294,7 @@ make test-asan && rm -rf build-asan
   4. **Sync docs (`AUD-211`, `AUD-107`):**
      - Update `README.md:30, 116` (`to_install/live/` and `to_install/archive/`, accurate local `make check` commands).
      - Update `FORK_CHANGES.md:18` so it matches actual CI/local gate reality (D5).
-     - Scrub `C:\Users\marti\...` personal paths and stale `v1.5.6-fork.59` "Current State" sections in `docs/HANDOVER.md`.
+     - Scrub `<local-windows-path>` personal paths and stale `v1.5.6-fork.59` "Current State" sections in `docs/HANDOVER.md`.
      - Add a one-line header note in `audit/RESOLUTION_PLAN_v2.md` marking it superseded by `RESOLUTION_PLAN_4.md`.
 - **Acceptance criteria:**
   - `grep -rn 'Better-Stats-Handler\|Better Stats' src qt inkview docs/KOREADER.md` returns empty.

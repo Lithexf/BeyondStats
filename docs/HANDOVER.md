@@ -22,7 +22,7 @@
 - **Archive, ARM builds & PB619 deploy (`67bbeca`, `4d95522`, `62397d2`):**
   - Archived `BeyondStats-f177` to `to_install/archive/BeyondStats-f177/`.
   - Built & shipped **`BeyondStats-f183`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f183.zip` (SHA-256 `2b873ca9d65b01d4d94279c289a37e4e52e30491f1507751dfe07c50429b167a`).
-  - Built & shipped **`BeyondStats-f184-syslog`** in `to_install/to_syslog/BeyondStats-f184-syslog.zip` (SHA-256 `e2aee35cbefcee7fbeed6ac0be7a16b5cc8c7627f29040b82c73cd7b8f87d685`) and deployed it to `/media/sallai/PB619/applications/` (`current=f184`, all checksums verified on device, `beyondstats.db` untouched).
+  - Built & shipped **`BeyondStats-f184-syslog`** in `to_install/to_syslog/BeyondStats-f184-syslog.zip` (SHA-256 `e2aee35cbefcee7fbeed6ac0be7a16b5cc8c7627f29040b82c73cd7b8f87d685`) and deployed it to `<device>/applications/` (`current=f184`, all checksums verified on device, `beyondstats.db` untouched).
   - Refreshed code-only `docs/repomix-output.xml`.
 
 ## `BeyondStats-f177` live build — Overview Mid-Band Padding & Counter Labels (2026-12-30, `415e017`, `3a5cc98`, `20a6d6e`)
@@ -33,7 +33,7 @@
 - **Archive, ARM builds & PB619 deploy (`415e017`, `3a5cc98`, `20a6d6e`):**
   - Archived `BeyondStats-f173` to `to_install/archive/BeyondStats-f173/`.
   - Built & shipped **`BeyondStats-f177`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f177.zip` (SHA-256 `faa38cc9718280f113c07c824da17b6df9b3a9a46722163c40166657749d34eb`).
-  - Built & shipped **`BeyondStats-f178-syslog`** in `to_install/to_syslog/BeyondStats-f178-syslog.zip` (SHA-256 `6630277a9cdd324d9cbb31e259cfccb15e54f97d9f11ca52412d4df1b3be8678`) and deployed it to `/media/sallai/PB619/applications/` (`current=f178`, all checksums verified on device, `beyondstats.db` untouched).
+  - Built & shipped **`BeyondStats-f178-syslog`** in `to_install/to_syslog/BeyondStats-f178-syslog.zip` (SHA-256 `6630277a9cdd324d9cbb31e259cfccb15e54f97d9f11ca52412d4df1b3be8678`) and deployed it to `<device>/applications/` (`current=f178`, all checksums verified on device, `beyondstats.db` untouched).
   - Refreshed code-only `docs/repomix-output.xml`.
 
 ## `BeyondStats-f173` live build — Remove `~` Prefix from Overview `Read:` Time (2026-12-30, `21c0b8d`, `5af18b6`, `a1f54cd`)
@@ -43,7 +43,7 @@
 - **Archive, ARM builds & PB619 deploy (`21c0b8d`, `5af18b6`, `a1f54cd`):**
   - Archived `BeyondStats-f169` to `to_install/archive/BeyondStats-f169/`.
   - Built & shipped **`BeyondStats-f173`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f173.zip` (SHA-256 `580f28f3e5e1f2d6c01b569dbc375c76bb11fbd294bbaf527613d66aed7f541a`).
-  - Built & shipped **`BeyondStats-f174-syslog`** in `to_install/to_syslog/BeyondStats-f174-syslog.zip` (SHA-256 `62e79a69ab39cd2a7cbd8fa3e427e69224607a2c7b16fa5ec41495af3052bc20`) and deployed it to `/media/sallai/PB619/applications/` (`current=f174`, all checksums verified on device, `beyondstats.db` untouched).
+  - Built & shipped **`BeyondStats-f174-syslog`** in `to_install/to_syslog/BeyondStats-f174-syslog.zip` (SHA-256 `62e79a69ab39cd2a7cbd8fa3e427e69224607a2c7b16fa5ec41495af3052bc20`) and deployed it to `<device>/applications/` (`current=f174`, all checksums verified on device, `beyondstats.db` untouched).
   - Refreshed code-only `docs/repomix-output.xml`.
 
 ## `BeyondStats-f169` live build — Remove Duplicate Streak Summary Line Above Cards (2026-12-30, `ce0cd13`, `ec2fd6d`, `e218297`)
@@ -53,7 +53,7 @@
 - **Archive, ARM builds & PB619 deploy (`ce0cd13`, `ec2fd6d`, `e218297`):**
   - Archived `BeyondStats-f165` to `to_install/archive/BeyondStats-f165/`.
   - Built & shipped **`BeyondStats-f169`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f169.zip` (SHA-256 `5bd7a5d74da400d82cd6c4603af1ea2ad7d612aa39356d86a7c62daf7a020562`).
-  - Built & shipped **`BeyondStats-f170-syslog`** in `to_install/to_syslog/BeyondStats-f170-syslog.zip` (SHA-256 `de82f79835e64f1004ad4325bc1ca54a1d61faa87ed972f458423e79e1e06a04`) and deployed it to `/media/sallai/PB619/applications/` (all checksums verified on device, `beyondstats.db` untouched).
+  - Built & shipped **`BeyondStats-f170-syslog`** in `to_install/to_syslog/BeyondStats-f170-syslog.zip` (SHA-256 `de82f79835e64f1004ad4325bc1ca54a1d61faa87ed972f458423e79e1e06a04`) and deployed it to `<device>/applications/` (all checksums verified on device, `beyondstats.db` untouched).
   - Refreshed code-only `docs/repomix-output.xml`.
 
 ## `BeyondStats-f165` live build — Streak Vertical Spacing Fix, Header-Arrow Heatmap & 7-Day Reading Stats Graph Card (2026-12-30, `a4dfa9e`, `8fe29ba`, `5684fa0`)
@@ -81,7 +81,7 @@
 - **Archive, builds & PB619 deploy (`7e731aa`, `b2da55f`, `0c441ce`):**
   - Archived `BeyondStats-f157` to `to_install/archive/BeyondStats-f157/` and preserved PB619 Run 7 (`f147-syslog`, 444 JSONL lines) in `syslog/device_logs/run-07_2026-12-30_pb619_f147_syslog.jsonl`.
   - Built & shipped **`BeyondStats-f161`** (non-telemetry live bundle, verified zero telemetry) in `to_install/live/BeyondStats-f161.zip` (SHA-256 `e8dd44dc55949df5ab071da812e4785c4266b4f89cada2fe9d046b4cd2926f0b`).
-  - Built & shipped **`BeyondStats-f162-syslog`** in `to_install/to_syslog/BeyondStats-f162-syslog.zip` (SHA-256 `126e509bc0590ac013d1e59f07588b721985842100200cecb9993ee0f667a34d`) and deployed it to `/media/sallai/PB619/applications/` (replacing `f147-syslog`, all checksums verified on device, `beyondstats.db` untouched).
+  - Built & shipped **`BeyondStats-f162-syslog`** in `to_install/to_syslog/BeyondStats-f162-syslog.zip` (SHA-256 `126e509bc0590ac013d1e59f07588b721985842100200cecb9993ee0f667a34d`) and deployed it to `<device>/applications/` (replacing `f147-syslog`, all checksums verified on device, `beyondstats.db` untouched).
   - Refreshed code-only `docs/repomix-output.xml`.
 
 ## `BeyondStats-f157` live build — English-Only Cleanup (2026-12-30, `9827281`, `e9f8166`, `a9f2599`)
@@ -119,7 +119,7 @@
 - **Archive, builds & PB619 deploy (`b8b4535`, `a732156`, `330cdbb`):**
   - Archived `BeyondStats-f142` to `to_install/archive/BeyondStats-f142/`.
   - Built & shipped **`BeyondStats-f146`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f146.zip` (SHA-256 `7d32c46cc9a754e216b3c00265594d653f7dc4f650b35c541d48c59e6ff4e408`).
-  - Built & shipped **`BeyondStats-f147-syslog`** in `to_install/to_syslog/BeyondStats-f147-syslog.zip` (SHA-256 `d79307592cc670679b2f13eb1e17bcfac73e35915246b98001437ee94cb84478`) and deployed it to `/media/sallai/PB619/applications/` with all checksums verified and `beyondstats.db` untouched.
+  - Built & shipped **`BeyondStats-f147-syslog`** in `to_install/to_syslog/BeyondStats-f147-syslog.zip` (SHA-256 `d79307592cc670679b2f13eb1e17bcfac73e35915246b98001437ee94cb84478`) and deployed it to `<device>/applications/` with all checksums verified and `beyondstats.db` untouched.
   - Refreshed code-only `docs/repomix-output.xml`.
   - Replaced outdated BetterStats screenshots in `docs/images/` with updated 1264×1680 lossless grayscale BeyondStats 4-tab captures (`overview.png`, `streak.png`, `calendar.png`, `completed.png`) and updated `README.md` (`a60ad66`).
 
@@ -131,7 +131,7 @@
 - **Archive, builds & PB619 deploy (`3605f08`, `d2d0d0e`, `f959c07`):**
   - Archived `BeyondStats-f138` to `to_install/archive/BeyondStats-f138/`.
   - Built & shipped **`BeyondStats-f142`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f142.zip` (SHA-256 `0a87fe0b9255832c894d0f1a1d42cd1965602b2ae47afabda80f0b2602e88c28`).
-  - Built & shipped **`BeyondStats-f143-syslog`** in `to_install/to_syslog/BeyondStats-f143-syslog.zip` (SHA-256 `7850885fdd14f76a2ce633baef2008bdaf63f03f7558b5c204e3130b0d804aff`) and deployed it to `/media/sallai/PB619/applications/` with all checksums verified and `beyondstats.db` untouched.
+  - Built & shipped **`BeyondStats-f143-syslog`** in `to_install/to_syslog/BeyondStats-f143-syslog.zip` (SHA-256 `7850885fdd14f76a2ce633baef2008bdaf63f03f7558b5c204e3130b0d804aff`) and deployed it to `<device>/applications/` with all checksums verified and `beyondstats.db` untouched.
   - Refreshed code-only `docs/repomix-output.xml`.
 
 ## `BeyondStats-f138` live build — Transparent Bottom-Aligned Lock Screen Card & Battery Polish (2026-12-29, `5af2b95`, `25f3742`, `9de84da`)
@@ -160,7 +160,7 @@
 - **Archive, builds & PB619 deploy (`df4c6a1`, `7114df3`, `f634830`):**
   - Archived `BeyondStats-f130` to `to_install/archive/BeyondStats-f130/`.
   - Built & shipped **`BeyondStats-f134`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f134.zip` (SHA-256 `c660f1117b634e5f2004b18dbab8f95b94c18d5cdd6071ee37d034f4f2b34188`).
-  - Built & shipped **`BeyondStats-f135-syslog`** in `to_install/to_syslog/BeyondStats-f135-syslog.zip` (SHA-256 `9d2bcfadd8c059fa17a9f125e05f5788d9e79863670db8c25fff783c38905484`), deployed it to `/media/sallai/PB619/applications/`, verified all checksums on device, and confirmed `system/beyondstats/beyondstats.db` untouched.
+  - Built & shipped **`BeyondStats-f135-syslog`** in `to_install/to_syslog/BeyondStats-f135-syslog.zip` (SHA-256 `9d2bcfadd8c059fa17a9f125e05f5788d9e79863670db8c25fff783c38905484`), deployed it to `<device>/applications/`, verified all checksums on device, and confirmed `system/beyondstats/beyondstats.db` untouched.
   - Refreshed code-only `docs/repomix-output.xml`.
 
 ## `BeyondStats-f130` live build & sub-10 ms `voluntary_ctxt_switches` page-turn detection (2026-12-29, `0352674`, `bfa052b`, `4619bf8`)
@@ -174,7 +174,7 @@
 - **Archive, builds & PB619 deploy (`0352674`, `bfa052b`, `4619bf8`):**
   - Archived PB619 Run 6 (`syslog/device_logs/run-06_2026-12-29_pb619_f127_syslog.jsonl`) and archived `BeyondStats-f126` to `to_install/archive/BeyondStats-f126/`.
   - Built & shipped **`BeyondStats-f130`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f130.zip` (SHA-256 `b671f8872b1662b1eb5e978b5d33d717465bc990059d781145b9502ce0e78bbf`).
-  - Built & shipped **`BeyondStats-f131-syslog`** in `to_install/to_syslog/BeyondStats-f131-syslog.zip` (SHA-256 `43e161074d8bad240f5b402a90d741f71e6a8d031066089bb13d2ff4b5c518ac`), deployed it to `/media/sallai/PB619/applications/` (replacing `f127-syslog`), verified all checksums on device, and confirmed `system/beyondstats/beyondstats.db` untouched.
+  - Built & shipped **`BeyondStats-f131-syslog`** in `to_install/to_syslog/BeyondStats-f131-syslog.zip` (SHA-256 `43e161074d8bad240f5b402a90d741f71e6a8d031066089bb13d2ff4b5c518ac`), deployed it to `<device>/applications/` (replacing `f127-syslog`), verified all checksums on device, and confirmed `system/beyondstats/beyondstats.db` untouched.
   - Refreshed code-only `docs/repomix-output.xml`.
 
 ## `BeyondStats-f126` live build, owl icon, 3×2 Streak order & manga cover fixes (2026-12-28, `a516ed0`, `d731e43`, `2219f8a`)
@@ -193,7 +193,7 @@
 - **Bundles built & deployed (`2219f8a`):**
   - Archived `BeyondStats-f114` to `to_install/archive/BeyondStats-f114/`.
   - Built & shipped **`BeyondStats-f126`** (non-telemetry live bundle) in `to_install/live/BeyondStats-f126.zip` (SHA-256 `d42c4075641a4b95cedf8f719b8e89af9a832adc55ef027bc77bb83f330a8eee`).
-  - Built & shipped **`BeyondStats-f127-syslog`** in `to_install/to_syslog/BeyondStats-f127-syslog.zip` (SHA-256 `3947d3833da548133c55bb353a382209e8aa12458169cc9fd9f640d6a27c73bd`), deployed it to `/media/sallai/PB619/applications/` with the new owl icons, verified all checksums on device, and confirmed `system/beyondstats/beyondstats.db` untouched.
+  - Built & shipped **`BeyondStats-f127-syslog`** in `to_install/to_syslog/BeyondStats-f127-syslog.zip` (SHA-256 `3947d3833da548133c55bb353a382209e8aa12458169cc9fd9f640d6a27c73bd`), deployed it to `<device>/applications/` with the new owl icons, verified all checksums on device, and confirmed `system/beyondstats/beyondstats.db` untouched.
   - Refreshed code-only `docs/repomix-output.xml`.
 
 ## `BeyondStats-f114` live build & overnight RTC / stale-restart polish (2026-12-27, `5a24ba9`, `9971d27`, `b22960e`, `000e191`, `66c98ab`)
@@ -609,7 +609,7 @@ owner decisions D1–D5:
 
 ## Launcher ghost-entry fix (2026-12-21)
 
-- On-device diagnosis after installing f59: `D:\system\config\desktop\view.json`
+- On-device diagnosis after installing f59: `<device>/system/config/desktop/view.json`
   still contained legacy `U_betterstats` in both `applications` and the
   `@General` group. Its app and `betterstats*.bmp` files had been deleted by
   the user, so the firmware showed the stale "Better Stats" tile without an
