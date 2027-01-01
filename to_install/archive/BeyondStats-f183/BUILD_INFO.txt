@@ -1,0 +1,6 @@
+Release: BeyondStats-f183
+Build commit: 3e02e96
+Version in manifest/current: f183
+Version rationale: Built from commit 183 (Fork + 183). App display name remains BeyondStats.
+Package ZIP: BeyondStats-f183.zip
+Package ZIP SHA-256: 2b873ca9d65b01d4d94279c289a37e4e52e30491f1507751dfe07c50429b167a

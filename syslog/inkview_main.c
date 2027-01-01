@@ -923,10 +923,10 @@ static void draw_overview(void)
     }
 
     static const char *const r_labels[4] = {
-        "Morning \xc2\xb7 06\xe2\x80\x9312",
-        "Afternoon \xc2\xb7 12\xe2\x80\x9318",
-        "Evening \xc2\xb7 18\xe2\x80\x9322",
-        "Night \xc2\xb7 22\xe2\x80\x9306"
+        "Morning \xc2\xb7 06\xe2\x80\x93" "12",
+        "Afternoon \xc2\xb7 12\xe2\x80\x93" "18",
+        "Evening \xc2\xb7 18\xe2\x80\x93" "22",
+        "Night \xc2\xb7 22\xe2\x80\x93" "06"
     };
     int bars_top = sub_y + dp(28);
     int bars_bottom = sub_y + sub_h - dp(28);
