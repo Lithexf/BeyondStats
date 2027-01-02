@@ -130,9 +130,12 @@ int stats_overall(sqlite3 *db, overall_stats *o)
     if (mins > 0)
         o->pages_per_min = pages / mins;
     o->today_secs = (int)q_double(db,
-        "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
-        " WHERE recovered = 0 AND active_seconds > 10"
-        " AND date(end_time,'unixepoch','localtime') = date('now','localtime')");
+        "SELECT IFNULL(SUM(day_secs),0) FROM ("
+        "  SELECT SUM(active_seconds) AS day_secs FROM sessions"
+        "  WHERE recovered = 0 AND active_seconds > 0"
+        "    AND date(end_time,'unixepoch','localtime') = date('now','localtime')"
+        "  GROUP BY book_id HAVING SUM(active_seconds) > 10"
+        ")");
 
     /* Streak: consecutive reading days up to today (or yesterday). */
     sqlite3_stmt *st = NULL;
@@ -321,9 +324,13 @@ int stats_book_activity(sqlite3 *db, int64_t bookid, int *today_seconds,
     sqlite3_stmt *st = NULL;
     const char *sql =
         "SELECT"
-        " IFNULL(SUM(CASE WHEN recovered=0 AND active_seconds>10"
+        " CASE WHEN IFNULL(SUM(CASE WHEN recovered=0 AND active_seconds>0"
         "   AND date(end_time,'unixepoch','localtime')"
-        "       = date('now','localtime') THEN active_seconds ELSE 0 END),0),"
+        "       = date('now','localtime') THEN active_seconds ELSE 0 END),0) > 10"
+        "  THEN IFNULL(SUM(CASE WHEN recovered=0 AND active_seconds>0"
+        "   AND date(end_time,'unixepoch','localtime')"
+        "       = date('now','localtime') THEN active_seconds ELSE 0 END),0)"
+        "  ELSE 0 END,"
         " COUNT(DISTINCT CASE WHEN active_seconds>0 AND recovered=0"
         "   AND date(end_time,'unixepoch','localtime') <= date('now','localtime')"
         "   THEN date(end_time,'unixepoch','localtime') END)"

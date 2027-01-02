@@ -134,6 +134,8 @@ typedef struct {
 
 int bs_load_reading_books(bs_context *context, bs_reading_list *out,
                           bs_error *error);
+int bs_load_top_reading_book(bs_context *context, bs_current_book *out,
+                             int *found_out, bs_error *error);
 int bs_load_completed_books(bs_context *context, bs_reading_list *out,
                             bs_error *error);
 void bs_reading_list_free(bs_reading_list *list);

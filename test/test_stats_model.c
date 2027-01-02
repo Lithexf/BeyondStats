@@ -441,7 +441,10 @@ int main(void)
      * 120 s (1 page/min), 98 untracked pages -> 5880 prior seconds. */
     assert(year.year_seconds == 6600);
     assert(year.books_finished == 2);
-    assert(year.lifetime_hours > 0.199 && year.lifetime_hours < 0.201); /* 720 s */
+    /* AUD-606: lifetime_hours includes finished-book prior_seconds so
+     * Lifetime >= This Year >= This Month (720 + 5880 = 6600 s = 1.8333 h). */
+    assert(year.lifetime_hours * 3600.0 + 1.0 >= (double)year.year_seconds);
+    assert(year.lifetime_hours > 1.83 && year.lifetime_hours < 1.84);
     assert(year.longest_streak == 2);
     assert(strcmp(year.longest_streak_start, "2024-02-28") == 0);
 
@@ -1027,29 +1030,39 @@ int main(void)
         assert(rov.rhythm_pct[3] == 0);
 
         /* Brief <= 10 s book opens today must NOT count in Read Today
-         * (overall.today_secs or per-book today_seconds), while > 10 s does. */
+         * (overall.today_secs or per-book today_seconds), while split rows on
+         * the same book summing > 10 s DO count (AUD-607). */
         sql(rtr.stats, "DELETE FROM sessions");
         sql(rtr.stats,
             "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,recovered) VALUES"
             " (1,strftime('%s','now','-2 seconds'),strftime('%s','now'),2,0),"
-            " (1,strftime('%s','now','-10 seconds'),strftime('%s','now'),10,0);");
+            " (2,strftime('%s','now','-10 seconds'),strftime('%s','now'),10,0);");
         assert(stats_overall(rtr.stats, &os) == 0);
         assert(os.today_secs == 0);
         int book_today = -1;
         assert(stats_book_activity(rtr.stats, 1, &book_today, NULL, NULL, NULL) == 0);
         assert(book_today == 0);
 
+        /* Adding a 5 s split tail on book 2 -> 10 + 5 = 15 s (> 10 s) counts! */
+        sql(rtr.stats,
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,recovered) VALUES"
+            " (2,strftime('%s','now','-5 seconds'),strftime('%s','now'),5,0);");
+        assert(stats_overall(rtr.stats, &os) == 0);
+        assert(os.today_secs == 15);
+        assert(stats_book_activity(rtr.stats, 2, &book_today, NULL, NULL, NULL) == 0);
+        assert(book_today == 15);
+
         sql(rtr.stats,
             "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,recovered) VALUES"
             " (1,strftime('%s','now','-11 seconds'),strftime('%s','now'),11,0);");
         assert(stats_overall(rtr.stats, &os) == 0);
-        assert(os.today_secs == 11);
+        assert(os.today_secs == 28);
         assert(stats_book_activity(rtr.stats, 1, &book_today, NULL, NULL, NULL) == 0);
-        assert(book_today == 11);
+        assert(book_today == 13);
 
-        /* Regression: an in-progress book with < 3 tracked pages uses the
-         * all-books fallback pace for remaining-time estimates so 1 slow
-         * opening page cannot produce a 200+ hour "Until end" estimate. */
+        /* Regression: both in-progress and completed books with < 3 tracked
+         * pages use all-books fallback pace, and bs_load_top_reading_book()
+         * matches bs_load_reading_books().books[0]. */
         sql(rtr.stats, "DELETE FROM sessions; DELETE FROM books;");
         sql(rtr.stats,
             "INSERT INTO books(book_id,title,author,npage) VALUES"
@@ -1068,6 +1081,13 @@ int main(void)
         sqlite3_close(explorer);
         bs_reading_list new_list;
         assert(bs_load_reading_books(rctx, &new_list, &error) == 0);
+        assert(new_list.count > 0);
+        bs_current_book top_single;
+        int top_found = 0;
+        assert(bs_load_top_reading_book(rctx, &top_single, &top_found, &error) == 0);
+        assert(top_found == 1);
+        assert(top_single.book_id == new_list.books[0].book_id);
+        assert(top_single.left_seconds == new_list.books[0].left_seconds);
         const bs_current_book *nb = NULL;
         for (size_t i = 0; i < new_list.count; ++i) {
             if (new_list.books[i].book_id == 99) {
@@ -1076,9 +1096,6 @@ int main(void)
             }
         }
         assert(nb != NULL);
-        /* Without the <3-page guard, 1 page / 3600 s * 155 remaining pages
-         * would produce 558,000 s (155 hours)! With all-books fallback
-         * (31 pages / 120 min = 0.2583 p/min), left_seconds is ~36,000 s (10 h). */
         assert(nb->left_seconds > 30000 && nb->left_seconds < 40000);
         bs_reading_list_free(&new_list);
 

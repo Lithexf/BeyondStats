@@ -201,17 +201,29 @@ int main(void)
 
     bs_year allocated;
     assert(bs_load_year(context, year, &allocated, &error) == 0);
-    assert(allocated.year_seconds == 4040 + 2222);
-    assert(allocated.month_seconds
-           == 4040 + (local.tm_mon == 0 ? 2222 : 1111));
     bs_reading_list completed;
     assert(bs_load_completed_books(context, &completed, &error) == 0);
     assert(completed.count == 2);
+    const bs_current_book *alpha_done = NULL;
     const bs_current_book *gamma = NULL;
-    for (size_t i = 0; i < completed.count; ++i)
-        if (strcmp(completed.books[i].title, "Gamma") == 0)
+    for (size_t i = 0; i < completed.count; ++i) {
+        if (strcmp(completed.books[i].title, "Alpha") == 0)
+            alpha_done = &completed.books[i];
+        else if (strcmp(completed.books[i].title, "Gamma") == 0)
             gamma = &completed.books[i];
-    assert(gamma);
+    }
+    assert(alpha_done && gamma);
+    /* AUD-608: Alpha has only 1 tracked page (< 3), so once Gamma adds 90
+     * tracked pages, Alpha's prior estimate uses the all-books fallback pace
+     * consistently across both Completed and Streak/Activity. */
+    assert(alpha_done->prior_seconds > 2200 && alpha_done->prior_seconds < 2240);
+    assert(allocated.year_seconds
+           == 80 + alpha_done->prior_seconds + 2222);
+    assert(allocated.month_seconds
+           == 80 + alpha_done->prior_seconds
+              + (local.tm_mon == 0 ? 2222 : 1111));
+    assert(allocated.lifetime_hours * 3600.0 + 1.0
+           >= (double)allocated.year_seconds);
     assert(strcmp(gamma->author, "Gina") == 0);
     assert(gamma->book_seconds == 2000);
     assert(gamma->prior_seconds == 222);
@@ -307,13 +319,20 @@ int main(void)
     bs_year scaled_year;
     assert(bs_load_year(context, year, &scaled_year, &error) == 0);
     assert(scaled_year.books_finished == 202);
-    /* Each of the 200 scale books has 600 s raw + 600 s prior = 1200 s. */
-    assert(scaled_year.year_seconds == 4040 + 2222 + 200 * 1200);
-    assert(scaled_year.month_seconds
-           == 4040 + (local.tm_mon == 0 ? 2222 : 1111) + 200 * 1200);
     bs_reading_list scaled_done;
     assert(bs_load_completed_books(context, &scaled_done, &error) == 0);
     assert(scaled_done.count == 204);
+    int64_t alpha_scaled_prior = 0;
+    for (size_t i = 0; i < scaled_done.count; ++i)
+        if (strcmp(scaled_done.books[i].title, "Alpha") == 0)
+            alpha_scaled_prior = scaled_done.books[i].prior_seconds;
+    assert(alpha_scaled_prior > 0);
+    /* Each of the 200 scale books has 600 s raw + 600 s prior = 1200 s. */
+    assert(scaled_year.year_seconds == 80 + alpha_scaled_prior + 2222 + 200 * 1200);
+    assert(scaled_year.month_seconds
+           == 80 + alpha_scaled_prior + (local.tm_mon == 0 ? 2222 : 1111) + 200 * 1200);
+    assert(scaled_year.lifetime_hours * 3600.0 + 1.0
+           >= (double)scaled_year.year_seconds);
     bs_reading_list_free(&scaled_done);
 
     /* Daily reading series parity: must match Calendar bit-for-bit on raw

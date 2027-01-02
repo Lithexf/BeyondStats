@@ -1645,17 +1645,17 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
         return -1;
     }
 
-    bs_reading_list list;
-    memset(&list, 0, sizeof(list));
-    int load_rc = bs_load_reading_books(ctx, &list, &err);
+    bs_current_book top_book;
+    memset(&top_book, 0, sizeof(top_book));
+    int found = 0;
+    int load_rc = bs_load_top_reading_book(ctx, &top_book, &found, &err);
     bs_context_close(ctx);
     if (load_rc != 0) {
         release_lockscreen_lock(lock_fd);
         return -1;
     }
 
-    if (list.count == 0) {
-        bs_reading_list_free(&list);
+    if (!found) {
         int cleared = 0;
         if (cfg.managed) {
             (void)unload_managed_locked(&cfg, 0);
@@ -1667,7 +1667,7 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
         return 0;
     }
 
-    const bs_current_book *top = &list.books[0];
+    const bs_current_book *top = &top_book;
     const int64_t bsecs = top->book_seconds > 0 ? top->book_seconds : 0;
     const int64_t psecs = top->prior_seconds > 0 ? top->prior_seconds : 0;
     const int64_t total_secs =
@@ -1696,13 +1696,11 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
         has_last_sig = 1;
         last_card_sig = sig;
         last_sync_mono = now_boot;
-        bs_reading_list_free(&list);
         release_lockscreen_lock(lock_fd);
         return 0;
     }
 
     if (mkdir_p(dir) != 0) {
-        bs_reading_list_free(&list);
         release_lockscreen_lock(lock_fd);
         return -1;
     }
@@ -1721,7 +1719,6 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
     int rc1 = render_card_with_assets(&card, &assets, pw, ph, port_path, &port_bytes);
     free_render_assets(&assets);
     int render_ms = (int)(mono_ms() - t0);
-    bs_reading_list_free(&list);
 
     if (rc1 != 0) {
         release_lockscreen_lock(lock_fd);
