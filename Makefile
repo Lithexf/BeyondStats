@@ -14,6 +14,10 @@ INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c
 	  src/daemon.c src/lockscreen.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
 	  src/bs_validate.c \
 	  vendor/sqlite3.c vendor/miniz.c vendor/stb_impl.c
+SYSLOG_INKVIEW_SOURCES := syslog/inkview_main.c src/tracker.c src/stats_db.c src/stats_model.c \
+	  syslog/daemon.c syslog/telemetry.c src/lockscreen.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
+	  src/bs_validate.c \
+	  vendor/sqlite3.c vendor/miniz.c vendor/stb_impl.c
 PACKAGE_VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
 PACKAGE_ROOT := build-package/BeyondStats
 PACKAGE_RELEASE := $(PACKAGE_ROOT)/applications/beyondstats/releases/$(PACKAGE_VERSION)
@@ -148,6 +152,15 @@ fuzz-smoke: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/st
 	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/fuzz_smoke
 
+# Isolated syslog telemetry unit test (normal + ASan/UBSan).
+test-syslog: $(VENDOR_BUILD)/sqlite3.o
+	mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -DBEYONDSTATS_SYSLOG=1 -Isrc -Isyslog -Ivendor \
+	  -o $(BUILD)/test_telemetry syslog/test_telemetry.c syslog/telemetry.c \
+	  $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
+	$(RUN_BUILD)/test_telemetry
+	$(CC) -fsyntax-only $(CFLAGS) -DBEYONDSTATS_SYSLOG=1 -Isrc -Isyslog -Ivendor syslog/daemon.c
+
 # Full local quality gate (tripwires, host tests, ASan/UBSan, fuzz smoke, shell syntax).
 check:
 	sh tools/check.sh
@@ -156,7 +169,10 @@ check:
 	  shellcheck packaging/BeyondStats.app test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh; \
 	fi
 	$(MAKE) test
+	$(MAKE) test-syslog
 	$(MAKE) test-asan
+	$(MAKE) test-syslog BUILD=$(ASAN_BUILD) \
+	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
 	$(MAKE) fuzz-smoke
 	$(MAKE) fuzz-smoke BUILD=$(ASAN_BUILD) \
 	  CFLAGS="-O1 -g -Wall -Wextra -Werror -std=gnu11 -fsanitize=address,undefined -fno-omit-frame-pointer"
@@ -183,6 +199,28 @@ hardfp:
 	    -Lbuild-hardfp -Wl,--no-as-needed -linkview -Wl,--as-needed \
 	    -lm -lpthread -ldl -o build-hardfp/beyondstats-inkview-hardfp'
 	@echo "Built build-hardfp/beyondstats-inkview-hardfp"
+
+# ---- Isolated syslog diagnostic builds (never mixed into live builds) ----
+qt-syslog:
+	docker run --rm -v "$(CURDIR):/src" -w /src $(QT_IMG) bash -c '\
+	  cmake -S syslog -B build-qt-syslog -DCMAKE_TOOLCHAIN_FILE=/src/third_party/pocketbook-sdk-qt6/cmake/pocketbook.toolchain.cmake \
+	  && cmake --build build-qt-syslog -j8'
+	@echo "Built build-qt-syslog/beyondstats-qt-softfp and build-qt-syslog/beyondstats-inkview-softfp"
+
+hardfp-syslog:
+	sh tools/check_hardfp_symbols.sh
+	docker build -q -t $(HARD_FP_IMG) -f tools/Dockerfile.hardfp .
+	mkdir -p build-hardfp-syslog
+	docker run --rm -v "$(CURDIR):/src" -w /src $(HARD_FP_IMG) sh -c '\
+	  arm-linux-gnueabihf-gcc -fPIC -shared -Wl,-soname,libinkview.so \
+	    inkview/hardfp_stubs.c -o build-hardfp-syslog/libinkview.so \
+	  && arm-linux-gnueabihf-gcc $(CFLAGS) -DPLATFORM_FC -DBEYONDSTATS_SYSLOG=1 \
+	    -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	    -march=armv7-a -mfpu=neon -mfloat-abi=hard \
+	    -I$(INKVIEW_INCLUDE) -Isrc -Isyslog -Ivendor $(SYSLOG_INKVIEW_SOURCES) \
+	    -Lbuild-hardfp-syslog -Wl,--no-as-needed -linkview -Wl,--as-needed \
+	    -lm -lpthread -ldl -o build-hardfp-syslog/beyondstats-inkview-hardfp'
+	@echo "Built build-hardfp-syslog/beyondstats-inkview-hardfp"
 
 # ---- Installable bundle: launcher + one atomic release directory ----
 package: qt hardfp
@@ -235,6 +273,6 @@ icons:
 	python3 tools/make_icon.py qt/qml src/app_icons_data.h
 
 clean:
-	rm -rf build build-asan build-qt build-hardfp build-package
+	rm -rf build build-asan build-qt build-qt-syslog build-hardfp build-hardfp-syslog build-package
 
-.PHONY: sdk test test-asan fuzz-smoke check qt hardfp package deploy icons clean
+.PHONY: sdk test test-syslog test-asan fuzz-smoke check qt qt-syslog hardfp hardfp-syslog package deploy icons clean

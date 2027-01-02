@@ -54,6 +54,21 @@ int main(void)
                      "{\"book_id\":42,\"title\":\"Dune \\\"Special\\\"\",\"credited_sec\":120}");
     bs_telemetry_probe_env("daemon", "unit_test");
 
+    /* AUD-633: oversized > 4096-byte payload must still emit valid JSONL
+     * with "truncated":true rather than slicing mid-JSON. */
+    char huge[5000];
+    huge[0] = '{';
+    huge[1] = '"';
+    huge[2] = 'x';
+    huge[3] = '"';
+    huge[4] = ':';
+    huge[5] = '"';
+    memset(huge + 6, 'A', sizeof(huge) - 9);
+    huge[sizeof(huge) - 3] = '"';
+    huge[sizeof(huge) - 2] = '}';
+    huge[sizeof(huge) - 1] = '\0';
+    bs_telemetry_log("daemon", "huge_event", &snap, huge);
+
     sqlite3 *db = NULL;
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
 
@@ -73,12 +88,15 @@ int main(void)
             assert(strstr(line, "\"event\":\"env_probe\"") != NULL);
             assert(strstr(line, "\"tmp_entries\":[") != NULL);
             assert(strstr(line, "\"power_supplies\":[") != NULL);
+        } else if (lines == 2) {
+            assert(strstr(line, "\"event\":\"huge_event\"") != NULL);
+            assert(strstr(line, "\"truncated\":true") != NULL);
         }
         ++lines;
     }
     fclose(f);
     sqlite3_close(db);
-    assert(lines == 2);
+    assert(lines == 3);
 
     unlink(log_path);
     puts("all telemetry tests ok");

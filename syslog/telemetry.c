@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -258,8 +259,8 @@ static void read_proc_self(bs_sys_snapshot *out)
             /* Fields after ') ': state(3) ppid(4) pgrp(5) session(6) tty(7)
              * tpgid(8) flags(9) minflt(10) cminflt(11) majflt(12) cmajflt(13)
              * utime(14) stime(15). */
-            if (sscanf(rparen + 2,
-                       "%*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu",
+            if (sscanf(rparen + 1,
+                       " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu",
                        &utime, &stime) == 2) {
                 long hz = sysconf(_SC_CLK_TCK);
                 if (hz <= 0)
@@ -306,6 +307,22 @@ static void append_line(const char *line, size_t len)
     if (snprintf(path, sizeof(path), "%s/syslog.jsonl", dir) >= (int)sizeof(path))
         return;
 
+    char lock_path[896];
+    int lock_fd = -1;
+    if (snprintf(lock_path, sizeof(lock_path), "%s/syslog.lock", dir)
+        < (int)sizeof(lock_path)) {
+        lock_fd = open(lock_path, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+        if (lock_fd >= 0) {
+            while (flock(lock_fd, LOCK_EX) != 0) {
+                if (errno != EINTR) {
+                    close(lock_fd);
+                    lock_fd = -1;
+                    break;
+                }
+            }
+        }
+    }
+
     struct stat st;
     if (stat(path, &st) == 0 && st.st_size >= (off_t)SYSLOG_MAX_BYTES) {
         char old_path[920];
@@ -315,20 +332,24 @@ static void append_line(const char *line, size_t len)
     }
 
     int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
-    if (fd < 0)
-        return;
-    size_t written = 0;
-    while (written < len) {
-        ssize_t n = write(fd, line + written, len - written);
-        if (n > 0) {
-            written += (size_t)n;
-        } else if (n < 0 && errno == EINTR) {
-            continue;
-        } else {
-            break;
+    if (fd >= 0) {
+        size_t written = 0;
+        while (written < len) {
+            ssize_t n = write(fd, line + written, len - written);
+            if (n > 0) {
+                written += (size_t)n;
+            } else if (n < 0 && errno == EINTR) {
+                continue;
+            } else {
+                break;
+            }
         }
+        close(fd);
     }
-    close(fd);
+    if (lock_fd >= 0) {
+        (void)flock(lock_fd, LOCK_UN);
+        close(lock_fd);
+    }
 }
 
 void bs_telemetry_log(const char *src, const char *event,
@@ -385,11 +406,18 @@ void bs_telemetry_log(const char *src, const char *event,
         (long long)s->ram_total_kb, (long long)s->ram_used_kb, s->ram_used_pct,
         (long long)s->proc_rss_kb, (long long)s->proc_cpu_ms, s->load_1m,
         data);
-    if (n > 0) {
-        size_t len = (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1;
-        if (line[len - 1] != '\n')
-            line[len - 1] = '\n';
-        append_line(line, len);
+    if (n > 0 && (size_t)n < sizeof(line)) {
+        append_line(line, (size_t)n);
+    } else if (n > 0) {
+        int tn = snprintf(
+            line, sizeof(line),
+            "{\"ts\":\"%s\",\"epoch\":%lld,\"boot_s\":%lld,\"mono_s\":%lld,"
+            "\"pid\":%ld,\"src\":\"%s\",\"event\":\"%s\","
+            "\"truncated\":true,\"data\":{}}\n",
+            ts_buf, (long long)now, (long long)boot_s, (long long)mono_s,
+            (long)getpid(), src_esc, ev_esc);
+        if (tn > 0 && (size_t)tn < sizeof(line))
+            append_line(line, (size_t)tn);
     }
 }
 
