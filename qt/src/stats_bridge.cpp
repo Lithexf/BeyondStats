@@ -116,7 +116,8 @@ StatsBridge::StatsBridge(QObject *parent) : QObject(parent)
         openError_ = lastError_;
     }
     bs_update_read_current(&update_);
-    bs_ui_set_active(1);
+    if (!qGuiApp || qGuiApp->applicationState() == Qt::ApplicationActive)
+        bs_ui_set_active(1);
     if (qGuiApp && qGuiApp->primaryScreen()) {
         const QSize sz = qGuiApp->primaryScreen()->size();
         bs_lockscreen_save_screen_size(sz.width(), sz.height());

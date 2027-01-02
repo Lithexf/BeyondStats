@@ -2422,7 +2422,7 @@ static void show_completed_book(int index)
 
 static void check_for_updates(int automatic)
 {
-    if (app.exiting)
+    if (app.exiting || !app.ui_visible)
         return;
     if (automatic && (!bs_update_auto_enabled() || !bs_update_network_connected()))
         return;
@@ -2963,12 +2963,22 @@ static int handler(int type, int par1, int par2)
     if (type == EVT_HIDE || type == EVT_BACKGROUND) {
         app.ui_visible = 0;
         app.data_watch_scheduled = 0;
+        app.auto_update_scheduled = 0;
+        if (ClearTimer) {
+            ClearTimer(poll_data_changes);
+            ClearTimer(automatic_update);
+        }
         bs_ui_set_active(0);
         bs_telemetry_log("inkview", "ui_state", NULL,
                          "{\"state\":\"background\",\"timers\":\"paused\"}");
         return 1;
     }
-    if (type == EVT_SHOW || type == EVT_FOREGROUND || type == EVT_REPAINT) {
+    if (type == EVT_REPAINT) {
+        if (app.ui_visible)
+            draw();
+        return 1;
+    }
+    if (type == EVT_SHOW || type == EVT_FOREGROUND) {
         if (!app.ui_visible)
             bs_telemetry_log("inkview", "ui_state", NULL,
                              "{\"state\":\"foreground\",\"timers\":\"resumed\"}");

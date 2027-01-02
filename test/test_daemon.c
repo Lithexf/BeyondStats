@@ -636,7 +636,9 @@ int main(int argc, char **argv)
         write_proc_stat(MOCK_READER_PID, 500, 0);
         write_proc_status(MOCK_READER_PID, 2000);
 
-        /* Mark BeyondStats UI foreground (using our own live PID). */
+        /* Mark BeyondStats UI foreground (using our own live PID + mock
+         * cmdline matching beyondstats). */
+        write_cmdline_args(getpid(), "/ebrmain/bin/beyondstats-qt-softfp", NULL);
         bs_ui_set_active(1);
 
         pid_t d = spawn_daemon(argv[0]);
@@ -651,7 +653,36 @@ int main(int argc, char **argv)
         assert(sql_q1(STATS_DB_TEST,
                       "SELECT COUNT(*) FROM sessions WHERE book_id=20") == 0);
 
+        /* AUD-601 regression: closing BeyondStats UI while eink-reader stays
+         * resident MUST wake the daemon promptly (SIGUSR1 + fail-safe) and
+         * resume buffered reading tracking without any explorer-3.db write. */
         bs_ui_set_active(0);
+        unsigned long post_cpu = 520;
+        unsigned long post_vcsw = 2050;
+        for (int i = 0; i < 3; ++i) {
+            usleep(800 * 1000);
+            post_cpu += 3;
+            post_vcsw += 12;
+            write_proc_stat(MOCK_READER_PID, post_cpu, 0);
+            write_proc_status(MOCK_READER_PID, post_vcsw);
+        }
+        long resumed_rows = sql_q1(STATS_DB_TEST,
+                                   "SELECT COUNT(*) FROM sessions WHERE book_id=20");
+        assert(resumed_rows >= 1);
+
+        /* AUD-609 regression: a PID-reused non-beyondstats process in
+         * UI_ACTIVE_FILE must be rejected and unlinked instead of blinding
+         * the daemon. */
+        write_cmdline_args(getpid(), "/bin/sh", NULL);
+        bs_ui_set_active(1);
+        for (int i = 0; i < 20; ++i) {
+            if (access(UI_ACTIVE_FILE, F_OK) != 0)
+                break;
+            usleep(150 * 1000);
+        }
+        assert(access(UI_ACTIVE_FILE, F_OK) != 0);
+
+        remove_cmdline(getpid());
         remove_cmdline(MOCK_READER_PID);
         assert(stop_daemon() == 0);
         int st = 0;

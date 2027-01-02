@@ -32,7 +32,19 @@ static void on_term(int sig)
     (void)sig;
     running = 0;
     if (sig_pipe[1] >= 0) {
-        char b = 1;
+        char b = 'Q';
+        ssize_t r = write(sig_pipe[1], &b, 1);
+        (void)r;
+    }
+    errno = saved_errno;
+}
+
+static void on_wake(int sig)
+{
+    int saved_errno = errno;
+    (void)sig;
+    if (sig_pipe[1] >= 0) {
+        char b = 'W';
         ssize_t r = write(sig_pipe[1], &b, 1);
         (void)r;
     }
@@ -167,22 +179,97 @@ static int is_numeric_name(const char *s)
     return 1;
 }
 
+static int ui_pid_matches(int pid)
+{
+    if (pid <= 0)
+        return 0;
+    char path[128];
+    int n = snprintf(path, sizeof(path), PROC_ROOT "/%d/cmdline", pid);
+    if (n <= 0 || (size_t)n >= sizeof(path))
+        return 0;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    char cmdline[512];
+    size_t got = fread(cmdline, 1, sizeof(cmdline), f);
+    fclose(f);
+    if (got == 0)
+        return 0;
+    const char *nul = memchr(cmdline, '\0', got);
+    const char *end = nul ? nul : (cmdline + got);
+    const char *base = cmdline;
+    for (const char *p = cmdline; p < end; ++p)
+        if (*p == '/')
+            base = p + 1;
+    size_t base_len = (size_t)(end - base);
+    return contains_ci(base, base_len, "beyondstats")
+        || contains_ci(base, base_len, "test_daemon");
+}
+
+static int live_daemon_pid_readonly(void)
+{
+    FILE *f = fopen(PIDFILE, "r");
+    if (!f)
+        return 0;
+    char line[32];
+    int pid = 0;
+    if (fgets(line, sizeof(line), f)) {
+        unsigned int parsed = 0;
+        const char *p = line;
+        while (*p >= '0' && *p <= '9'
+               && parsed <= (2147483647u - (unsigned int)(*p - '0')) / 10u)
+            parsed = parsed * 10u + (unsigned int)(*p++ - '0');
+        if (p != line && (*p == '\n' || *p == '\0') && parsed > 0)
+            pid = (int)parsed;
+    }
+    fclose(f);
+    if (pid <= 0 || pid == (int)getpid())
+        return 0;
+    if (kill(pid, 0) == 0 && daemon_pid_matches(pid))
+        return pid;
+    return 0;
+}
+
 void bs_ui_set_active(int active)
 {
     if (!active) {
         unlink(UI_ACTIVE_FILE);
+        int dpid = live_daemon_pid_readonly();
+        if (dpid > 0)
+            (void)kill(dpid, SIGUSR1);
         return;
     }
-    int fd = open(UI_ACTIVE_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    char tmp[256];
+    int tn = snprintf(tmp, sizeof(tmp), "%s.tmp.%ld",
+                      UI_ACTIVE_FILE, (long)getpid());
+    if (tn <= 0 || (size_t)tn >= sizeof(tmp))
+        return;
+    unlink(tmp);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                  0644);
     if (fd < 0)
         return;
     char buf[32];
     int n = snprintf(buf, sizeof(buf), "%ld\n", (long)getpid());
+    int ok = 0;
     if (n > 0 && (size_t)n < sizeof(buf)) {
-        ssize_t wr = write(fd, buf, (size_t)n);
-        (void)wr;
+        size_t written = 0;
+        ok = 1;
+        while (written < (size_t)n) {
+            ssize_t wr = write(fd, buf + written, (size_t)n - written);
+            if (wr < 0) {
+                if (errno == EINTR)
+                    continue;
+                ok = 0;
+                break;
+            }
+            written += (size_t)wr;
+        }
     }
-    close(fd);
+    if (close(fd) != 0)
+        ok = 0;
+    if (!ok || rename(tmp, UI_ACTIVE_FILE) != 0)
+        unlink(tmp);
 }
 
 static int beyondstats_ui_active(void)
@@ -197,10 +284,10 @@ static int beyondstats_ui_active(void)
         unlink(UI_ACTIVE_FILE);
         return 0;
     }
-    if (kill((pid_t)pid, 0) == 0 || errno == EPERM)
+    if ((kill((pid_t)pid, 0) == 0 || errno == EPERM)
+        && ui_pid_matches((int)pid))
         return 1;
-    if (errno == ESRCH)
-        unlink(UI_ACTIVE_FILE);
+    unlink(UI_ACTIVE_FILE);
     return 0;
 }
 
@@ -761,8 +848,12 @@ static void wait_for_events(int *wfd, const char *db_base, int pidfd,
             return;
         }
         if (!running || (pfds[0].revents & POLLIN)) {
+            if (pfds[0].revents & POLLIN) {
+                char drain[64];
+                while (read(sig_pipe[0], drain, sizeof(drain)) > 0) {}
+            }
             if (info_out)
-                info_out->reason = "signal";
+                info_out->reason = running ? "wake_signal" : "signal";
             return;
         }
         if (pidfd_idx >= 0
@@ -890,8 +981,13 @@ int run_daemon(void)
     memset(&action, 0, sizeof(action));
     action.sa_handler = on_term;
     sigemptyset(&action.sa_mask);
+    struct sigaction wake_action;
+    memset(&wake_action, 0, sizeof(wake_action));
+    wake_action.sa_handler = on_wake;
+    sigemptyset(&wake_action.sa_mask);
     if (sigaction(SIGTERM, &action, NULL) != 0
-        || sigaction(SIGINT, &action, NULL) != 0) {
+        || sigaction(SIGINT, &action, NULL) != 0
+        || sigaction(SIGUSR1, &wake_action, NULL) != 0) {
         close_signal_pipe();
         unlink(PIDFILE);
         close(pid_fd);
@@ -961,9 +1057,9 @@ int run_daemon(void)
                 ? (mono_now - prev_loop_mono)
                 : 0;
         prev_loop_mono = mono_now;
-        const int reader_pid = beyondstats_ui_active()
-            ? 0
-            : reader_process_pid(&cached_reader_pid);
+        const int ui_active = beyondstats_ui_active();
+        const int raw_reader_pid = reader_process_pid(&cached_reader_pid);
+        const int reader_pid = ui_active ? 0 : raw_reader_pid;
         const int active = (reader_pid > 0);
 
         if (reader_pid != pidfd_pid) {
@@ -985,9 +1081,18 @@ int run_daemon(void)
         uint64_t cur_reader_cpu = 0;
         uint64_t cpu_delta = 0;
         int cpu_active = 0;
+        int cpu_resume_active = 0;
         uint64_t cur_reader_vcsw = 0;
         uint64_t vcsw_delta = 0;
         if (active) {
+            const int vcsw_ok =
+                (read_reader_vcsw(reader_pid, &cur_reader_vcsw) == 0);
+            if (vcsw_ok) {
+                if (has_reader_vcsw && cur_reader_vcsw >= last_reader_vcsw)
+                    vcsw_delta = cur_reader_vcsw - last_reader_vcsw;
+                last_reader_vcsw = cur_reader_vcsw;
+                has_reader_vcsw = 1;
+            }
             const int cpu_ok =
                 (read_reader_cpu_jiffies(reader_pid, &cur_reader_cpu) == 0);
             if (cpu_ok) {
@@ -1009,22 +1114,21 @@ int run_daemon(void)
                             : awake_dt;
                     const int64_t susp_dt =
                         (boot_dt > awake_dt) ? (boot_dt - awake_dt) : 0;
-                    if ((int64_t)cpu_delta * 3 >= awake_dt
-                        || (susp_dt > 3 && awake_dt <= 12)) {
+                    const int cpu_rate_ok =
+                        (cpu_delta >= (uint64_t)((awake_dt + 2) / 3));
+                    if (cpu_rate_ok || (susp_dt > 3 && awake_dt <= 12))
                         cpu_active = 1;
+                    if (cpu_rate_ok
+                        || (susp_dt > 3 && awake_dt <= 12
+                            && (cpu_delta >= 2
+                                || (vcsw_ok
+                                    && vcsw_delta >= READER_RESUME_VCSW)))) {
+                        cpu_resume_active = 1;
                     }
                     last_reader_cpu = cur_reader_cpu;
                     last_cpu_awake = awake_now;
                     last_cpu_boot = mono_now;
                 }
-            }
-            const int vcsw_ok =
-                (read_reader_vcsw(reader_pid, &cur_reader_vcsw) == 0);
-            if (vcsw_ok) {
-                if (has_reader_vcsw && cur_reader_vcsw >= last_reader_vcsw)
-                    vcsw_delta = cur_reader_vcsw - last_reader_vcsw;
-                last_reader_vcsw = cur_reader_vcsw;
-                has_reader_vcsw = 1;
             }
 
             db_fingerprint cur_sig;
@@ -1256,7 +1360,7 @@ int run_daemon(void)
                                  && gap <= 2 && cpu_delta < 2
                                  && vcsw_delta < READER_WAKE_VCSW);
                             const int reader_resumed =
-                                (cpu_active
+                                (cpu_resume_active
                                  || vcsw_delta >= (gap > 2
                                                    ? READER_WAKE_VCSW
                                                    : READER_RESUME_VCSW));
@@ -1362,9 +1466,13 @@ int run_daemon(void)
         if (wfd < 0) {
             timeout_ms = poll_secs * 1000;
         } else if (!was_active || (t.session_broken && !has_reader_proc)) {
-            /* No book open (or idle/locked >= 5 min without proc counters):
-             * sleep indefinitely with zero periodic wakeups until a DB write. */
-            timeout_ms = -1;
+            /* If BeyondStats UI is foreground while eink-reader stays open in
+             * the background, keep a 1 s awake-only fail-safe poll (freezes to
+             * 0 wakeups in deep sleep) in case the UI is SIGKILL'd before
+             * sending SIGUSR1. Otherwise sleep indefinitely. */
+            timeout_ms = (ui_active && raw_reader_pid > 0)
+                ? (ACTIVE_SAMPLE_SECONDS * 1000)
+                : -1;
         } else if (has_reader_proc) {
             timeout_ms = ACTIVE_SAMPLE_SECONDS * 1000;
         } else {
