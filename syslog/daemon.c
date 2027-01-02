@@ -58,6 +58,17 @@ static int64_t presence_clock_seconds(void)
     return (int64_t)time(NULL);
 }
 
+/* Monotonic clock excluding suspend (CLOCK_MONOTONIC). Used to compute the
+ * awake-time rate of reader CPU jiffies so eink-reader's idle ~0.125 jiffy/s
+ * awake event loop never registers as active page turns. */
+static int64_t awake_clock_seconds(void)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+        return (int64_t)ts.tv_sec;
+    return (int64_t)time(NULL);
+}
+
 static int configured_poll_seconds(int *overridden)
 {
     if (overridden)
@@ -914,6 +925,8 @@ int run_daemon(void)
     memset(&last_db_sig, 0, sizeof(last_db_sig));
     int has_reader_cpu = 0;
     uint64_t last_reader_cpu = 0;
+    int64_t last_cpu_awake = 0;
+    int64_t last_cpu_boot = 0;
     int has_reader_vcsw = 0;
     uint64_t last_reader_vcsw = 0;
 #ifdef BEYONDSTATS_SYSLOG
@@ -942,6 +955,7 @@ int run_daemon(void)
             wfd = watch_library(t.explorer_path);
 
         const int64_t mono_now = presence_clock_seconds();
+        const int64_t awake_now = awake_clock_seconds();
         const int64_t loop_boot_delta =
             (prev_loop_mono > 0 && mono_now > prev_loop_mono)
                 ? (mono_now - prev_loop_mono)
@@ -960,6 +974,8 @@ int run_daemon(void)
             pidfd_pid = reader_pid;
             has_reader_cpu = 0;
             last_reader_cpu = 0;
+            last_cpu_awake = 0;
+            last_cpu_boot = 0;
             has_reader_vcsw = 0;
             last_reader_vcsw = 0;
             if (reader_pid > 0)
@@ -968,6 +984,7 @@ int run_daemon(void)
 
         uint64_t cur_reader_cpu = 0;
         uint64_t cpu_delta = 0;
+        int cpu_active = 0;
         uint64_t cur_reader_vcsw = 0;
         uint64_t vcsw_delta = 0;
         if (active) {
@@ -976,10 +993,29 @@ int run_daemon(void)
             if (cpu_ok) {
                 if (has_reader_cpu && cur_reader_cpu >= last_reader_cpu)
                     cpu_delta = cur_reader_cpu - last_reader_cpu;
-                if (!has_reader_cpu || cur_reader_cpu < last_reader_cpu
-                    || cpu_delta >= READER_ACTIVITY_JIFFIES) {
+                if (!has_reader_cpu || cur_reader_cpu < last_reader_cpu) {
                     last_reader_cpu = cur_reader_cpu;
+                    last_cpu_awake = awake_now;
+                    last_cpu_boot = mono_now;
                     has_reader_cpu = 1;
+                } else if (cpu_delta >= READER_ACTIVITY_JIFFIES) {
+                    const int64_t awake_dt =
+                        (awake_now > last_cpu_awake)
+                            ? (awake_now - last_cpu_awake)
+                            : 1;
+                    const int64_t boot_dt =
+                        (mono_now > last_cpu_boot)
+                            ? (mono_now - last_cpu_boot)
+                            : awake_dt;
+                    const int64_t susp_dt =
+                        (boot_dt > awake_dt) ? (boot_dt - awake_dt) : 0;
+                    if ((int64_t)cpu_delta * 3 >= awake_dt
+                        || (susp_dt > 3 && awake_dt <= 12)) {
+                        cpu_active = 1;
+                    }
+                    last_reader_cpu = cur_reader_cpu;
+                    last_cpu_awake = awake_now;
+                    last_cpu_boot = mono_now;
                 }
             }
             const int vcsw_ok =
@@ -1168,7 +1204,7 @@ int run_daemon(void)
                             wake_anchor =
                                 (loop_boot_delta >= idle_secs) ? 1 : 0;
                         } else if (t.cur_book > 0
-                                   && (cpu_delta >= READER_ACTIVITY_JIFFIES
+                                   && (cpu_active
                                        || vcsw_delta >= (gap > 2
                                                          ? READER_WAKE_VCSW
                                                          : READER_ACTIVITY_VCSW))
@@ -1220,7 +1256,7 @@ int run_daemon(void)
                                  && gap <= 2 && cpu_delta < 2
                                  && vcsw_delta < READER_WAKE_VCSW);
                             const int reader_resumed =
-                                (cpu_delta >= READER_ACTIVITY_JIFFIES
+                                (cpu_active
                                  || vcsw_delta >= (gap > 2
                                                    ? READER_WAKE_VCSW
                                                    : READER_RESUME_VCSW));

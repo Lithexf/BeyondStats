@@ -474,9 +474,11 @@ int main(int argc, char **argv)
         assert(rows_after_break == 1);
         assert(active_after_break >= 3 && active_after_break <= 6);
 
-        /* Resume turning pages (1 jiffy) while explorer.db is STILL untouched
-         * -> daemon starts a 2nd session row via buffered resume. */
-        cpu += 1;
+        /* Resume turning pages (2 jiffies after 4 s awake idle) while
+         * explorer.db is STILL untouched -> daemon starts a 2nd session row
+         * via buffered resume (a single 1-jiffy tick after >= 4 s awake with
+         * no suspend is filtered as idle heartbeat noise). */
+        cpu += 2;
         write_proc_stat(MOCK_READER_PID, cpu, 10);
         long rows_after_resume = 0;
         for (int i = 0; i < 30; ++i) {
@@ -656,6 +658,118 @@ int main(int argc, char **argv)
         assert(waitpid(d, &st, 0) == d);
         remove_cmdline(d);
         assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    }
+
+    /* Regression: eink-reader's idle 2 Hz awake event loop (+2 vcsw/s and +1
+     * CPU jiffy every ~6-8 awake seconds with 0 suspend) must NOT keep a
+     * session alive past idle_secs and must NOT resume a broken session, while
+     * a real awake page-turn burst (+2 jiffies within 1 s) DOES resume. */
+    {
+        unlink(STATS_DB_TEST);
+        unlink(STATS_DB_TEST "-wal");
+        unlink(STATS_DB_TEST "-shm");
+        unlink(EXPLORER_DB_TEST);
+        unlink(PIDFILE);
+
+        sqlite3 *exp = NULL;
+        assert(sqlite3_open(EXPLORER_DB_TEST, &exp) == SQLITE_OK);
+        sql_exec(exp,
+                 "CREATE TABLE books_impl (id INTEGER PRIMARY KEY, title TEXT, author TEXT);"
+                 "CREATE TABLE files (book_id INTEGER, storageid INTEGER, fast_hash BLOB);"
+                 "CREATE TABLE books_settings (bookid INTEGER, profileid INTEGER,"
+                 " position TEXT, position_ts INTEGER, cpage INTEGER, npage INTEGER,"
+                 " opentime INTEGER, completed INTEGER, completed_ts INTEGER);");
+        long t0 = (long)time(NULL) - 10;
+        char sql[512];
+        snprintf(sql, sizeof sql,
+                 "INSERT INTO books_impl VALUES (21,'IdleHeartbeatBook','Author');"
+                 "INSERT INTO files VALUES (21,1,x'3344');"
+                 "INSERT INTO books_settings VALUES (21,1,'p',%ld,7,163,%ld,0,0);",
+                 t0, t0);
+        sql_exec(exp, sql);
+        sqlite3_close(exp);
+
+        assert(setenv("BEYONDSTATS_POLL_SECONDS", "1", 1) == 0);
+        assert(setenv("BEYONDSTATS_IDLE_SECONDS", "3", 1) == 0);
+        write_cmdline_args(MOCK_READER_PID,
+                           "/ebrmain/bin/eink-reader.app",
+                           "/mnt/ext1/books/danmachi3.epub");
+        unsigned long cpu = 200;
+        unsigned long vcsw = 3000;
+        write_proc_stat(MOCK_READER_PID, cpu, 10);
+        write_proc_status(MOCK_READER_PID, vcsw);
+
+        pid_t d = spawn_daemon(argv[0]);
+        wait_for_pidfile();
+        usleep(400 * 1000);
+
+        /* Active page turns for 2 s (+1 jiffy/s -> 1.0 jiffy/awake-sec). */
+        for (int i = 0; i < 2; ++i) {
+            usleep(1000 * 1000);
+            cpu += 1;
+            vcsw += 2;
+            write_proc_stat(MOCK_READER_PID, cpu, 10);
+            write_proc_status(MOCK_READER_PID, vcsw);
+        }
+
+        /* Now sit idle awake for 5 s while simulating the 2 Hz idle heartbeat
+         * (+2 vcsw every 1 s, +1 CPU jiffy once after 5 awake seconds).
+         * The daemon MUST break at idle_secs=3 and MUST NOT resume on the
+         * slow +1 jiffy heartbeat at t=5 s. */
+        for (int i = 1; i <= 5; ++i) {
+            usleep(1000 * 1000);
+            vcsw += 2;
+            if (i == 5)
+                cpu += 1;
+            write_proc_stat(MOCK_READER_PID, cpu, 10);
+            write_proc_status(MOCK_READER_PID, vcsw);
+        }
+        usleep(400 * 1000);
+
+        long rows_idle = sql_q1(STATS_DB_TEST,
+                                "SELECT COUNT(*) FROM sessions WHERE book_id=21");
+        long active_idle = sql_q1(STATS_DB_TEST,
+                                  "SELECT IFNULL(SUM(active_seconds),0) FROM sessions"
+                                  " WHERE book_id=21");
+        assert(rows_idle == 1);
+        assert(active_idle >= 1 && active_idle <= 4);
+
+        /* Another slow +1 jiffy heartbeat 5 s later still must NOT resume. */
+        for (int i = 1; i <= 5; ++i) {
+            usleep(1000 * 1000);
+            vcsw += 2;
+            if (i == 5)
+                cpu += 1;
+            write_proc_stat(MOCK_READER_PID, cpu, 10);
+            write_proc_status(MOCK_READER_PID, vcsw);
+        }
+        usleep(400 * 1000);
+        assert(sql_q1(STATS_DB_TEST,
+                      "SELECT COUNT(*) FROM sessions WHERE book_id=21") == 1);
+
+        /* A real page turn (+2 jiffies within 1 s) DOES resume cleanly. */
+        usleep(1000 * 1000);
+        cpu += 2;
+        vcsw += 2;
+        write_proc_stat(MOCK_READER_PID, cpu, 10);
+        write_proc_status(MOCK_READER_PID, vcsw);
+        long rows_resumed = 0;
+        for (int i = 0; i < 30; ++i) {
+            rows_resumed = sql_q1(STATS_DB_TEST,
+                                  "SELECT COUNT(*) FROM sessions WHERE book_id=21");
+            if (rows_resumed >= 2)
+                break;
+            usleep(150 * 1000);
+        }
+        assert(rows_resumed == 2);
+
+        remove_cmdline(MOCK_READER_PID);
+        assert(stop_daemon() == 0);
+        int st = 0;
+        assert(waitpid(d, &st, 0) == d);
+        remove_cmdline(d);
+        assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+        unsetenv("BEYONDSTATS_IDLE_SECONDS");
     }
 
     puts("all daemon tests ok");

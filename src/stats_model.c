@@ -2157,17 +2157,25 @@ static void enrich_book(bs_current_book *out, sqlite3 *explorer, sqlite3 *stats,
     if (out->book_seconds < 0)
         out->book_seconds = 0;
     /* Displayed pages/hour must be strictly book-scoped. The all-books
-     * fallback is only for estimating untracked prior time below. */
+     * fallback is only for estimating untracked prior time and remaining time
+     * below. */
     out->pages_per_min = pages_per_minute > 0 ? pages_per_minute : 0.0;
     if (pages_per_minute <= 0)
         pages_per_minute = fallback_pages_per_min;
     enrich_book_activity(out, stats, bookid, completed_day);
+    /* For an in-progress book with fewer than 3 tracked pages, a single slow
+     * opening or TOC page can skew the per-book pace wildly (e.g. 200+ hours
+     * remaining). Fall back to the reader's all-books pace for remaining-time
+     * and untracked-prior estimates until >= 3 pages are tracked. */
+    double estimate_ppm = pages_per_minute;
+    if (!completed && tracked_pages < 3 && fallback_pages_per_min > 0.0)
+        estimate_ppm = fallback_pages_per_min;
     out->prior_seconds = estimate_prior_seconds(completed, cpage, npage,
                                                 tracked_pages,
-                                                pages_per_minute);
-    if (pages_per_minute > 0 && npage > cpage && !completed)
+                                                estimate_ppm);
+    if (estimate_ppm > 0 && npage > cpage && !completed)
         out->left_seconds =
-            (int64_t)((npage - cpage) / pages_per_minute * 60.0);
+            (int64_t)((npage - cpage) / estimate_ppm * 60.0);
 }
 
 /* Enrich a completed book using metadata already fetched by finished_books()

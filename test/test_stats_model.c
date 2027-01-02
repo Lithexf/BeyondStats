@@ -1047,6 +1047,41 @@ int main(void)
         assert(stats_book_activity(rtr.stats, 1, &book_today, NULL, NULL, NULL) == 0);
         assert(book_today == 11);
 
+        /* Regression: an in-progress book with < 3 tracked pages uses the
+         * all-books fallback pace for remaining-time estimates so 1 slow
+         * opening page cannot produce a 200+ hour "Until end" estimate. */
+        sql(rtr.stats, "DELETE FROM sessions; DELETE FROM books;");
+        sql(rtr.stats,
+            "INSERT INTO books(book_id,title,author,npage) VALUES"
+            " (1,'Alpha','A',100),(99,'NewBook','N',163);");
+        sql(rtr.stats,
+            "INSERT INTO sessions(book_id,start_time,end_time,active_seconds,"
+            " pages_start,pages_end,recovered) VALUES"
+            " (1,strftime('%s','2024-05-01 10:00:00'),strftime('%s','2024-05-01 11:00:00'),3600,1,31,0),"
+            " (99,strftime('%s','2024-05-02 10:00:00'),strftime('%s','2024-05-02 11:00:00'),3600,7,8,0);");
+        assert(sqlite3_open(explorer_path, &explorer) == SQLITE_OK);
+        sql(explorer,
+            "INSERT INTO books_impl(id,title,author) VALUES (99,'NewBook','N');"
+            "INSERT INTO files VALUES (99,1,x'99',1,'newbook.epub',10);"
+            "INSERT INTO books_settings VALUES"
+            " (99,1,'p',1710000900,8,163,1710000900,0,0);");
+        sqlite3_close(explorer);
+        bs_reading_list new_list;
+        assert(bs_load_reading_books(rctx, &new_list, &error) == 0);
+        const bs_current_book *nb = NULL;
+        for (size_t i = 0; i < new_list.count; ++i) {
+            if (new_list.books[i].book_id == 99) {
+                nb = &new_list.books[i];
+                break;
+            }
+        }
+        assert(nb != NULL);
+        /* Without the <3-page guard, 1 page / 3600 s * 155 remaining pages
+         * would produce 558,000 s (155 hours)! With all-books fallback
+         * (31 pages / 120 min = 0.2583 p/min), left_seconds is ~36,000 s (10 h). */
+        assert(nb->left_seconds > 30000 && nb->left_seconds < 40000);
+        bs_reading_list_free(&new_list);
+
         bs_context_close(rctx);
         tracker_close(&rtr);
         unlink(rhythm_path);
