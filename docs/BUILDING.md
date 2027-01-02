@@ -35,9 +35,11 @@ make sdk
 ```
 
 This fetches [fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6)
-at the pinned commit in `Makefile` into `third_party/` and sparse-checks-out
-only the four SDK files the build links against (`inkview.h`, `hwconfig.h` and
-two stub libraries) — about 2 MB, not the full 2.6 GB SDK submodule.
+at the pinned commit in `Makefile` into git-ignored `third_party/` and
+sparse-checks-out only the four SDK files the Docker cross-builds link against
+(`inkview.h`, `hwconfig.h` and two stub libraries) — about 2 MB, not the full
+2.6 GB SDK submodule. (A cleaned local reference copy of the PocketBook Qt6 /
+SDK-B288 headers and stub libraries is also retained under `sdk/`.)
 
 ## Build
 
@@ -113,8 +115,10 @@ make deploy DEVICE=/mnt/pb710   # override mount point on Linux/WSL
 ## Tests
 
 ```bash
-make check   # full local gate: tripwires, shell syntax, host tests, ASan/UBSan, fuzz smoke
-make test    # host tests only
+make check       # full local gate: tripwires, shell syntax, host tests, syslog tests, ASan/UBSan, fuzz smoke
+make test        # host tests only
+make test-syslog # isolated diagnostic telemetry unit tests
+make lint-qml    # run qmllint in the Qt6 builder image (when available)
 ```
 
 Builds and runs the tracker, daemon singleton, daemon integration, file-handler
@@ -138,8 +142,10 @@ make icons
 
 ## Project layout
 
-See the project tree in [README.md](../README.md#project-layout). Fetched SDK
-files live in the git-ignored `third_party/` directory.
+See the project tree in [README.md](../README.md#project-layout). Docker
+cross-build SDK files fetched by `make sdk` live in the git-ignored
+`third_party/` directory; a cleaned PocketBook SDK reference copy also lives in
+`sdk/`.
 
 ## Runtime data flow
 
@@ -165,8 +171,9 @@ stock reader <--> explorer-3.db (read-only)
   InkView and also supplies the daemon entry point for both ABIs.
 - `packaging/BeyondStats.app` selects the ABI, starts tracking, attempts Qt and
   falls back to InkView when no ready marker appears.
-- `qt/qml/` is the UI. Text goes through the `Tr` singleton for DE/EN; all
-  spacing/colors come from the firmware's `GlobalValues`.
+- `qt/qml/` is the UI. Copy is English-only (with date and duration helpers in
+  the `Tr` singleton); all spacing/colors come from the firmware's
+  `GlobalValues`.
 
 See the toolchain notes in
 [fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6) for

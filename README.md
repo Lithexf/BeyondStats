@@ -10,9 +10,9 @@ v1.4.5.
 
 > Tested on **PocketBook Era Lite (PB710), firmware 6.x**.
 
-| Overview | Streak | Calendar | Completed |
+| Overview | Activity | Calendar | Completed |
 |:---:|:---:|:---:|:---:|
-| ![Overview](docs/images/overview.png) | ![Streak](docs/images/streak.png) | ![Calendar](docs/images/calendar.png) | ![Completed](docs/images/completed.png) |
+| ![Overview](docs/images/overview.png) | ![Activity](docs/images/streak.png) | ![Calendar](docs/images/calendar.png) | ![Completed](docs/images/completed.png) |
 
 ## What it does
 
@@ -25,7 +25,7 @@ v1.4.5.
     `Lifetime reading` on the left, paired with global `Pages turned` and your
     4-bar `WHEN YOU READ` Lifetime Rhythm (`Morning`, `Afternoon`, `Evening`,
     `Night` + peak 2-hour window) on the right.
-  - **Streak** — monthly, yearly, and lifetime reading hours, monthly/yearly
+  - **Activity** — monthly, yearly, and lifetime reading hours, monthly/yearly
     reading days, books read this year, and two equal side-by-side rounded
     cards: a compact 1-month heatmap card (`‹ Month Year ›`) on the left and a
     7-day daily reading bar graph (`‹ Date Range ›`, tap any bar for exact
@@ -38,8 +38,8 @@ v1.4.5.
 - **Per-book stats & consistent totals:** Today's time, average session length,
   and pages/hour belong strictly to the book you're viewing. If you installed
   BeyondStats partway through a book, it estimates your earlier reading time
-  from your reading pace — and Streak's monthly and yearly totals match the
-  Completed shelf.
+  from your reading pace — and Activity's monthly, yearly, and lifetime totals
+  match the Completed shelf.
 - **Accurate reading sessions:**
   - Brief accidental book opens (`<= 10 seconds`) are ignored in `Read Today`,
     and only reads of **1 minute or more** count toward session averages.
@@ -123,8 +123,8 @@ BeyondStats
 +-- packaging/                 launcher & install notes
 +-- test/                      automated tests & fuzz smoke
 +-- tools/                     icon generator & check scripts
-+-- vendor/                    bundled SQLite & miniz
-+-- sdk/                       vendored PocketBook Qt6 & SDK-B288 headers/stub libs
++-- vendor/                    bundled SQLite, miniz, stb_image & stb_truetype
++-- sdk/                       cleaned PocketBook Qt6 & SDK-B288 headers/stub libs (cross-builds fetch pinned SDK into git-ignored third_party/)
 +-- docs/                      BUILDING, HANDOVER, KOREADER, repomix-output.xml, screenshots
 +-- audit/                     audit reports & remediation plans
 +-- syslog/                    separate, test-only diagnostic logger variant & archived test logs (not in main build)
@@ -150,8 +150,10 @@ records live in `docs/` and `audit/`:
 
 Cross-compilation builds on
 [fstanis/pocketbook-sdk-qt6](https://github.com/fstanis/pocketbook-sdk-qt6),
-and the app bundles [SQLite](https://www.sqlite.org/) (public domain) and
-[miniz](https://github.com/richgel999/miniz) (MIT).
+and the app bundles [SQLite](https://www.sqlite.org/) (public domain),
+[miniz](https://github.com/richgel999/miniz) (MIT), and
+[stb_image](https://github.com/nothings/stb) v2.30 /
+[stb_truetype](https://github.com/nothings/stb) v1.26 (public domain / MIT).
 
 MIT — see [LICENSE](LICENSE). Not affiliated with PocketBook; use at your own
 risk.
