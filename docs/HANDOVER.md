@@ -1,11 +1,33 @@
 # BeyondStats — Engineering Handover
 
-**Date:** 2027-01-01  
+**Date:** 2027-01-02  
 **Repository:** `https://github.com/Lithexf/BeyondStats`  
-**Plans:** [audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (completed; see [audit/AUDIT_5_CLOSURE.md](../audit/AUDIT_5_CLOSURE.md)),
+**Plans:** [audit/RESOLUTION_PLAN_6.md](../audit/RESOLUTION_PLAN_6.md) (completed across WP-01..WP-12),
+[audit/RESOLUTION_PLAN_5.md](../audit/RESOLUTION_PLAN_5.md) (completed; see [audit/AUDIT_5_CLOSURE.md](../audit/AUDIT_5_CLOSURE.md)),
 [audit/RESOLUTION_PLAN_4.md](../audit/RESOLUTION_PLAN_4.md) (completed),
 [audit/RESOLUTION_PLAN_v2.md](../audit/RESOLUTION_PLAN_v2.md) (superseded), and
 [audit/RESOLUTION_PLAN.md](../audit/RESOLUTION_PLAN.md) (v1)
+
+## `BeyondStats-f215` live & `BeyondStats-f216-syslog` builds — Run 9 Fix & Audit 6 Full Remediation (`WP-01`..`WP-12`, 2027-01-02, `80adccd`..`a9b3b97`)
+
+- **Run 9 phantom reading & ETA fix (`80adccd`):**
+  - Added awake-CPU rate filtering (`CLOCK_MONOTONIC` vs `CLOCK_BOOTTIME`) in `src/daemon.c` & `syslog/daemon.c` so slow awake idle heartbeats never credit phantom reading time, plus `< 3`-page ETA fallback in `src/stats_model.c`, and archived `syslog/device_logs/run-09_2027-01-02_pb619_f199_syslog.jsonl`.
+- **Audit 6 (`audit/AUDIT_REPORT_6.md` & `audit/RESOLUTION_PLAN_6.md`, `62bde1e`..`c9d9b17`) — all 12 work packages executed with human decisions Q1–Q5 honored:**
+  - **WP-01 (`efcdeca` — Daemon/UI lifecycle & resume hardening):** Atomic `UI_ACTIVE_FILE` writes with `/proc/<pid>/cmdline` verification, `SIGUSR1` instant daemon wakeup on UI hide/exit + 1 s awake fail-safe poll when reader stays resident, overflow-safe `cpu_active` vs `cpu_resume_active` split, InkView `EVT_REPAINT` separation + background timer cancellation, and Qt `ApplicationActive` guard.
+  - **WP-02 (`43f5087` — Tracker session durability):** Anchor-row-guarded `find_latest_session_row()` widening for buffered midnight splits and `int tracker_flush()` gating `tracker_break_session()` state advancement on flush success.
+  - **WP-03 (`9b0aeaa` — Lock-screen clock, concurrency & image hardening):** `CLOCK_BOOTTIME` 15-min throttle (enforced by `tools/check.sh`), 3-level sync force enum (`NORMAL` / `BYPASS_THROTTLE` / `FORCE_REDRAW`), `O_EXCL|O_NOFOLLOW` `write_cfg()`, `flock` around config updates, quantized `< 60 s` duration signatures, stale lock-screen cleanup when last active book finishes, `INT64_MAX`-saturated totals, and pre-decode `stbi_info_from_memory()` (`<= 4096 px`, `<= 16 MP`) guard.
+  - **WP-04 (`5d60871` — Stats math & query performance):** Grouped-by-book `HAVING SUM(active_seconds) > 10` in `stats_db.c`, overflow-safe `safe_seconds_from_double()`, `< 3`-page fallback for completed books, finished-book `prior_seconds` included in `lifetime_hours` (`Lifetime >= This Year >= This Month`, Q2), `bs_load_top_reading_book()` (`LIMIT 1`), lazy `cover_title_index`, and O(1) bulk `prefetch_completed_aggs()`.
+  - **WP-05 (`f48323a` — Memory & virtualization):** Added `sourceSize` to `CalendarTab.qml` covers, 4-column portrait breakpoint (`650 dp`) + virtualized `GridView` in `CompletedTab.qml`, and deduplicated InkView `LoadPNG8` cover cache.
+  - **WP-06 (`8df498e` — Layout, rotation & navigation):** Fixed InkView Overview text heights, landscape scaling & clipping, added `reinit_screen_metrics()` / `EVT_ORIENTATION` + Qt6 `QScreen::geometryChanged` rotation support, shared `overview_book_cover_h()` + dot taps, `28×28 dp` Qt6 dot hitboxes, Qt6 hardware-key navigation, and Settings/Completed dialog clamping.
+  - **WP-07 (`4c2e744` — Error UX & Activity tab rename):** Renamed `"Streak"` → `"Activity"` in both UIs and dropped unused streak exports (Q1); split KOReader note vs real Autostart errors; added Qt6 `lockScreenError` and InkView hourglass/error messages; fixed Activity error masking, wrong-year fallback, and atomic graph paging.
+  - **WP-08 (`b101b7c` — Syslog integration & telemetry fixes):** Fixed `rparen + 1`, valid truncated JSONL on `> 4096`-byte lines, and `flock()` log rotation in `syslog/telemetry.c`; wired `test-syslog` (normal + ASan/UBSan), `qt-syslog`, `hardfp-syslog`, and zero-telemetry production isolation tripwire into `Makefile` & `tools/check*.sh`.
+  - **WP-09 (`22f49c6` — SDK cleanup & build hygiene):** Removed broken symlinks and extraneous junk inside `sdk/` (Q4), left `to_install/archive/`, `docs/repomix-output.xml`, and `LICENSE` untouched (Q3/Q5), cached hardfp vendor `.o` objects with `-w` + `-Werror` on project sources, hardened `Makefile` `deploy` with checksum verification, and added `lint-qml`.
+  - **WP-10 (`b17939e` — Core/UI polish & dead-code sweep):** Overflow-free ZIP64 ratio checks, FB2 `allow_webp`, deterministic `bs_daemon_eval_cpu_activity()` seam + unit tests, PID-qualified fuzz temp paths, `q_int64()` in `stats_db.c`, `O_EXCL|O_NOFOLLOW` in `app_icons.c`, InkView `PartialUpdate()` micro-interactions + UTF-8 `short_title()` + `size_t` `invert_bitmap()`, Qt6 Overview/Calendar midnight rollover timers + monogram fallback + Completed header + `< 1m` / `"Read Today"` parity + `InvertedCoverProvider` `#`/`?` fix, removed dead QRC BMPs / `updateDetail` / `STUB(StringWidth)`, and shared runtime `bs_install_root()` helper.
+  - **WP-11 (`c9d9b17` — Docs & credits):** Synced `docs/BUILDING.md` (removed obsolete `DE/EN` claim), `README.md`, and `FORK_CHANGES.md` (Activity tab naming, SDK layout, and `stb_image` v2.30 / `stb_truetype` v1.26 credits).
+- **ARM release builds & verification (`WP-12`, `a9b3b97`):**
+  - Passed full `make check` (all 10 regression tripwires, `sh -n`, hardfp weak-symbol check, 10 host C suites + `test_launcher.sh` + `test-syslog`, ASan/UBSan `-Werror` suites, normal + ASan fuzz smoke).
+  - Built & verified **`BeyondStats-f215`** (zero telemetry & zero German strings verified via `strings`, ARM EABI5 softfp + hardfp) in `to_install/live/BeyondStats-f215.zip` (SHA-256 `837e7373bba0eb0075213c6e41105ef7c50ac7bba3bdf58210e86c20b4902e73`).
+  - Built & verified **`BeyondStats-f216-syslog`** in `to_install/to_syslog/BeyondStats-f216-syslog.zip` (SHA-256 `f0975f07322e04f7804e4dd66f378565c25492ad7559dd29da6fa9ccfcc69dc6`).
 
 ## `BeyondStats-f198` live build — UI Foreground Guard, Suspend-Thaw Filter & `> 10 s` Read Today Threshold (2027-01-01, `27b67e2`, `dc5cdb9`, `1fd27b9`, `54e0035`)
 

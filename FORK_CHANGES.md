@@ -1,6 +1,6 @@
 # BeyondStats — Changes from Upstream
 
-*Compared with upstream BetterStats v1.4.5; current build: `BeyondStats-f198` (`f198`, commit `dc5cdb9`).*
+*Compared with upstream BetterStats v1.4.5; current build: `BeyondStats-f215` (`f215`, commit `a9b3b97`).*
 
 - **New name: BeyondStats** — fully renamed app, launcher IDs/icons, release packages, executables, environment variables, and user-facing documents; reading history is migrated automatically from the old data directory.
 
