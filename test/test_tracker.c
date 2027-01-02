@@ -1018,6 +1018,67 @@ int main(void)
                            " ORDER BY start_time DESC LIMIT 1") == m2);
         assert(q1(t.stats, "SELECT active_seconds FROM sessions WHERE book_id=92"
                            " ORDER BY start_time DESC LIMIT 1") == 69);
+
+        /* AUD-603 regression A: buffered midnight-split row created while
+         * explorer-3.db stays frozen at 23:50 must be adopted (NOT Day-1)
+         * after tracker_clear_active() (UI switch or daemon restart). */
+        ex(t.stats, "DELETE FROM sessions WHERE book_id=92");
+        tracker_clear_active(&t);
+        int64_t mid_open = mk_local(2024, 7, 6, 23, 50, 0);
+        int64_t mid_day2 = mk_local(2024, 7, 7, 0, 0, 0);
+        bf.opentime = mid_open; bf.position_ts = mid_open; bf.cpage = 100;
+        assert(tracker_observe(&t, &bf, 0) == 1);
+        /* Read 12 min (720 s) across midnight to 00:02 with frozen DB. */
+        p = 0;
+        for (int i = 1; i <= 12; ++i) {
+            p += 60;
+            assert(tracker_note_activity(&t, p, mid_open + p) == 2);
+        }
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=92") == 2);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=92 AND start_time=(SELECT MIN(start_time)"
+                           " FROM sessions WHERE book_id=92)") == 600);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=92 AND start_time=(SELECT MAX(start_time)"
+                           " FROM sessions WHERE book_id=92)") == 120);
+        /* UI switch / daemon restart: explorer-3.db still frozen at 23:50. */
+        tracker_clear_active(&t);
+        assert(tracker_observe(&t, &bf, 0) == 1);
+        assert(t.cur_row_start == mid_day2);
+        assert(tracker_note_activity(&t, 120, mid_day2 + 240) == 2);
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=92") == 2);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=92 AND start_time=(SELECT MIN(start_time)"
+                           " FROM sessions WHERE book_id=92)") == 600);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=92 AND start_time=(SELECT MAX(start_time)"
+                           " FROM sessions WHERE book_id=92)") == 240);
+
+        /* AUD-603 regression B: buffered post-break row (start_time > frozen
+         * position_ts) must be adopted cleanly after tracker_clear_active(). */
+        ex(t.stats, "DELETE FROM sessions WHERE book_id=92");
+        tracker_clear_active(&t);
+        int64_t pb1 = mk_local(2024, 7, 8, 10, 0, 0);
+        bf.opentime = pb1; bf.position_ts = pb1; bf.cpage = 110;
+        assert(tracker_observe(&t, &bf, 0) == 1);
+        assert(tracker_note_activity(&t, 120, pb1 + 120) == 2);
+        tracker_break_session(&t, 120);
+        /* Resume 20 min later (buffered Row 2 at 10:22..10:23, 60 s). */
+        int64_t pb2 = pb1 + 1320;
+        assert(tracker_note_activity(&t, 180, pb2 + 60) == 2);
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=92") == 2);
+        /* UI switch while DB stays frozen at 10:00 -> must adopt Row 2! */
+        tracker_clear_active(&t);
+        assert(tracker_observe(&t, &bf, 0) == 1);
+        assert(t.cur_row_start >= pb2);
+        assert(tracker_note_activity(&t, 120, pb2 + 180) == 2);
+        assert(q1(t.stats, "SELECT COUNT(*) FROM sessions WHERE book_id=92") == 2);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=92 AND start_time=(SELECT MIN(start_time)"
+                           " FROM sessions WHERE book_id=92)") == 120);
+        assert(q1(t.stats, "SELECT active_seconds FROM sessions"
+                           " WHERE book_id=92 AND start_time=(SELECT MAX(start_time)"
+                           " FROM sessions WHERE book_id=92)") == 180);
     }
 
     tracker_close(&t);

@@ -71,8 +71,8 @@ int tracker_recover(tracker *t);
 int tracker_observe(tracker *t, const pb_state *s, int64_t present);
 /* Writes the current session through end_time. Call before any code path that
  * would lose the in-memory presence counter (book switch, daemon exit). Safe
- * to call when no session is active. */
-void tracker_flush(tracker *t, int64_t present, int64_t end_time);
+ * to call when no session is active. Returns 0 on success/no-op, -1 on error. */
+int tracker_flush(tracker *t, int64_t present, int64_t end_time);
 /* Records verified reader CPU page-turn activity while eink-reader buffers
  * explorer-3.db writes in RAM until book close. Keeps the page-time budget in
  * sync with active reading, checkpoints periodically (>= 60 s) with zero idle

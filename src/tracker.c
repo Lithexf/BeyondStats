@@ -773,10 +773,10 @@ rollback:
     return -1;
 }
 
-void tracker_flush(tracker *t, int64_t present, int64_t end_time)
+int tracker_flush(tracker *t, int64_t present, int64_t end_time)
 {
     if (!t || t->cur_book <= 0 || t->session_broken)
-        return;
+        return 0;
     const int64_t pending = present - t->cur_last_present;
     int64_t logical_end = t->cur_pos_ts;
     if (pending > 0 && end_time > logical_end) {
@@ -786,8 +786,8 @@ void tracker_flush(tracker *t, int64_t present, int64_t end_time)
     }
     const int prev_pages = t->cur_pages_last;
     refresh_current(t, present);
-    write_current(t, present, logical_end, prev_pages,
-                  t->cur_pages_last, t->cur_row_moved);
+    return write_current(t, present, logical_end, prev_pages,
+                         t->cur_pages_last, t->cur_row_moved);
 }
 
 #define ACTIVITY_FLUSH_SECONDS 60
@@ -809,6 +809,8 @@ int tracker_note_activity(tracker *t, int64_t present, int64_t wall_now)
     if (!t->session_broken && prev_end > 0
         && wall_now - prev_end > PRESENCE_GAP_SECONDS) {
         tracker_break_session(t, t->cur_last_present);
+        if (!t->session_broken)
+            return -1;
     }
 
     if (t->session_broken) {
@@ -899,12 +901,15 @@ void tracker_break_session(tracker *t, int64_t present)
     if (!t->session_broken) {
         const int64_t end_ts = t->cur_activity_ts > t->cur_pos_ts
             ? t->cur_activity_ts : t->cur_pos_ts;
-        tracker_flush(t, present, end_ts);
-        if (end_ts > t->cur_pos_ts)
-            t->cur_pos_ts = end_ts;
-        t->session_broken = 1;
+        if (tracker_flush(t, present, end_ts) == 0) {
+            if (end_ts > t->cur_pos_ts)
+                t->cur_pos_ts = end_ts;
+            t->session_broken = 1;
+            t->cur_last_present = present;
+        }
+    } else {
+        t->cur_last_present = present;
     }
-    t->cur_last_present = present;
 }
 
 int tracker_recover(tracker *t)
@@ -983,17 +988,29 @@ int tracker_observe(tracker *t, const pb_state *s, int64_t present)
         int64_t adopted_end = 0;
         int adopted_existing = 0;
 
-        /* Inspect the latest existing row in [opentime, position_ts]:
-         * - If within PRESENCE_GAP_SECONDS of position_ts, adopt it (handles
-         *   normal restart, post-midnight, and in-progress post-break rows).
-         * - If older than PRESENCE_GAP_SECONDS, the daemon restarted after a
-         *   long break while the book stayed open: start a fresh row at
-         *   position_ts instead of overwriting an earlier row's end_time. */
+        /* Inspect the latest existing row for this open session:
+         * - Only widen the upper bound past s->position_ts (up to now_ts) when
+         *   an anchor row at start_time == s->opentime already exists, so
+         *   buffered midnight-split and post-break rows created while
+         *   explorer-3.db stayed frozen in RAM are adopted after a UI switch
+         *   or daemon restart, without matching unrelated future rows when a
+         *   brand-new earlier opentime is observed.
+         * - If within PRESENCE_GAP_SECONDS of position_ts (or ending past it),
+         *   adopt it; otherwise start a fresh row at position_ts. */
+        int64_t anchor_base = 0;
+        int has_anchor = adopt_row(t, s->bookid, s->opentime, &anchor_base);
+        if (has_anchor < 0)
+            return -1;
         int64_t lat_start = 0;
         int64_t lat_end = 0;
         int64_t lat_active = 0;
+        const int64_t now_ts = (int64_t)time(NULL);
+        const int64_t lookup_max =
+            (has_anchor == 1 && now_ts > s->position_ts)
+                ? now_ts
+                : s->position_ts;
         int lat_rc = find_latest_session_row(t, s->bookid, s->opentime,
-                                             s->position_ts, &lat_start,
+                                             lookup_max, &lat_start,
                                              &lat_end, &lat_active);
         if (lat_rc < 0)
             return -1;
