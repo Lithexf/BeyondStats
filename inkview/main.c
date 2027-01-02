@@ -419,16 +419,19 @@ static ibitmap *load_cover(const char *path, int width, int height)
     int victim = 0;
     if (!path || !*path || width <= 0 || height <= 0)
         return NULL;
+    dot = strrchr(path, '.');
+    const int is_png8 = (dot && !strcasecmp(dot, ".png") && LoadPNG8 != NULL);
+    const int cache_w = is_png8 ? 0 : width;
+    const int cache_h = is_png8 ? 0 : height;
     for (i = 0; i < COVER_CACHE_SLOTS; ++i) {
         if (cover_cache[i].bitmap
-            && cover_cache[i].width == width
-            && cover_cache[i].height == height
+            && cover_cache[i].width == cache_w
+            && cover_cache[i].height == cache_h
             && strcmp(cover_cache[i].path, path) == 0) {
             cover_cache[i].last_used = ++cover_cache_tick;
             return cover_cache[i].bitmap;
         }
     }
-    dot = strrchr(path, '.');
     if (dot && (!strcasecmp(dot, ".jpg") || !strcasecmp(dot, ".jpeg")))
         bitmap = LoadJPEG(path, width, height, 100, 100, 0);
     else if (dot && !strcasecmp(dot, ".png"))
@@ -452,8 +455,8 @@ static ibitmap *load_cover(const char *path, int width, int height)
     memset(&cover_cache[victim], 0, sizeof(cover_cache[victim]));
     snprintf(cover_cache[victim].path, sizeof(cover_cache[victim].path),
              "%s", path);
-    cover_cache[victim].width = width;
-    cover_cache[victim].height = height;
+    cover_cache[victim].width = cache_w;
+    cover_cache[victim].height = cache_h;
     cover_cache[victim].bitmap = bitmap;
     cover_cache[victim].last_used = ++cover_cache_tick;
     return bitmap;

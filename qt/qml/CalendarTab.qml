@@ -249,6 +249,8 @@ Item {
                                    : coverUrl)
                                 : ""
                         visible: coverUrl !== "" && status === Image.Ready
+                        sourceSize: Qt.size(Math.max(1, Math.ceil(width)),
+                                            Math.max(1, Math.ceil(height)))
                         fillMode: Image.PreserveAspectFit
                         horizontalAlignment: Image.AlignRight
                     }

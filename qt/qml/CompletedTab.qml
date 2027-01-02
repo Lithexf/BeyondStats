@@ -9,7 +9,7 @@ Item {
     readonly property bool hasError: stats.lastError !== ""
     readonly property real sideMargin: GlobalValues.defaultViewSideMargin
     readonly property real gap: Global.dp(16)
-    readonly property int columns: width >= Global.dp(600) ? 6
+    readonly property int columns: width >= Global.dp(650) ? 6
                                       : width >= Global.dp(430) ? 4 : 3
     readonly property real cellWidth:
         Math.max(1, (width - 2 * sideMargin - (columns - 1) * gap) / columns)
@@ -93,87 +93,78 @@ Item {
         }
     }
 
-    Flickable {
-        id: scroller
+    GridView {
+        id: shelfGrid
         visible: !tab.hasError && tab.books.length > 0
         anchors.fill: parent
-        contentWidth: width
-        contentHeight: grid.height + Global.dp(32)
+        anchors.leftMargin: tab.sideMargin
+        anchors.rightMargin: Math.max(0, tab.sideMargin - tab.gap)
+        topMargin: Global.dp(18)
+        bottomMargin: Global.dp(24)
+        cellWidth: tab.cellWidth + tab.gap
+        cellHeight: tab.coverHeight + Global.dp(54) + Global.dp(22)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        cacheBuffer: Math.max(0, Math.round(height))
+        model: tab.books
 
-        Grid {
-            id: grid
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.leftMargin: tab.sideMargin
-            anchors.topMargin: Global.dp(18)
-            width: parent.width - 2 * tab.sideMargin
-            columns: tab.columns
-            columnSpacing: tab.gap
-            rowSpacing: Global.dp(22)
+        delegate: Item {
+            required property var modelData
+            width: tab.cellWidth
+            height: tab.coverHeight + Global.dp(54)
 
-            Repeater {
-                model: tab.books
+            Item {
+                id: coverBox
+                width: parent.width
+                height: tab.coverHeight
 
-                Item {
-                    required property var modelData
-                    width: tab.cellWidth
-                    height: tab.coverHeight + Global.dp(54)
+                Image {
+                    id: coverImage
+                    readonly property string coverUrl: modelData.coverUrl || ""
+                    anchors.fill: parent
+                    source: coverUrl !== ""
+                            ? (stats.inverted
+                               ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
+                               : coverUrl)
+                            : ""
+                    visible: coverUrl !== "" && status === Image.Ready
+                    sourceSize: Qt.size(Math.max(1, Math.ceil(width)),
+                                        Math.max(1, Math.ceil(height)))
+                    fillMode: Image.PreserveAspectFit
+                }
 
-                    Item {
-                        id: coverBox
-                        width: parent.width
-                        height: tab.coverHeight
-
-                        Image {
-                            id: coverImage
-                            readonly property string coverUrl: modelData.coverUrl || ""
-                            anchors.fill: parent
-                            source: coverUrl !== ""
-                                    ? (stats.inverted
-                                       ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
-                                       : coverUrl)
-                                    : ""
-                            visible: coverUrl !== "" && status === Image.Ready
-                            sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
-                            fillMode: Image.PreserveAspectFit
-                        }
-
-                        Rectangle {
-                            visible: !coverImage.visible
-                            anchors.fill: parent
-                            color: "transparent"
-                            border.width: Global.dp(1)
-                            border.color: GlobalValues.defaultBorderColor
-
-                            StyledText {
-                                anchors.centerIn: parent
-                                styledFont: FontStyles.Heading2
-                                color: GlobalValues.defaultDisabledTextColor
-                                text: (modelData.title || "?").charAt(0)
-                            }
-                        }
-                    }
+                Rectangle {
+                    visible: !coverImage.visible
+                    anchors.fill: parent
+                    color: "transparent"
+                    border.width: Global.dp(1)
+                    border.color: GlobalValues.defaultBorderColor
 
                     StyledText {
-                        anchors.top: coverBox.bottom
-                        anchors.topMargin: Global.dp(6)
-                        width: coverBox.width
-                        styledFont: FontStyles.BodyXS
-                        color: GlobalValues.defaultTextColor
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        text: tab.shortTitle(modelData.title)
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: tab.bookSelected(modelData)
+                        anchors.centerIn: parent
+                        styledFont: FontStyles.Heading2
+                        color: GlobalValues.defaultDisabledTextColor
+                        text: (modelData.title || "?").charAt(0)
                     }
                 }
+            }
+
+            StyledText {
+                anchors.top: coverBox.bottom
+                anchors.topMargin: Global.dp(6)
+                width: coverBox.width
+                styledFont: FontStyles.BodyXS
+                color: GlobalValues.defaultTextColor
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                text: tab.shortTitle(modelData.title)
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: tab.bookSelected(modelData)
             }
         }
     }
