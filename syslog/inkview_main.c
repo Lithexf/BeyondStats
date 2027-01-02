@@ -23,6 +23,7 @@
 #pragma weak GetCaptionHeight
 #pragma weak InitPanel
 #pragma weak LoadPNG8
+#pragma weak PartialUpdate
 #pragma weak SetApplicationCaptionHeight
 #pragma weak SetPanelType
 #pragma weak IvGetScreenModeInversion
@@ -62,6 +63,7 @@ typedef struct {
     int update_state;
     ifont *tiny;
     ifont *small;
+    ifont *small_bold;
     ifont *body;
     ifont *heading;
     ifont *metric;
@@ -146,7 +148,6 @@ typedef struct {
     int total_rows;
     int tiles_top;
     int footer_h;
-    int content_h;
 } dialog_layout;
 
 typedef struct {
@@ -247,6 +248,10 @@ static void format_time(int64_t seconds, char out[32])
 {
     if (seconds < 0)
         seconds = 0;
+    if (seconds > 0 && seconds < 60) {
+        snprintf(out, 32, "< 1m");
+        return;
+    }
     int64_t hours = seconds / 3600;
     int minutes = (int)((seconds % 3600) / 60);
     if (hours)
@@ -357,7 +362,7 @@ static void draw_donut(int center_x, int center_y, int radius,
     if (fraction > 1.0)
         fraction = 1.0;
 
-    fill_circle(center_x, center_y, radius, 0xd8d8d8);
+    fill_circle(center_x, center_y, radius, 0xcccccc);
     if (fraction >= 1.0)
         fill_circle(center_x, center_y, radius, BLACK);
     if (inner > 0)
@@ -470,7 +475,9 @@ static int is_screen_inverted(void)
     static time_t last_check = 0;
     static time_t cfg_mtime = 0;
     static off_t cfg_size = -1;
-    static const char cfg_path[] = "/mnt/ext1/system/config/global.cfg";
+    char cfg_path[640];
+    snprintf(cfg_path, sizeof(cfg_path), "%s/system/config/global.cfg",
+             bs_install_root());
 
     if (IvGetScreenModeInversion)
         return IvGetScreenModeInversion() ? 1 : 0;
@@ -523,24 +530,24 @@ static int is_screen_inverted(void)
 
 static void invert_bitmap(ibitmap *bitmap)
 {
-    int r, i;
-    int height, scanline;
+    size_t r, i;
+    size_t height, scanline;
     if (!bitmap)
         return;
-    height = (int)bitmap->height;
-    scanline = (int)bitmap->scanline;
-    if (height <= 0 || scanline <= 0)
+    if (bitmap->height <= 0 || bitmap->scanline <= 0)
         return;
+    height = (size_t)bitmap->height;
+    scanline = (size_t)bitmap->scanline;
     if (bitmap->depth == 32) {
         for (r = 0; r < height; ++r) {
             unsigned char *row = bitmap->data + r * scanline;
             for (i = 0; i < scanline; ++i) {
-                if ((i & 3) != 3)
+                if ((i & 3u) != 3u)
                     row[i] = (unsigned char)~row[i];
             }
         }
     } else {
-        int size = scanline * height;
+        size_t size = scanline * height;
         for (i = 0; i < size; ++i)
             bitmap->data[i] = (unsigned char)~bitmap->data[i];
     }
@@ -857,7 +864,7 @@ static void draw_overview(void)
     draw_card_frame_r(l_in_x, top_box_y, l_in_w, top_box_h, dp(8));
     draw_card_frame_r(l_in_x, bot_box_y, l_in_w, bot_box_h, dp(8));
 
-    set_font(app.small, BLACK);
+    set_font(app.small_bold ? app.small_bold : app.small, BLACK);
     text(l_in_x + dp(8), top_box_y + dp(4), l_in_w - dp(16), dp(20),
          "LIBRARY PROGRESS", ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 
@@ -938,11 +945,19 @@ static void draw_overview(void)
     int sub_h = imax(dp(116), b_card_y + b_card_h - r_pad - sub_y);
     draw_card_frame_r(r_in_x, sub_y, r_in_w, sub_h, dp(8));
 
-    set_font(app.small, BLACK);
+    set_font(app.small_bold ? app.small_bold : app.small, BLACK);
     text(r_in_x + dp(8), sub_y + dp(4), r_in_w - dp(16), dp(20),
          "WHEN YOU READ", ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 
     int has_rhythm = app.overall.has_rhythm != 0;
+    int max_rhythm_pct = 0;
+    if (has_rhythm) {
+        for (int r = 0; r < 4; ++r) {
+            int p = imax(0, imin(100, app.overall.rhythm_pct[r]));
+            if (p > max_rhythm_pct)
+                max_rhythm_pct = p;
+        }
+    }
 
     static const char *const r_labels[4] = {
         "Morning \xc2\xb7 06\xe2\x80\x93" "12",
@@ -965,8 +980,10 @@ static void draw_overview(void)
     for (int r = 0; r < 4; ++r) {
         int ry = bars_top + r * slot_h + imax(0, (slot_h - row_h) / 2);
         int pct = has_rhythm ? imax(0, imin(100, app.overall.rhythm_pct[r])) : 0;
+        int is_peak = (has_rhythm && pct > 0 && pct == max_rhythm_pct);
+        ifont *row_font = (is_peak && app.small_bold) ? app.small_bold : app.small;
 
-        set_font(app.small, BLACK);
+        set_font(row_font, BLACK);
         text(row_x, ry, imax(dp(20), row_w - pct_w - dp(4)), lbl_h,
              r_labels[r], ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 
@@ -975,7 +992,7 @@ static void draw_overview(void)
             snprintf(pct_str, sizeof(pct_str), "%d%%", pct);
         else
             snprintf(pct_str, sizeof(pct_str), "\xe2\x80\x94");
-        set_font(app.small, BLACK);
+        set_font(row_font, BLACK);
         text(row_x + row_w - pct_w, ry, pct_w, lbl_h,
              pct_str, ALIGN_RIGHT | VALIGN_MIDDLE);
 
@@ -1661,8 +1678,11 @@ static void short_title(const char *src, char *dst, size_t dst_size)
     size_t len = (size_t)(end - src);
     const char *ellipsis = truncated ? "\xe2\x80\xa6" : "";
     size_t elen = strlen(ellipsis);
-    if (len + elen >= dst_size)
+    if (len + elen >= dst_size) {
         len = dst_size > elen + 1 ? dst_size - elen - 1 : 0;
+        while (len > 0 && (((unsigned char)src[len]) & 0xC0u) == 0x80u)
+            --len;
+    }
     memcpy(dst, src, len);
     memcpy(dst + len, ellipsis, elen);
     dst[len + elen] = '\0';
@@ -1886,7 +1906,6 @@ static dialog_layout detail_dialog_layout(size_t count)
     int height = header + tiles_h + footer;
     out.w = width;
     out.h = imin(height, max_height);
-    out.content_h = tiles_h;
     out.x = (app.width - out.w) / 2;
     out.y = content_top() + (available - out.h) / 2;
     out.close_w = dp(48);
@@ -2195,7 +2214,7 @@ static void draw_toggle(int x, int y, int enabled, int value)
                 y + radius, radius - dp(3), WHITE);
 }
 
-static void draw_settings_dialog(void)
+static void draw_settings_dialog_ex(int draw_backdrop)
 {
     settings_dialog_layout layout = settings_layout();
     int inner_x = layout.x + dp(20);
@@ -2205,8 +2224,9 @@ static void draw_settings_dialog(void)
     char version[160];
     char status[160];
 
-    DimArea(0, content_top(), app.width,
-            app.content_height - content_top(), 0x777777);
+    if (draw_backdrop)
+        DimArea(0, content_top(), app.width,
+                app.content_height - content_top(), 0x777777);
     FillArea(layout.x, layout.y, layout.w, layout.h, WHITE);
     draw_dialog_border(layout.x, layout.y, layout.w, layout.h);
 
@@ -2398,12 +2418,36 @@ static void draw(void)
             || app.dialog_index >= (int)app.completed.count))
         app.dialog = DIALOG_NONE;
     if (app.dialog == DIALOG_SETTINGS)
-        draw_settings_dialog();
+        draw_settings_dialog_ex(1);
     else if (app.dialog != DIALOG_NONE)
         draw_detail_dialog();
     if (DrawPanel)
         DrawPanel(NULL, "", "", -1);
     FullUpdate();
+}
+
+static void redraw_settings_partial(void)
+{
+    if (!PartialUpdate || app.dialog != DIALOG_SETTINGS) {
+        draw();
+        return;
+    }
+    settings_dialog_layout layout = settings_layout();
+    draw_settings_dialog_ex(0);
+    PartialUpdate(layout.x, layout.y, layout.w, layout.h);
+}
+
+static void redraw_streak_rect(int x, int y, int w, int h)
+{
+    if (!PartialUpdate || w <= 0 || h <= 0) {
+        draw();
+        return;
+    }
+    SetClip(x, y, w, h);
+    FillArea(x, y, w, h, WHITE);
+    draw_streak();
+    SetClip(0, 0, app.width, app.height);
+    PartialUpdate(x, y, w, h);
 }
 
 static void shift_month(int delta)
@@ -2633,7 +2677,7 @@ static void settings_pointer_up(int x, int y)
             return;
         wanted = !app.autostart.enabled;
         bs_autostart_set(wanted, &app.autostart);
-        draw();
+        redraw_settings_partial();
         if (app.autostart.enabled == wanted && !wanted)
             Dialog(ICON_QUESTION,
                    "Restart required",
@@ -2669,7 +2713,7 @@ static void settings_pointer_up(int x, int y)
                              lres.notified_taskmgr ? "true" : "false");
                     bs_telemetry_log("inkview", "lockscreen_updated", NULL, data);
                 }
-                draw();
+                redraw_settings_partial();
                 if (sync_rc != 0)
                     Message(ICON_WARNING, "Lock screen",
                             "The lock screen card could not be updated.", 5000);
@@ -2680,7 +2724,7 @@ static void settings_pointer_up(int x, int y)
             HideHourglass();
             if (unload_rc == 0)
                 bs_telemetry_log("inkview", "lockscreen_unloaded", NULL, "{}");
-            draw();
+            redraw_settings_partial();
             if (unload_rc != 0)
                 Message(ICON_WARNING, "Lock screen",
                         "The default lock screen could not be restored.", 5000);
@@ -2693,7 +2737,7 @@ static void settings_pointer_up(int x, int y)
             Message(ICON_WARNING, "Update",
                     "The setting could not be saved.", 5000);
         else
-            draw();
+            redraw_settings_partial();
         return;
     }
     if (point_in(x, y, inner_x, layout.check_y,
@@ -2864,7 +2908,8 @@ static void pointer_up(int x, int y)
                     if (day >= 1 && day <= ndays) {
                         app.heatmap_active_day =
                             app.heatmap_active_day == day ? -1 : day;
-                        draw();
+                        redraw_streak_rect(l.l_card_x, l.card_y,
+                                           l.card_w, l.card_h);
                         return;
                     }
                 }
@@ -2920,14 +2965,16 @@ static void pointer_up(int x, int y)
             if (idx >= 0 && idx < app.daily_series.count) {
                 app.graph_active_bar =
                     app.graph_active_bar == idx ? -1 : idx;
-                draw();
+                redraw_streak_rect(l.r_card_x, l.card_y,
+                                   l.card_w, l.card_h);
                 return;
             }
         }
         if (app.heatmap_active_day >= 0 || app.graph_active_bar >= 0) {
             app.heatmap_active_day = -1;
             app.graph_active_bar = -1;
-            draw();
+            redraw_streak_rect(l.l_card_x, l.card_y,
+                               l.r_card_x + l.card_w - l.l_card_x, l.card_h);
         }
     } else if (app.tab == TAB_OVERVIEW && app.error.code == 0
                && app.reading.count > 1) {
@@ -2968,6 +3015,7 @@ static void reinit_screen_metrics(void)
 {
     if (app.tiny) { CloseFont(app.tiny); app.tiny = NULL; }
     if (app.small) { CloseFont(app.small); app.small = NULL; }
+    if (app.small_bold) { CloseFont(app.small_bold); app.small_bold = NULL; }
     if (app.body) { CloseFont(app.body); app.body = NULL; }
     if (app.heading) { CloseFont(app.heading); app.heading = NULL; }
     if (app.metric) { CloseFont(app.metric); app.metric = NULL; }
@@ -2989,6 +3037,7 @@ static void reinit_screen_metrics(void)
     const char *family = iv_get_default_font(FONT_FAMILY);
     app.tiny = OpenFont(family, dp(14), 1);
     app.small = OpenFont(family, dp(16), 1);
+    app.small_bold = OpenFont(iv_get_default_font(FONT_BOLD), dp(16), 1);
     app.body = OpenFont(family, dp(18), 1);
     app.heading = OpenFont(iv_get_default_font(FONT_BOLD), dp(20), 1);
     app.metric = OpenFont(iv_get_default_font(FONT_BOLD), dp(30), 1);
@@ -3181,6 +3230,8 @@ static int handler(int type, int par1, int par2)
             CloseFont(app.tiny);
         if (app.small)
             CloseFont(app.small);
+        if (app.small_bold)
+            CloseFont(app.small_bold);
         if (app.body)
             CloseFont(app.body);
         if (app.heading)
@@ -3200,10 +3251,7 @@ int main(int argc, char **argv)
         return run_daemon();
     if (argc > 1 && strcmp(argv[1], "--prepare") == 0) {
         bs_autostart_status status;
-        const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
-        if (!root || !*root)
-            root = "/mnt/ext1";
-        int icons_ok = bs_icons_install(root) == 0;
+        int icons_ok = bs_icons_install(bs_install_root()) == 0;
         return (bs_autostart_prepare(&status) && icons_ok) ? 0 : 1;
     }
     /* Also repair the launcher entry when InkView runs without --prepare
@@ -3211,10 +3259,7 @@ int main(int argc, char **argv)
     {
         const char *prepared = getenv("BEYONDSTATS_PREPARED");
         if (!prepared || strcmp(prepared, "1") != 0) {
-            const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
-            if (!root || !*root)
-                root = "/mnt/ext1";
-            if (bs_icons_install(root) != 0)
+            if (bs_icons_install(bs_install_root()) != 0)
                 fprintf(stderr, "BeyondStats: icon installation failed\n");
         }
     }

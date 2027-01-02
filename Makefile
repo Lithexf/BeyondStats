@@ -93,7 +93,7 @@ test: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl
 	  -DIV2SH_PATH='"/nonexistent/iv2sh"' \
 	  -DFB_DEVICE_PATH='"/nonexistent/fb0"' \
 	  -o $(BUILD)/test_lockscreen test/test_lockscreen.c src/lockscreen.c \
-	  src/stats_model.c src/stats_db.c src/tracker.c src/bs_validate.c \
+	  src/stats_model.c src/stats_db.c src/tracker.c src/paths.c src/bs_validate.c \
 	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl.o \
 	  $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/test_lockscreen
@@ -107,7 +107,7 @@ test: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl
 	  -DEXTENSIONS_BACKUP='"/tmp/bs_autostart_test/config/extensions.cfg.backup"' \
 	  -DHANDLER_DIR='"/tmp/bs_autostart_test/bin"' \
 	  -o $(BUILD)/test_autostart test/test_autostart.c \
-	  src/autostart.c src/file_handler_config.c
+	  src/autostart.c src/paths.c src/file_handler_config.c
 	$(RUN_BUILD)/test_autostart
 	$(CC) $(CFLAGS) -Isrc -Ivendor -o $(BUILD)/test_validate \
 	  test/test_validate.c src/bs_validate.c
@@ -130,7 +130,7 @@ test: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl
 	$(RUN_BUILD)/test_stats_model
 	$(CC) $(CFLAGS) $(TEST_EXPORT_LDFLAGS) -DSTATS_DIR='"/tmp/bs_update_test"' \
 	  -Isrc -Ivendor -o $(BUILD)/test_updater \
-	  test/test_updater.c src/updater.c src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o \
+	  test/test_updater.c src/updater.c src/paths.c src/bs_validate.c $(VENDOR_BUILD)/sqlite3.o \
 	  $(TEST_SQLITE_LIBS) $(TEST_DL_LIBS)
 	$(RUN_BUILD)/test_updater
 	sh test/test_launcher.sh
@@ -146,7 +146,7 @@ fuzz-smoke: $(VENDOR_BUILD)/sqlite3.o $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/st
 	mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -DBEYONDSTATS_FUZZ_HOOKS -Isrc -Ivendor -o $(BUILD)/fuzz_smoke \
 	  test/fuzz/fuzz_smoke.c src/bs_validate.c src/file_handler_config.c \
-	  src/stats_model.c src/lockscreen.c src/tracker.c src/stats_db.c \
+	  src/stats_model.c src/lockscreen.c src/tracker.c src/stats_db.c src/paths.c \
 	  $(VENDOR_BUILD)/miniz.o $(VENDOR_BUILD)/stb_impl.o $(VENDOR_BUILD)/sqlite3.o $(TEST_SQLITE_LIBS)
 	$(RUN_BUILD)/fuzz_smoke
 

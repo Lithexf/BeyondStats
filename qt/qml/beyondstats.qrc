@@ -8,7 +8,5 @@
         <file>StreakTab.qml</file>
         <file>CalendarTab.qml</file>
         <file>CompletedTab.qml</file>
-        <file>beyondstats.bmp</file>
-        <file>beyondstats_f.bmp</file>
     </qresource>
 </RCC>

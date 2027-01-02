@@ -17,9 +17,11 @@ QtObject {
         "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"
     ]
 
-    // Reading time "1h 05m" / "12 min"
+    // Reading time "1h 05m" / "12 min" / "< 1m"
     function fmtHM(secs) {
         var s = secs || 0;
+        if (s > 0 && s < 60)
+            return "< 1m";
         var h = Math.floor(s / 3600);
         var m = Math.floor((s % 3600) / 60);
         if (h > 0)

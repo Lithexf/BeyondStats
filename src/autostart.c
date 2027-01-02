@@ -136,11 +136,9 @@ static int exists(const char *path)
 
 static int legacy_app_deleted(void)
 {
-    const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
-    if (!root || !*root)
-        root = "/mnt/ext1";
     char path[512];
-    int n = snprintf(path, sizeof(path), "%s/applications/BetterStats.app", root);
+    int n = snprintf(path, sizeof(path), "%s/applications/BetterStats.app",
+                     bs_install_root());
     if (n <= 0 || (size_t)n >= sizeof(path))
         return 0;
     return access(path, F_OK) != 0 && errno == ENOENT;
@@ -379,33 +377,49 @@ static int write_handler(void)
                            sizeof(handler_script) - 1, 0755);
 }
 
+static int autostart_disabled_path(char *out, size_t size)
+{
+    int n = snprintf(out, size, "%s/autostart-disabled", bs_stats_dir());
+    return n > 0 && (size_t)n < size;
+}
+
 static int preference_enabled(void)
 {
-    return access(AUTOSTART_DISABLED, F_OK) != 0;
+    char path[640];
+    if (!autostart_disabled_path(path, sizeof(path)))
+        return 1;
+    return access(path, F_OK) != 0;
 }
 
 static int can_write_preference(int enabled)
 {
+    char path[640];
+    if (!autostart_disabled_path(path, sizeof(path)))
+        return 0;
+    const char *dir = bs_stats_dir();
     if (enabled) {
-        if (access(AUTOSTART_DISABLED, F_OK) != 0 && errno == ENOENT)
+        if (access(path, F_OK) != 0 && errno == ENOENT)
             return 1;
-        return access(STATS_DIR, W_OK) == 0;
+        return access(dir, W_OK) == 0;
     }
     struct stat st;
-    if (stat(STATS_DIR, &st) != 0) {
-        if (mkdir(STATS_DIR, 0755) != 0 && errno != EEXIST)
+    if (stat(dir, &st) != 0) {
+        if (mkdir(dir, 0755) != 0 && errno != EEXIST)
             return 0;
-        if (stat(STATS_DIR, &st) != 0)
+        if (stat(dir, &st) != 0)
             return 0;
     }
-    return S_ISDIR(st.st_mode) && access(STATS_DIR, W_OK) == 0;
+    return S_ISDIR(st.st_mode) && access(dir, W_OK) == 0;
 }
 
 static int write_preference(int enabled)
 {
+    char path[640];
+    if (!autostart_disabled_path(path, sizeof(path)))
+        return 0;
     if (enabled)
-        return unlink(AUTOSTART_DISABLED) == 0 || errno == ENOENT;
-    return write_file_mode(AUTOSTART_DISABLED, "", 0, 0644);
+        return unlink(path) == 0 || errno == ENOENT;
+    return write_file_mode(path, "", 0, 0644);
 }
 
 void bs_autostart_get(bs_autostart_status *out)

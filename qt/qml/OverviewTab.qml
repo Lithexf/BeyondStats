@@ -9,6 +9,9 @@ Item {
     property var books: []
     property int bookIdx: 0
     property var book: books.length > 0 ? books[bookIdx] : ({})
+    property int yearNum: new Date().getFullYear()
+    property int monthNum: new Date().getMonth() + 1
+    property int dayNum: new Date().getDate()
     property string errorMessage: stats.lastError
     readonly property bool hasError: errorMessage !== "" || stats.lastError !== ""
 
@@ -37,6 +40,10 @@ Item {
     }
 
     function refresh() {
+        var now = new Date();
+        yearNum = now.getFullYear();
+        monthNum = now.getMonth() + 1;
+        dayNum = now.getDate();
         var o = stats.overall();
         var err = stats.lastError;
         if (o && Object.keys(o).length > 0)
@@ -52,12 +59,28 @@ Item {
 
     Component.onCompleted: if (visible) refresh()
     onVisibleChanged: if (visible) refresh()
+    Component.onDestruction: dayRolloverTimer.stop()
 
     Connections {
         target: stats
         function onDataChanged() {
             if (tab.visible)
                 tab.refresh();
+        }
+    }
+
+    Timer {
+        id: dayRolloverTimer
+        interval: 60000
+        repeat: true
+        running: tab.visible && Qt.application.state === Qt.ApplicationActive
+        onTriggered: {
+            var now = new Date();
+            if (now.getFullYear() !== tab.yearNum
+                    || (now.getMonth() + 1) !== tab.monthNum
+                    || now.getDate() !== tab.dayNum) {
+                tab.refresh();
+            }
         }
     }
 
@@ -162,24 +185,44 @@ Item {
                     width: parent.width - (tab.books.length > 1 ? Global.dp(60) : 0)
                     spacing: Global.dp(20)
 
-                    Image {
-                        id: cover
-                        readonly property string coverUrl: tab.book.coverUrl || ""
-                        source: coverUrl !== ""
-                                ? (stats.inverted
-                                   ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
-                                   : coverUrl)
-                                : ""
-                        visible: coverUrl !== "" && status !== Image.Error
+                    Item {
+                        id: coverBox
                         width: Global.dp(88)
                         height: Global.dp(132)
-                        sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
-                        fillMode: Image.PreserveAspectFit
+
+                        Image {
+                            id: cover
+                            readonly property string coverUrl: tab.book.coverUrl || ""
+                            anchors.fill: parent
+                            source: coverUrl !== ""
+                                    ? (stats.inverted
+                                       ? "image://inverted-cover/" + encodeURIComponent(coverUrl)
+                                       : coverUrl)
+                                    : ""
+                            visible: coverUrl !== "" && status === Image.Ready
+                            sourceSize: Qt.size(Math.max(1, Math.ceil(width)),
+                                                Math.max(1, Math.ceil(height)))
+                            fillMode: Image.PreserveAspectFit
+                        }
+
+                        Rectangle {
+                            visible: !cover.visible
+                            anchors.fill: parent
+                            color: "transparent"
+                            border.width: Global.dp(1)
+                            border.color: GlobalValues.defaultBorderColor
+
+                            StyledText {
+                                anchors.centerIn: parent
+                                styledFont: FontStyles.Heading2
+                                color: GlobalValues.defaultDisabledTextColor
+                                text: (tab.book.title || "?").charAt(0)
+                            }
+                        }
                     }
 
                     Column {
-                        width: parent.width
-                               - (cover.visible ? cover.width + Global.dp(20) : 0)
+                        width: parent.width - coverBox.width - Global.dp(20)
                         spacing: Global.dp(3)
 
                         StyledText {

@@ -38,8 +38,7 @@
 
 static const char *install_root(void)
 {
-    const char *root = getenv("BEYONDSTATS_INSTALL_ROOT");
-    return root && *root ? root : BEYONDSTATS_INSTALL_ROOT;
+    return bs_install_root();
 }
 
 static int path_join(char *out, size_t size, const char *a, const char *b)
@@ -69,12 +68,13 @@ static int make_dir(const char *path)
 static void update_log(const char *format, ...)
 {
     char path[1024];
-    if (!path_join(path, sizeof(path), STATS_DIR, "app.log"))
+    const char *stats_dir = bs_stats_dir();
+    if (!path_join(path, sizeof(path), stats_dir, "app.log"))
         return;
     struct stat st;
     if (stat(path, &st) == 0 && st.st_size >= (off_t)MAX_LOG_BYTES) {
         char old_path[1024];
-        if (path_join(old_path, sizeof(old_path), STATS_DIR, "app.log.old"))
+        if (path_join(old_path, sizeof(old_path), stats_dir, "app.log.old"))
             rename(path, old_path);
     }
     FILE *file = fopen(path, "a");
@@ -243,7 +243,7 @@ int bs_update_version_compare(const char *a, const char *b)
 
 static int disabled_path(char out[1024])
 {
-    return snprintf(out, 1024, "%s/updates-disabled", STATS_DIR) < 1024;
+    return snprintf(out, 1024, "%s/updates-disabled", bs_stats_dir()) < 1024;
 }
 
 static int ota_disabled_by_env(void)
@@ -263,7 +263,7 @@ int bs_update_auto_enabled(void)
 int bs_update_set_auto_enabled(int enabled)
 {
     char path[1024];
-    if (!disabled_path(path) || !make_dir(STATS_DIR))
+    if (!disabled_path(path) || !make_dir(bs_stats_dir()))
         return -1;
     if (enabled)
         return (unlink(path) == 0 || errno == ENOENT) ? 0 : -1;

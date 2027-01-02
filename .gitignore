@@ -4,7 +4,8 @@ build*/
 !packaging/BeyondStats.app
 !to_install/live/BeyondStats.app
 !to_install/to_syslog/BeyondStats.app
-!to_install/**/BeyondStats.app
+!to_install/live/BeyondStats.app
+!to_install/to_syslog/BeyondStats.app
 !to_install/archive/original-upstream-v1.4.5/BetterStats.app
 
 # The upstream reference is tracked as the official ZIP + text metadata. Its

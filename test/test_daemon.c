@@ -803,6 +803,61 @@ int main(int argc, char **argv)
         unsetenv("BEYONDSTATS_IDLE_SECONDS");
     }
 
+    /* Deterministic unit checks for bs_daemon_eval_cpu_activity() covering
+     * post-suspend inter-page turns, locked RTC wake_housekeeping, and
+     * overflow-safe awake_dt thresholds (zero usleep). */
+    {
+        bs_cpu_activity_eval ev;
+
+        /* Normal awake page turn: 1 jiffy in 1 awake sec -> active & resume. */
+        bs_daemon_eval_cpu_activity(1, 1, 1, 1, 2, 0, 1, 1, &ev);
+        assert(ev.cpu_active == 1);
+        assert(ev.cpu_resume_active == 1);
+        assert(ev.reader_resumed == 1);
+        assert(ev.wake_housekeeping == 0);
+
+        /* Slow awake idle heartbeat: 1 jiffy over 30 awake sec -> rejected. */
+        bs_daemon_eval_cpu_activity(1, 30, 30, 1, 2, 0, 1, 30, &ev);
+        assert(ev.cpu_active == 0);
+        assert(ev.cpu_resume_active == 0);
+        assert(ev.reader_resumed == 0);
+
+        /* Overflow-safe huge awake_dt near INT64_MAX must not wrap. */
+        bs_daemon_eval_cpu_activity(1, INT64_MAX - 1, INT64_MAX - 1, 1, 0,
+                                    0, 1, 10, &ev);
+        assert(ev.cpu_active == 0);
+        assert(ev.cpu_resume_active == 0);
+
+        /* Active inter-page turn right after deep sleep (susp_dt=38 s,
+         * awake_dt=4 s so cpu_rate_ok=0, cpu_delta=1, vcsw_delta=2): keeps
+         * active reading alive (cpu_active=1), but does NOT falsely resume
+         * a broken standby session. */
+        bs_daemon_eval_cpu_activity(1, 4, 42, 1, 2, 0, 1, 42, &ev);
+        assert(ev.cpu_active == 1);
+        assert(ev.cpu_resume_active == 0);
+        assert(ev.reader_resumed == 0);
+
+        /* Post-suspend broken resume with >= 2 jiffies -> allowed. */
+        bs_daemon_eval_cpu_activity(2, 4, 42, 1, 2, 0, 1, 42, &ev);
+        assert(ev.cpu_active == 1);
+        assert(ev.cpu_resume_active == 1);
+        assert(ev.reader_resumed == 1);
+
+        /* Post-suspend broken resume with 1 jiffy + >= 12 vcsw -> allowed. */
+        bs_daemon_eval_cpu_activity(1, 4, 42, 1, 12, 0, 1, 42, &ev);
+        assert(ev.cpu_resume_active == 1);
+        assert(ev.reader_resumed == 1);
+
+        /* Hourly RTC wake housekeeping within 2 s of wake anchor -> suppressed. */
+        bs_daemon_eval_cpu_activity(1, 1, 1, 1, 5, 1, 1, 1, &ev);
+        assert(ev.wake_housekeeping == 1);
+
+        /* Genuine page turn after wake anchor (cpu_delta=3) -> not housekeeping. */
+        bs_daemon_eval_cpu_activity(3, 1, 1, 1, 20, 1, 1, 1, &ev);
+        assert(ev.wake_housekeeping == 0);
+        assert(ev.reader_resumed == 1);
+    }
+
     puts("all daemon tests ok");
     return 0;
 }

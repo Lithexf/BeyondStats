@@ -1,5 +1,6 @@
 #include "stats_db.h"
 #include "db_util.h"
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -11,6 +12,17 @@ static double q_double(sqlite3 *db, const char *sql)
     if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK &&
         sqlite3_step(st) == SQLITE_ROW)
         v = sqlite3_column_double(st, 0);
+    sqlite3_finalize(st);
+    return v;
+}
+
+static int64_t q_int64(sqlite3 *db, const char *sql)
+{
+    sqlite3_stmt *st = NULL;
+    int64_t v = 0;
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK &&
+        sqlite3_step(st) == SQLITE_ROW)
+        v = sqlite3_column_int64(st, 0);
     sqlite3_finalize(st);
     return v;
 }
@@ -101,7 +113,7 @@ int stats_overall(sqlite3 *db, overall_stats *o)
         "SELECT SUM(active_seconds)/3600.0 FROM sessions"
         " WHERE recovered = 0"
         " AND date(end_time,'unixepoch','localtime') <= date('now','localtime')");
-    o->total_pages_turned = (int64_t)q_double(db,
+    o->total_pages_turned = q_int64(db,
         "SELECT IFNULL(SUM(pages_end - pages_start),0) FROM sessions"
         " WHERE recovered = 0 AND active_seconds > 0"
         " AND pages_start IS NOT NULL AND pages_end > pages_start"
@@ -129,13 +141,16 @@ int stats_overall(sqlite3 *db, overall_stats *o)
         " AND date(s.end_time,'unixepoch','localtime') <= date('now','localtime')");
     if (mins > 0)
         o->pages_per_min = pages / mins;
-    o->today_secs = (int)q_double(db,
+    int64_t today_raw = q_int64(db,
         "SELECT IFNULL(SUM(day_secs),0) FROM ("
         "  SELECT SUM(active_seconds) AS day_secs FROM sessions"
         "  WHERE recovered = 0 AND active_seconds > 0"
         "    AND date(end_time,'unixepoch','localtime') = date('now','localtime')"
         "  GROUP BY book_id HAVING SUM(active_seconds) > 10"
         ")");
+    if (today_raw < 0)
+        today_raw = 0;
+    o->today_secs = today_raw > INT_MAX ? INT_MAX : (int)today_raw;
 
     /* Streak: consecutive reading days up to today (or yesterday). */
     sqlite3_stmt *st = NULL;

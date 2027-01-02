@@ -121,7 +121,9 @@ static int write_atomic(const char *path, const void *data, size_t length)
     int n = snprintf(tmp, sizeof(tmp), "%s.tmp.%ld", path, (long)getpid());
     if (n <= 0 || (size_t)n >= sizeof(tmp))
         return -1;
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    unlink(tmp);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                  0644);
     if (fd < 0)
         return -1;
     const unsigned char *bytes = data;

@@ -27,16 +27,28 @@
 #include <linux/fb.h>
 #endif
 
-#ifndef GLOBAL_CFG_PATH
+#ifdef GLOBAL_CFG_PATH
+#define BS_CUSTOM_GLOBAL_CFG_PATH 1
+#else
+#define BS_CUSTOM_GLOBAL_CFG_PATH 0
 #define GLOBAL_CFG_PATH "/mnt/ext1/system/config/global.cfg"
 #endif
-#ifndef SYSTEM_RESOURCES_DIR
+#ifdef SYSTEM_RESOURCES_DIR
+#define BS_CUSTOM_SYSTEM_RESOURCES_DIR 1
+#else
+#define BS_CUSTOM_SYSTEM_RESOURCES_DIR 0
 #define SYSTEM_RESOURCES_DIR "/mnt/ext1/system/resources"
 #endif
-#ifndef LOCKSCREEN_CFG_PATH
+#ifdef LOCKSCREEN_CFG_PATH
+#define BS_CUSTOM_LOCKSCREEN_CFG_PATH 1
+#else
+#define BS_CUSTOM_LOCKSCREEN_CFG_PATH 0
 #define LOCKSCREEN_CFG_PATH STATS_DIR "/lockscreen.cfg"
 #endif
-#ifndef LOCKSCREEN_LOCK_PATH
+#ifdef LOCKSCREEN_LOCK_PATH
+#define BS_CUSTOM_LOCKSCREEN_LOCK_PATH 1
+#else
+#define BS_CUSTOM_LOCKSCREEN_LOCK_PATH 0
 #define LOCKSCREEN_LOCK_PATH STATS_DIR "/lockscreen.lock"
 #endif
 #ifndef IV2SH_PATH
@@ -126,11 +138,61 @@ static int mkdir_p(const char *path)
     return 0;
 }
 
+static const char *lockscreen_cfg_path(char *buf, size_t sz)
+{
+#if BS_CUSTOM_LOCKSCREEN_CFG_PATH
+    (void)buf;
+    (void)sz;
+    return LOCKSCREEN_CFG_PATH;
+#else
+    int n = snprintf(buf, sz, "%s/lockscreen.cfg", bs_stats_dir());
+    return (n > 0 && (size_t)n < sz) ? buf : LOCKSCREEN_CFG_PATH;
+#endif
+}
+
+static const char *lockscreen_lock_path(char *buf, size_t sz)
+{
+#if BS_CUSTOM_LOCKSCREEN_LOCK_PATH
+    (void)buf;
+    (void)sz;
+    return LOCKSCREEN_LOCK_PATH;
+#else
+    int n = snprintf(buf, sz, "%s/lockscreen.lock", bs_stats_dir());
+    return (n > 0 && (size_t)n < sz) ? buf : LOCKSCREEN_LOCK_PATH;
+#endif
+}
+
+static const char *global_cfg_path(char *buf, size_t sz)
+{
+#if BS_CUSTOM_GLOBAL_CFG_PATH
+    (void)buf;
+    (void)sz;
+    return GLOBAL_CFG_PATH;
+#else
+    int n = snprintf(buf, sz, "%s/system/config/global.cfg", bs_install_root());
+    return (n > 0 && (size_t)n < sz) ? buf : GLOBAL_CFG_PATH;
+#endif
+}
+
+static const char *system_resources_dir(char *buf, size_t sz)
+{
+#if BS_CUSTOM_SYSTEM_RESOURCES_DIR
+    (void)buf;
+    (void)sz;
+    return SYSTEM_RESOURCES_DIR;
+#else
+    int n = snprintf(buf, sz, "%s/system/resources", bs_install_root());
+    return (n > 0 && (size_t)n < sz) ? buf : SYSTEM_RESOURCES_DIR;
+#endif
+}
+
 static int acquire_lockscreen_lock(void)
 {
-    if (mkdir_p(STATS_DIR) != 0)
+    if (mkdir_p(bs_stats_dir()) != 0)
         return -1;
-    int fd = open(LOCKSCREEN_LOCK_PATH, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+    char lock_buf[640];
+    const char *lpath = lockscreen_lock_path(lock_buf, sizeof(lock_buf));
+    int fd = open(lpath, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
     if (fd < 0)
         return -1;
     while (flock(fd, LOCK_EX) != 0) {
@@ -155,7 +217,8 @@ static void read_cfg(lockscreen_cfg *cfg)
     memset(cfg, 0, sizeof(*cfg));
     cfg->enabled = 1; /* Automatic on first install/launch */
 
-    FILE *f = fopen(LOCKSCREEN_CFG_PATH, "r");
+    char cfg_buf[640];
+    FILE *f = fopen(lockscreen_cfg_path(cfg_buf, sizeof(cfg_buf)), "r");
     if (!f)
         return;
     char line[128];
@@ -191,11 +254,13 @@ static void read_cfg(lockscreen_cfg *cfg)
 
 static int write_cfg(const lockscreen_cfg *cfg)
 {
-    if (mkdir_p(STATS_DIR) != 0)
+    if (mkdir_p(bs_stats_dir()) != 0)
         return -1;
-    char tmp[576];
+    char cfg_buf[640];
+    const char *cpath = lockscreen_cfg_path(cfg_buf, sizeof(cfg_buf));
+    char tmp[700];
     int n = snprintf(tmp, sizeof(tmp), "%s.tmp.%ld",
-                     LOCKSCREEN_CFG_PATH, (long)getpid());
+                     cpath, (long)getpid());
     if (n <= 0 || (size_t)n >= sizeof(tmp))
         return -1;
     unlink(tmp);
@@ -224,7 +289,7 @@ static int write_cfg(const lockscreen_cfg *cfg)
         unlink(tmp);
         return -1;
     }
-    if (rename(tmp, LOCKSCREEN_CFG_PATH) != 0) {
+    if (rename(tmp, cpath) != 0) {
         unlink(tmp);
         return -1;
     }
@@ -319,7 +384,8 @@ static void read_global_cfg_theme(char *theme_out, size_t theme_size)
     if (theme_out && theme_size > 0)
         snprintf(theme_out, theme_size, "Line");
 
-    FILE *f = fopen(GLOBAL_CFG_PATH, "r");
+    char gcfg_buf[640];
+    FILE *f = fopen(global_cfg_path(gcfg_buf, sizeof(gcfg_buf)), "r");
     if (!f)
         return;
     char line[256];
@@ -351,8 +417,10 @@ static int build_lock_paths(char *dir_out, size_t dir_sz,
                             char *land_out, size_t land_sz)
 {
     char theme[64];
+    char res_buf[640];
     read_global_cfg_theme(theme, sizeof(theme));
-    int n1 = snprintf(dir_out, dir_sz, "%s/%s", SYSTEM_RESOURCES_DIR, theme);
+    int n1 = snprintf(dir_out, dir_sz, "%s/%s",
+                      system_resources_dir(res_buf, sizeof(res_buf)), theme);
     int n2 = snprintf(port_out, port_sz, "%s/taskmgr_lock_background.bmp",
                       dir_out);
     int n3 = snprintf(land_out, land_sz,
@@ -1492,7 +1560,7 @@ static int render_card_with_assets(const bs_lockscreen_card *card,
     else
         snprintf(left_buf, sizeof(left_buf), "\xE2\x80\x94");
 
-    const char *lbl_today = "Read today";
+    const char *lbl_today = "Read Today";
     const char *lbl_read = "Time read";
     const char *lbl_left = "Time left";
 
@@ -1544,7 +1612,7 @@ static uint64_t fnv1a_bytes(uint64_t h, const void *data, size_t len)
 
 /* Bump card layout revision whenever visual geometry or output policy changes
  * so upgrades refresh once and clean up any leftover landscape BMP. */
-#define LOCKSCREEN_LAYOUT_REV 6u
+#define LOCKSCREEN_LAYOUT_REV 7u
 
 static int64_t quantize_duration_sig(int64_t secs, int dash_when_zero)
 {
@@ -1779,7 +1847,13 @@ void bs_fuzz_lockscreen_render(const unsigned char *data, size_t length)
     memcpy(author, data + 2 + tlen, alen);
     author[alen] = '\0';
 
-    const char *cov_path = "/tmp/bs_fuzz_lock_cov.bin";
+    char cov_buf[128];
+    char bmp_buf[128];
+    snprintf(cov_buf, sizeof(cov_buf), "/tmp/bs_fuzz_lock_cov_%ld.bin",
+             (long)getpid());
+    snprintf(bmp_buf, sizeof(bmp_buf), "/tmp/bs_fuzz_lock_%ld.bmp",
+             (long)getpid());
+    const char *cov_path = cov_buf;
     const unsigned char *cov = data + 2 + tlen + alen;
     size_t cov_len = length - (2 + tlen + alen);
     if (cov_len > 0) {
@@ -1803,9 +1877,8 @@ void bs_fuzz_lockscreen_render(const unsigned char *data, size_t length)
     card.total_seconds = (int64_t)data[0] * 123;
     card.left_seconds = (data[1] & 1) ? (int64_t)data[1] * 211 : 0;
 
-    (void)bs_lockscreen_render_card_bmp(&card, 320, 420,
-                                        "/tmp/bs_fuzz_lock.bmp", NULL);
-    unlink("/tmp/bs_fuzz_lock.bmp");
-    unlink("/tmp/bs_fuzz_lock_cov.bin");
+    (void)bs_lockscreen_render_card_bmp(&card, 320, 420, bmp_buf, NULL);
+    unlink(bmp_buf);
+    unlink(cov_buf);
 }
 #endif

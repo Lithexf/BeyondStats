@@ -10,6 +10,7 @@ Item {
     property var m: ({ ndays: 30, firstWeekday: 0, days: [] })
     property int thisYear: new Date().getFullYear()
     property int thisMonth: new Date().getMonth() + 1
+    property int thisDay: new Date().getDate()
     readonly property bool canGoBack: year > 1970 || (year === 1970 && month > 1)
     readonly property bool canAdvance: year < thisYear
                                        || (year === thisYear
@@ -22,8 +23,17 @@ Item {
 
     function refresh() {
         var now = new Date();
-        thisYear = now.getFullYear();
-        thisMonth = now.getMonth() + 1;
+        var newYear = now.getFullYear();
+        var newMonth = now.getMonth() + 1;
+        var wasOnCurrent = (year === thisYear && month === thisMonth);
+        thisYear = newYear;
+        thisMonth = newMonth;
+        thisDay = now.getDate();
+        if (wasOnCurrent || year > thisYear
+                || (year === thisYear && month > thisMonth)) {
+            year = thisYear;
+            month = thisMonth;
+        }
         var data = stats.month(year, month);
         if (data && typeof data === "object" && (data.ndays || 0) > 0)
             m = data;
@@ -47,12 +57,28 @@ Item {
 
     Component.onCompleted: if (visible) refresh()
     onVisibleChanged: if (visible) refresh()
+    Component.onDestruction: dayRolloverTimer.stop()
 
     Connections {
         target: stats
         function onDataChanged() {
             if (tab.visible)
                 tab.refresh();
+        }
+    }
+
+    Timer {
+        id: dayRolloverTimer
+        interval: 60000
+        repeat: true
+        running: tab.visible && Qt.application.state === Qt.ApplicationActive
+        onTriggered: {
+            var now = new Date();
+            if (now.getFullYear() !== tab.thisYear
+                    || (now.getMonth() + 1) !== tab.thisMonth
+                    || now.getDate() !== tab.thisDay) {
+                tab.refresh();
+            }
         }
     }
 
@@ -236,7 +262,7 @@ Item {
                     anchors.right: parent.right
                     anchors.margins: Global.dp(3)
                     anchors.leftMargin: 0
-                    width: grid.cw - Global.dp(30)
+                    width: Math.max(0, grid.cw - Global.dp(30))
 
                     Image {
                         id: coverImg
@@ -293,7 +319,7 @@ Item {
 
                 MouseArea {
                     anchors.fill: parent
-                    enabled: (cell.entry.secs || 0) > 0
+                    enabled: (cell.entry.books || []).length > 0
                     onClicked: tab.openDay(cell.day, cell.entry)
                 }
             }

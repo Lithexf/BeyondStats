@@ -440,6 +440,52 @@ static int read_reader_cpu_jiffies(int pid, uint64_t *out)
     return 0;
 }
 
+void bs_daemon_eval_cpu_activity(uint64_t cpu_delta, int64_t awake_dt,
+                                 int64_t boot_dt, int vcsw_ok,
+                                 uint64_t vcsw_delta, int wake_anchor,
+                                 int has_activity_anchor, int64_t gap,
+                                 bs_cpu_activity_eval *out)
+{
+    if (!out)
+        return;
+    memset(out, 0, sizeof(*out));
+    if (awake_dt < 1)
+        awake_dt = 1;
+    if (boot_dt < awake_dt)
+        boot_dt = awake_dt;
+    const int64_t susp_dt = boot_dt - awake_dt;
+    if (cpu_delta >= READER_ACTIVITY_JIFFIES) {
+        /* Real page turns either burn >= 0.33 jiffies/awake-sec
+         * (overflow-safe ceil(awake_dt / 3)) or occur right after
+         * a > 3 s deep-sleep pause between pages. While broken
+         * (locked standby), post-suspend resume requires >= 2
+         * jiffies or >= READER_RESUME_VCSW so a 1-jiffy RTC/Wi-Fi
+         * thaw never resumes a phantom session. */
+        const uint64_t needed_jiffies =
+            (uint64_t)(awake_dt / 3) + (uint64_t)((awake_dt % 3) != 0);
+        const int cpu_rate_ok = (cpu_delta >= needed_jiffies);
+        if (cpu_rate_ok || (susp_dt > 3 && awake_dt <= 12))
+            out->cpu_active = 1;
+        if (cpu_rate_ok
+            || (susp_dt > 3 && awake_dt <= 12
+                && (cpu_delta >= 2
+                    || (vcsw_ok && vcsw_delta >= READER_RESUME_VCSW)))) {
+            out->cpu_resume_active = 1;
+        }
+    }
+    /* Ignore small firmware resume/suspend blips within 2 s of an hourly RTC
+     * wakeup so locked overnight alarms never create 1-second rows. */
+    out->wake_housekeeping =
+        (wake_anchor && has_activity_anchor && gap <= 2
+         && cpu_delta < 2 && vcsw_delta < READER_WAKE_VCSW);
+    out->reader_resumed =
+        (out->cpu_resume_active
+         || (vcsw_ok
+             && vcsw_delta >= (gap > 2
+                               ? READER_WAKE_VCSW
+                               : READER_RESUME_VCSW)));
+}
+
 typedef struct {
     int db_ok;
     off_t db_size;
@@ -1002,8 +1048,8 @@ int run_daemon(void)
             const int cpu_ok =
                 (read_reader_cpu_jiffies(reader_pid, &cur_reader_cpu) == 0);
             uint64_t cpu_delta = 0;
-            int cpu_active = 0;
-            int cpu_resume_active = 0;
+            int64_t sample_awake_dt = 1;
+            int64_t sample_boot_dt = 1;
             if (cpu_ok) {
                 if (has_reader_cpu && cur_reader_cpu >= last_reader_cpu)
                     cpu_delta = cur_reader_cpu - last_reader_cpu;
@@ -1013,38 +1059,29 @@ int run_daemon(void)
                     last_cpu_boot = mono_now;
                     has_reader_cpu = 1;
                 } else if (cpu_delta >= READER_ACTIVITY_JIFFIES) {
-                    const int64_t awake_dt =
+                    sample_awake_dt =
                         (awake_now > last_cpu_awake)
                             ? (awake_now - last_cpu_awake)
                             : 1;
-                    const int64_t boot_dt =
+                    sample_boot_dt =
                         (mono_now > last_cpu_boot)
                             ? (mono_now - last_cpu_boot)
-                            : awake_dt;
-                    const int64_t susp_dt =
-                        (boot_dt > awake_dt) ? (boot_dt - awake_dt) : 0;
-                    /* Real page turns either burn >= 0.33 jiffies/awake-sec
-                     * (overflow-safe ceil(awake_dt / 3)) or occur right after
-                     * a > 3 s deep-sleep pause between pages. While broken
-                     * (locked standby), post-suspend resume requires >= 2
-                     * jiffies or >= READER_RESUME_VCSW so a 1-jiffy RTC/Wi-Fi
-                     * thaw never resumes a phantom session. */
-                    const int cpu_rate_ok =
-                        (cpu_delta >= (uint64_t)((awake_dt + 2) / 3));
-                    if (cpu_rate_ok || (susp_dt > 3 && awake_dt <= 12))
-                        cpu_active = 1;
-                    if (cpu_rate_ok
-                        || (susp_dt > 3 && awake_dt <= 12
-                            && (cpu_delta >= 2
-                                || (vcsw_ok
-                                    && vcsw_delta >= READER_RESUME_VCSW)))) {
-                        cpu_resume_active = 1;
-                    }
+                            : sample_awake_dt;
                     last_reader_cpu = cur_reader_cpu;
                     last_cpu_awake = awake_now;
                     last_cpu_boot = mono_now;
                 }
             }
+            const int64_t eval_gap =
+                (last_activity_mono > 0 && mono_now > last_activity_mono)
+                    ? (mono_now - last_activity_mono)
+                    : 0;
+            bs_cpu_activity_eval cpu_eval;
+            bs_daemon_eval_cpu_activity(cpu_delta, sample_awake_dt,
+                                        sample_boot_dt, vcsw_ok, vcsw_delta,
+                                        wake_anchor, last_activity_mono > 0,
+                                        eval_gap, &cpu_eval);
+            const int cpu_active = cpu_eval.cpu_active;
 
             db_fingerprint cur_sig;
             read_db_fingerprint(t.explorer_path, &cur_sig);
@@ -1167,21 +1204,13 @@ int run_daemon(void)
                                 last_activity_mono = 0;
                                 wake_anchor = 0;
                             }
-                            /* Ignore small firmware resume/suspend blips
-                             * within 2 s of an hourly RTC wakeup so locked
-                             * overnight alarms never create 1-second rows. */
-                            const int wake_housekeeping =
-                                (wake_anchor && last_activity_mono > 0
-                                 && gap <= 2 && cpu_delta < 2
-                                 && vcsw_delta < READER_WAKE_VCSW);
-                            const int reader_resumed =
-                                (cpu_resume_active
-                                 || vcsw_delta >= (gap > 2
-                                                   ? READER_WAKE_VCSW
-                                                   : READER_RESUME_VCSW));
+                            bs_daemon_eval_cpu_activity(
+                                cpu_delta, sample_awake_dt, sample_boot_dt,
+                                vcsw_ok, vcsw_delta, wake_anchor,
+                                last_activity_mono > 0, gap, &cpu_eval);
                             if (t.cur_book > 0
-                                && reader_resumed
-                                && !wake_housekeeping) {
+                                && cpu_eval.reader_resumed
+                                && !cpu_eval.wake_housekeeping) {
                                 const int64_t credited =
                                     (last_activity_mono > 0 && gap > 0
                                      && gap < idle_secs)
@@ -1204,7 +1233,7 @@ int run_daemon(void)
             if (was_active) {
                 if (!t.session_broken && last_activity_mono > 0) {
                     const int64_t gap = mono_now - last_activity_mono;
-                    if (gap > 0 && gap <= idle_secs)
+                    if (gap > 0 && gap < idle_secs)
                         present += gap;
                 }
                 /* Capture any final page turn or completion written right as
@@ -1229,6 +1258,8 @@ int run_daemon(void)
             has_db_sig = 0;
             has_reader_cpu = 0;
             last_reader_cpu = 0;
+            last_cpu_awake = 0;
+            last_cpu_boot = 0;
             has_reader_vcsw = 0;
             last_reader_vcsw = 0;
         }
@@ -1280,7 +1311,7 @@ int run_daemon(void)
         if (!t.session_broken && last_activity_mono > 0) {
             const int64_t mono_now = presence_clock_seconds();
             const int64_t gap = mono_now - last_activity_mono;
-            if (gap > 0 && gap <= idle_secs)
+            if (gap > 0 && gap < idle_secs)
                 present += gap;
         }
         tracker_flush(&t, present, (int64_t)time(NULL));

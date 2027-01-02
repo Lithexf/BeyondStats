@@ -41,8 +41,19 @@ public:
     {
         if (id.isEmpty())
             return {};
-        const QString url = QUrl::fromPercentEncoding(id.toUtf8());
-        const QString localFile = QUrl(url).toLocalFile();
+        const QString decoded = QUrl::fromPercentEncoding(id.toUtf8());
+        QString localFile;
+        if (decoded.startsWith(QStringLiteral("file://"))) {
+            localFile = decoded.mid(7);
+            if (!QFile::exists(localFile)) {
+                const QString unescaped =
+                    QUrl::fromPercentEncoding(localFile.toUtf8());
+                if (QFile::exists(unescaped))
+                    localFile = unescaped;
+            }
+        } else {
+            localFile = QUrl(decoded).toLocalFile();
+        }
         if (localFile.isEmpty())
             return {};
         QImage image(localFile);

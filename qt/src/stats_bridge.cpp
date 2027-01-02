@@ -394,8 +394,6 @@ QString StatsBridge::updateErrorKey() const
         return QStringLiteral("download");
     case BS_UPDATE_ERR_RESPONSE:
         return QStringLiteral("response");
-    case BS_UPDATE_ERR_INSTALL:
-        return QStringLiteral("install");
     case BS_UPDATE_ERR_UNSUPPORTED:
         return QStringLiteral("unsupported");
     case kUpdateErrSettings:
@@ -403,11 +401,6 @@ QString StatsBridge::updateErrorKey() const
     default:
         return QString();
     }
-}
-
-QString StatsBridge::updateDetail() const
-{
-    return QString::fromUtf8(update_.detail);
 }
 
 bool StatsBridge::updateBusy() const

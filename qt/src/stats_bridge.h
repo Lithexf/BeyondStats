@@ -25,7 +25,6 @@ class StatsBridge : public QObject {
     Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY updateChanged)
     Q_PROPERTY(int updateError READ updateError NOTIFY updateChanged)
     Q_PROPERTY(QString updateErrorKey READ updateErrorKey NOTIFY updateChanged)
-    Q_PROPERTY(QString updateDetail READ updateDetail NOTIFY updateChanged)
     Q_PROPERTY(bool updateBusy READ updateBusy NOTIFY updateChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
 
@@ -55,7 +54,6 @@ public:
     QString latestVersion() const;
     int updateError() const;
     QString updateErrorKey() const;
-    QString updateDetail() const;
     bool updateBusy() const;
     QString lastError() const;
     void automaticUpdate();

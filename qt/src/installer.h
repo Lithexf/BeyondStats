@@ -9,9 +9,9 @@ struct AutostartStatus {
     QString message;
 };
 
-/* Registers the app's launcher icon on first run, so distribution stays a
- * single-file copy: the icon travels inside the binary as a Qt resource and is
- * written to the device plus wired into the launcher config on first launch. */
+/* Registers the app's launcher icon on first run via the shared C icon
+ * installer (src/app_icons.c): embedded icon BMP bytes are written to the
+ * device and wired into the launcher view.json on first launch. */
 void ensureRegistered();
 
 /* EPUB/FB2/CBZ proxy setup. All writes stay below /mnt/ext1 and preserve the

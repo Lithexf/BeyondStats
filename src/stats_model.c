@@ -591,8 +591,8 @@ static void *zip_entry(mz_zip_archive *zip, const char *name, size_t *size)
         || stat.m_is_directory || !stat.m_is_supported
         || stat.m_uncomp_size == 0 || stat.m_uncomp_size > BS_COVER_LIMIT
         || (stat.m_comp_size > 0
-            && stat.m_uncomp_size
-                   > (mz_uint64)stat.m_comp_size * 200 + 65536))
+            && stat.m_uncomp_size > 65536
+            && (stat.m_uncomp_size - 65536) / 200 > stat.m_comp_size))
         return NULL;
     return mz_zip_reader_extract_to_heap(zip, (mz_uint)index, size, 0);
 }
@@ -935,26 +935,6 @@ static void *zip_resolve_href(mz_zip_archive *zip, const char *base_path,
     return data;
 }
 
-static int is_cbz_junk_entry(const char *filename)
-{
-    if (!filename || !*filename)
-        return 1;
-    const char *p = filename;
-    while (*p) {
-        const char *slash = strpbrk(p, "/\\");
-        size_t len = slash ? (size_t)(slash - p) : strlen(p);
-        if (slash && len == 8 && strncasecmp(p, "__MACOSX", 8) == 0)
-            return 1;
-        if (!slash) {
-            if (len >= 2 && p[0] == '.' && p[1] == '_')
-                return 1;
-            break;
-        }
-        p = slash + 1;
-    }
-    return 0;
-}
-
 static int extract_zip_first_image(mz_zip_archive *zip, const char *key,
                                    int allow_webp, char out[BS_PATH_MAX])
 {
@@ -983,10 +963,9 @@ static int extract_zip_first_image(mz_zip_archive *zip, const char *key,
                     || !stat.m_is_supported || stat.m_uncomp_size == 0
                     || stat.m_uncomp_size > BS_COVER_LIMIT
                     || (stat.m_comp_size > 0
-                        && stat.m_uncomp_size
-                               > (mz_uint64)stat.m_comp_size * 200 + 65536)
-                    || !cbz_safe_entry_name(stat.m_filename)
-                    || is_cbz_junk_entry(stat.m_filename))
+                        && stat.m_uncomp_size > 65536
+                        && (stat.m_uncomp_size - 65536) / 200 > stat.m_comp_size)
+                    || !cbz_safe_entry_name(stat.m_filename))
                     continue;
                 const char *extension = cover_extension(stat.m_filename);
                 if (!strcmp(extension, ".img"))
@@ -1324,12 +1303,10 @@ static int read_gzip_file(const char *path, char **data, size_t *size)
 
 static int fb2_find_cover_in_xml(const char *xml, size_t xml_size,
                                  unsigned char **image_out,
-                                 size_t *image_size_out,
-                                 char ext_out[16])
+                                 size_t *image_size_out)
 {
     *image_out = NULL;
     *image_size_out = 0;
-    ext_out[0] = '\0';
     if (!xml || !xml_size)
         return 0;
 
@@ -1380,9 +1357,6 @@ static int fb2_find_cover_in_xml(const char *xml, size_t xml_size,
         xml_attr(tag_start, tag_len, "id", id, sizeof(id));
         if (strcmp(id, binary_id) != 0)
             continue;
-        char content_type[64] = "";
-        xml_attr(tag_start, tag_len, "content-type", content_type,
-                 sizeof(content_type));
         const char *b64_start = p;
         const char *b64_end = memchr(b64_start, '<', (size_t)(end - b64_start));
         if (!b64_end)
@@ -1396,21 +1370,6 @@ static int fb2_find_cover_in_xml(const char *xml, size_t xml_size,
             break;
         size_t image_size = base64_decode(b64_start, b64_len, image, max_decoded);
         if (image_size > 0) {
-            size_t ci;
-            for (ci = 0; content_type[ci]; ++ci)
-                content_type[ci] = (char)tolower((unsigned char)content_type[ci]);
-            const char *ext = ".img";
-            if (strstr(content_type, "jpeg") || strstr(content_type, "jpg"))
-                ext = ".jpg";
-            else if (strstr(content_type, "png"))
-                ext = ".png";
-            else if (strstr(content_type, "gif"))
-                ext = ".gif";
-            else if (strstr(content_type, "bmp"))
-                ext = ".bmp";
-            else
-                ext = cover_extension(binary_id);
-            snprintf(ext_out, 16, "%s", ext);
             *image_out = image;
             *image_size_out = image_size;
             return 1;
@@ -1422,7 +1381,7 @@ static int fb2_find_cover_in_xml(const char *xml, size_t xml_size,
 }
 
 static int extract_fb2_cover(const char *path, const char *key,
-                             char out[BS_PATH_MAX])
+                             int allow_webp, char out[BS_PATH_MAX])
 {
     if (!file_exists(path) || !safe_cache_key(key))
         return 0;
@@ -1446,8 +1405,8 @@ static int extract_fb2_cover(const char *path, const char *key,
                 || !st.m_is_supported || st.m_uncomp_size == 0
                 || st.m_uncomp_size > BS_COVER_LIMIT
                 || (st.m_comp_size > 0
-                    && st.m_uncomp_size
-                           > (mz_uint64)st.m_comp_size * 200 + 65536)
+                    && st.m_uncomp_size > 65536
+                    && (st.m_uncomp_size - 65536) / 200 > st.m_comp_size)
                 || !bs_valid_zip_entry_name(st.m_filename,
                                             strlen(st.m_filename)))
                 continue;
@@ -1474,10 +1433,9 @@ static int extract_fb2_cover(const char *path, const char *key,
     int ok = 0;
     unsigned char *image = NULL;
     size_t image_size = 0;
-    char ext[16] = "";
-    if (fb2_find_cover_in_xml(xml, xml_size, &image, &image_size, ext)) {
+    if (fb2_find_cover_in_xml(xml, xml_size, &image, &image_size)) {
         const char *real_ext = detect_image_ext(image, image_size);
-        if (real_ext) {
+        if (real_ext && (allow_webp || strcmp(real_ext, ".webp") != 0)) {
             mkdir(STATS_DIR, 0755);
             mkdir(COVER_CACHE_DIR, 0755);
             snprintf(out, BS_PATH_MAX, COVER_CACHE_DIR "/%s%s", key, real_ext);
@@ -1596,7 +1554,7 @@ static void resolve_cover_rows(sqlite3_stmt *statement, int64_t bookid,
             int allow_webp = (*fallback == '\0');
             if (ends_with_ci(path, ".fb2") || ends_with_ci(path, ".fb2.zip")
                 || ends_with_ci(path, ".fb2.gz")) {
-                if (extract_fb2_cover(path, key, out))
+                if (extract_fb2_cover(path, key, allow_webp, out))
                     break;
             } else if (ends_with_ci(path, ".cbz")) {
                 if (extract_cbz_cover(path, key, allow_webp, out))
@@ -1768,7 +1726,7 @@ static void resolve_cover(sqlite3 *explorer, sqlite3 *stats, int64_t bookid,
                 if (ends_with_ci(path, ".fb2")
                     || ends_with_ci(path, ".fb2.zip")
                     || ends_with_ci(path, ".fb2.gz")) {
-                    if (extract_fb2_cover(path, key, out))
+                    if (extract_fb2_cover(path, key, allow_webp, out))
                         break;
                 } else if (ends_with_ci(path, ".cbz")) {
                     if (extract_cbz_cover(path, key, allow_webp, out))
@@ -3249,14 +3207,13 @@ void bs_fuzz_cover_parsers(const unsigned char *data, size_t length)
 
     unsigned char *img = NULL;
     size_t img_size = 0;
-    char ext[16];
-    if (fb2_find_cover_in_xml((const char *)data, length, &img, &img_size, ext))
+    if (fb2_find_cover_in_xml((const char *)data, length, &img, &img_size))
         free(img);
 
     char *gz = NULL;
     size_t gz_size = 0;
     if (gunzip_buffer(data, length, &gz, &gz_size)) {
-        if (fb2_find_cover_in_xml(gz, gz_size, &img, &img_size, ext))
+        if (fb2_find_cover_in_xml(gz, gz_size, &img, &img_size))
             free(img);
         free(gz);
     }
@@ -3271,7 +3228,6 @@ void bs_fuzz_cover_parsers(const unsigned char *data, size_t length)
             mz_zip_archive_file_stat st;
             if (!mz_zip_reader_file_stat(&zip, i, &st))
                 continue;
-            (void)is_cbz_junk_entry(st.m_filename);
             (void)cbz_safe_entry_name(st.m_filename);
             (void)bs_valid_zip_entry_name(st.m_filename, strlen(st.m_filename));
             size_t entry_size = 0;

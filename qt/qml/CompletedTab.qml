@@ -101,13 +101,33 @@ Item {
         }
     }
 
+    StyledText {
+        id: completedHeader
+        visible: !tab.hasError && tab.books.length > 0
+        anchors.top: parent.top
+        anchors.topMargin: Global.dp(14)
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: tab.sideMargin
+        anchors.rightMargin: tab.sideMargin
+        styledFont: FontStyles.Heading2
+        color: GlobalValues.defaultTextColor
+        elide: Text.ElideRight
+        text: tab.books.length + (tab.books.length === 1
+                                  ? " completed book" : " completed books")
+    }
+
     GridView {
         id: shelfGrid
         visible: !tab.hasError && tab.books.length > 0
-        anchors.fill: parent
+        anchors.top: completedHeader.bottom
+        anchors.topMargin: Global.dp(10)
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
         anchors.leftMargin: tab.sideMargin
         anchors.rightMargin: Math.max(0, tab.sideMargin - tab.gap)
-        topMargin: Global.dp(18)
+        topMargin: Global.dp(4)
         bottomMargin: Global.dp(24)
         cellWidth: tab.cellWidth + tab.gap
         cellHeight: tab.coverHeight + Global.dp(54) + Global.dp(22)
