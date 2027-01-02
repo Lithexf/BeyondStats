@@ -16,7 +16,7 @@ INKVIEW_APP_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_mod
 SYSLOG_INKVIEW_APP_SOURCES := syslog/inkview_main.c src/tracker.c src/stats_db.c src/stats_model.c \
 	  syslog/daemon.c syslog/telemetry.c src/lockscreen.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
 	  src/bs_validate.c
-PACKAGE_VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
+PACKAGE_VERSION ?= $(shell cat docs/VERSION 2>/dev/null || echo dev)
 PACKAGE_ROOT := build-package/BeyondStats
 PACKAGE_RELEASE := $(PACKAGE_ROOT)/applications/beyondstats/releases/$(PACKAGE_VERSION)
 # Device mount point for the dev deploy target (override via `make deploy DEVICE=...`).

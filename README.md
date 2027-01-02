@@ -5,7 +5,7 @@ or telemetry required. BeyondStats turns your reading activity into a clean,
 e-ink-friendly stats app right on your device.
 
 Fork of [nikljuel/better-stats](https://github.com/nikljuel/better-stats). See
-[FORK_CHANGES.md](FORK_CHANGES.md) for everything that changed since upstream
+[docs/FORK_CHANGES.md](docs/FORK_CHANGES.md) for everything that changed since upstream
 v1.4.5.
 
 > Tested on **PocketBook Era Lite (PB710), firmware 6.x**.
@@ -112,20 +112,18 @@ the app always appears simply as **BeyondStats**.
 BeyondStats
 |
 +-- README.md                  overview & install guide
-+-- FORK_CHANGES.md            changelog vs upstream
-+-- VERSION                    current release number
++-- LICENSE                    MIT license
 +-- Makefile / CMakeLists.txt  build, test, package
-+-- repomix.config.json        Repomix XML code-pack configuration
 |
 +-- src/                       shared core (tracking, stats, covers, icons, update check)
 +-- qt/                        Qt frontend & app icons
 +-- inkview/                   fallback InkView frontend
 +-- packaging/                 launcher & install notes
 +-- test/                      automated tests & fuzz smoke
-+-- tools/                     icon generator & check scripts
++-- tools/                     icon generator, hardfp Dockerfile & check scripts
 +-- vendor/                    bundled SQLite, miniz, stb_image & stb_truetype
 +-- sdk/                       cleaned PocketBook Qt6 & SDK-B288 headers/stub libs (cross-builds fetch pinned SDK into git-ignored third_party/)
-+-- docs/                      BUILDING, HANDOVER, KOREADER, repomix-output.xml, screenshots
++-- docs/                      BUILDING, HANDOVER, FORK_CHANGES, KOREADER, VERSION, repomix config/output, screenshots
 +-- audit/                     audit reports & remediation plans
 +-- syslog/                    separate, test-only diagnostic logger variant & archived test logs (not in main build)
 \-- to_install/                prebuilt bundles
@@ -139,7 +137,7 @@ BeyondStats
 All technical details, build instructions, architecture notes, and audit
 records live in `docs/` and `audit/`:
 
-- [FORK_CHANGES.md](FORK_CHANGES.md) — changelog compared to upstream BetterStats v1.4.5
+- [docs/FORK_CHANGES.md](docs/FORK_CHANGES.md) — changelog compared to upstream BetterStats v1.4.5
 - [docs/BUILDING.md](docs/BUILDING.md) — architecture, runtime data flow, cross-builds, packaging, and local `make check`
 - [docs/HANDOVER.md](docs/HANDOVER.md) — internal workings, lifecycle, and engineering history
 - [docs/KOREADER.md](docs/KOREADER.md) — coexistence notes if you also use KOReader

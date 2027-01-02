@@ -142,7 +142,7 @@ int main(void)
 
     /* Current repo VERSION must always be accepted as a valid tag */
     {
-        FILE *vf = fopen("VERSION", "r");
+        FILE *vf = fopen("docs/VERSION", "r");
         assert(vf != NULL);
         char ver[64] = {0};
         assert(fgets(ver, sizeof(ver), vf) != NULL);
