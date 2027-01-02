@@ -10,14 +10,12 @@ QT_IMG   := ghcr.io/fstanis/pocketbook-sdk-qt6-builder@sha256:1878e90fd4c9b8e736
 SDK_COMMIT := 754e436c7c24b4e2695154e2efffbf7447b4130e
 HARD_FP_IMG := beyondstats-hardfp-builder
 INKVIEW_INCLUDE := third_party/pocketbook-sdk-qt6/sdk/SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot/usr/local/include
-INKVIEW_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c \
+INKVIEW_APP_SOURCES := inkview/main.c src/tracker.c src/stats_db.c src/stats_model.c \
 	  src/daemon.c src/lockscreen.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
-	  src/bs_validate.c \
-	  vendor/sqlite3.c vendor/miniz.c vendor/stb_impl.c
-SYSLOG_INKVIEW_SOURCES := syslog/inkview_main.c src/tracker.c src/stats_db.c src/stats_model.c \
+	  src/bs_validate.c
+SYSLOG_INKVIEW_APP_SOURCES := syslog/inkview_main.c src/tracker.c src/stats_db.c src/stats_model.c \
 	  syslog/daemon.c syslog/telemetry.c src/lockscreen.c src/paths.c src/file_handler_config.c src/autostart.c src/app_icons.c src/updater.c \
-	  src/bs_validate.c \
-	  vendor/sqlite3.c vendor/miniz.c vendor/stb_impl.c
+	  src/bs_validate.c
 PACKAGE_VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
 PACKAGE_ROOT := build-package/BeyondStats
 PACKAGE_RELEASE := $(PACKAGE_ROOT)/applications/beyondstats/releases/$(PACKAGE_VERSION)
@@ -167,6 +165,8 @@ check:
 	sh -n packaging/BeyondStats.app test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh
 	@if command -v shellcheck >/dev/null 2>&1; then \
 	  shellcheck packaging/BeyondStats.app test/test_launcher.sh tools/check.sh tools/check_hardfp_symbols.sh; \
+	else \
+	  echo "warning: shellcheck not installed; shell lint skipped (syntax checked via sh -n)" >&2; \
 	fi
 	$(MAKE) test
 	$(MAKE) test-syslog
@@ -188,14 +188,27 @@ qt:
 hardfp:
 	sh tools/check_hardfp_symbols.sh
 	docker build -q -t $(HARD_FP_IMG) -f tools/Dockerfile.hardfp .
-	mkdir -p build-hardfp
+	mkdir -p build-hardfp/vendor
 	docker run --rm -v "$(CURDIR):/src" -w /src $(HARD_FP_IMG) sh -c '\
+	  set -e; \
 	  arm-linux-gnueabihf-gcc -fPIC -shared -Wl,-soname,libinkview.so \
-	    inkview/hardfp_stubs.c -o build-hardfp/libinkview.so \
-	  && arm-linux-gnueabihf-gcc $(CFLAGS) -DPLATFORM_FC \
-	    -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	    inkview/hardfp_stubs.c -o build-hardfp/libinkview.so; \
+	  if [ ! -f build-hardfp/vendor/sqlite3.o ] || [ vendor/sqlite3.c -nt build-hardfp/vendor/sqlite3.o ]; then \
+	    arm-linux-gnueabihf-gcc -O2 -w -std=gnu11 -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	      -march=armv7-a -mfpu=neon -mfloat-abi=hard -c vendor/sqlite3.c -o build-hardfp/vendor/sqlite3.o; \
+	  fi; \
+	  if [ ! -f build-hardfp/vendor/miniz.o ] || [ vendor/miniz.c -nt build-hardfp/vendor/miniz.o ]; then \
+	    arm-linux-gnueabihf-gcc -O2 -w -std=gnu11 \
+	      -march=armv7-a -mfpu=neon -mfloat-abi=hard -c vendor/miniz.c -o build-hardfp/vendor/miniz.o; \
+	  fi; \
+	  if [ ! -f build-hardfp/vendor/stb_impl.o ] || [ vendor/stb_impl.c -nt build-hardfp/vendor/stb_impl.o ]; then \
+	    arm-linux-gnueabihf-gcc -O2 -w -std=gnu11 -Ivendor \
+	      -march=armv7-a -mfpu=neon -mfloat-abi=hard -c vendor/stb_impl.c -o build-hardfp/vendor/stb_impl.o; \
+	  fi; \
+	  arm-linux-gnueabihf-gcc $(CFLAGS) -Werror -DPLATFORM_FC \
 	    -march=armv7-a -mfpu=neon -mfloat-abi=hard \
-	    -I$(INKVIEW_INCLUDE) -Isrc -Ivendor $(INKVIEW_SOURCES) \
+	    -I$(INKVIEW_INCLUDE) -Isrc -Ivendor $(INKVIEW_APP_SOURCES) \
+	    build-hardfp/vendor/sqlite3.o build-hardfp/vendor/miniz.o build-hardfp/vendor/stb_impl.o \
 	    -Lbuild-hardfp -Wl,--no-as-needed -linkview -Wl,--as-needed \
 	    -lm -lpthread -ldl -o build-hardfp/beyondstats-inkview-hardfp'
 	@echo "Built build-hardfp/beyondstats-inkview-hardfp"
@@ -210,17 +223,36 @@ qt-syslog:
 hardfp-syslog:
 	sh tools/check_hardfp_symbols.sh
 	docker build -q -t $(HARD_FP_IMG) -f tools/Dockerfile.hardfp .
-	mkdir -p build-hardfp-syslog
+	mkdir -p build-hardfp/vendor build-hardfp-syslog
 	docker run --rm -v "$(CURDIR):/src" -w /src $(HARD_FP_IMG) sh -c '\
+	  set -e; \
 	  arm-linux-gnueabihf-gcc -fPIC -shared -Wl,-soname,libinkview.so \
-	    inkview/hardfp_stubs.c -o build-hardfp-syslog/libinkview.so \
-	  && arm-linux-gnueabihf-gcc $(CFLAGS) -DPLATFORM_FC -DBEYONDSTATS_SYSLOG=1 \
-	    -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	    inkview/hardfp_stubs.c -o build-hardfp-syslog/libinkview.so; \
+	  if [ ! -f build-hardfp/vendor/sqlite3.o ] || [ vendor/sqlite3.c -nt build-hardfp/vendor/sqlite3.o ]; then \
+	    arm-linux-gnueabihf-gcc -O2 -w -std=gnu11 -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+	      -march=armv7-a -mfpu=neon -mfloat-abi=hard -c vendor/sqlite3.c -o build-hardfp/vendor/sqlite3.o; \
+	  fi; \
+	  if [ ! -f build-hardfp/vendor/miniz.o ] || [ vendor/miniz.c -nt build-hardfp/vendor/miniz.o ]; then \
+	    arm-linux-gnueabihf-gcc -O2 -w -std=gnu11 \
+	      -march=armv7-a -mfpu=neon -mfloat-abi=hard -c vendor/miniz.c -o build-hardfp/vendor/miniz.o; \
+	  fi; \
+	  if [ ! -f build-hardfp/vendor/stb_impl.o ] || [ vendor/stb_impl.c -nt build-hardfp/vendor/stb_impl.o ]; then \
+	    arm-linux-gnueabihf-gcc -O2 -w -std=gnu11 -Ivendor \
+	      -march=armv7-a -mfpu=neon -mfloat-abi=hard -c vendor/stb_impl.c -o build-hardfp/vendor/stb_impl.o; \
+	  fi; \
+	  arm-linux-gnueabihf-gcc $(CFLAGS) -Werror -DPLATFORM_FC -DBEYONDSTATS_SYSLOG=1 \
 	    -march=armv7-a -mfpu=neon -mfloat-abi=hard \
-	    -I$(INKVIEW_INCLUDE) -Isrc -Isyslog -Ivendor $(SYSLOG_INKVIEW_SOURCES) \
+	    -I$(INKVIEW_INCLUDE) -Isrc -Isyslog -Ivendor $(SYSLOG_INKVIEW_APP_SOURCES) \
+	    build-hardfp/vendor/sqlite3.o build-hardfp/vendor/miniz.o build-hardfp/vendor/stb_impl.o \
 	    -Lbuild-hardfp-syslog -Wl,--no-as-needed -linkview -Wl,--as-needed \
 	    -lm -lpthread -ldl -o build-hardfp-syslog/beyondstats-inkview-hardfp'
 	@echo "Built build-hardfp-syslog/beyondstats-inkview-hardfp"
+
+# ---- Optional containerized QML lint (runs qmllint inside QT_IMG if available) ----
+lint-qml:
+	docker run --rm -v "$(CURDIR):/src" -w /src $(QT_IMG) bash -c '\
+	  QML=$$(command -v qmllint || find /usr /opt -name qmllint 2>/dev/null | head -n 1); \
+	  if [ -n "$$QML" ]; then "$$QML" qt/qml/*.qml; else echo "qmllint not present in $(QT_IMG)"; fi'
 
 # ---- Installable bundle: launcher + one atomic release directory ----
 package: qt hardfp
@@ -256,6 +288,8 @@ package: qt hardfp
 
 # ---- Dev deploy to a USB-mounted reader ----
 deploy: package
+	@test -d "$(DEVICE)/applications" || { \
+	  echo "Device applications directory not found: $(DEVICE)/applications" >&2; exit 1; }
 	cp "$(PACKAGE_ROOT)/applications/BeyondStats.app" "$(DEVICE)/applications/BeyondStats.app"
 	mkdir -p "$(DEVICE)/applications/beyondstats/releases"
 	mkdir -p "$(DEVICE)/applications/icons"
@@ -266,6 +300,9 @@ deploy: package
 	cp "$(PACKAGE_ROOT)/applications/beyondstats/current" \
 	  "$(DEVICE)/applications/beyondstats/current"
 	rm -f "$(DEVICE)/applications/._BeyondStats.app"
+	(cd "$(DEVICE)/applications/beyondstats/releases/$(PACKAGE_VERSION)" && \
+	  sha256sum -c SHA256SUMS && \
+	  printf '%s  ../../../BeyondStats.app\n' "$$(awk '{print $$1}' SCRIPTS.SHA256)" | sha256sum -c -)
 	sync
 
 # ---- Regenerate the launcher icons (needs Pillow) ----
@@ -275,4 +312,4 @@ icons:
 clean:
 	rm -rf build build-asan build-qt build-qt-syslog build-hardfp build-hardfp-syslog build-package
 
-.PHONY: sdk test test-syslog test-asan fuzz-smoke check qt qt-syslog hardfp hardfp-syslog package deploy icons clean
+.PHONY: sdk test test-syslog test-asan fuzz-smoke check qt qt-syslog hardfp hardfp-syslog lint-qml package deploy icons clean

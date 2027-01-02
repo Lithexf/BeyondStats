@@ -640,6 +640,9 @@ static void free_font(tt_font *font)
 static void load_render_assets(render_assets *a, const char *cover_path)
 {
     memset(a, 0, sizeof(*a));
+    /* Prefer read-only firmware fonts in /ebrmain/fonts/; fall back to
+     * user-installed /mnt/ext1/system/fonts/ (bounded by MAX_FONT_FILE_BYTES)
+     * and desktop Linux paths for host tests. */
     static const char *const bold_fonts[] = {
         "/ebrmain/fonts/Roboto-Bold.ttf",
         "/mnt/ext1/system/fonts/Roboto-Bold.ttf",
