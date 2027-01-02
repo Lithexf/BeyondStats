@@ -671,16 +671,23 @@ static void format_pages(int64_t pages, char out[32])
     out[pos] = '\0';
 }
 
+static int overview_book_cover_h(void)
+{
+    return app.width > app.height ? dp(96) : dp(132);
+}
+
 static void draw_overview(void)
 {
+    SetClip(0, content_top(), app.width,
+            imax(0, app.content_height - content_top()));
     int margin = dp(28);
     int top = overview_book_top();
     int multi = app.reading.count > 1;
     int arrow_w = multi ? dp(30) : 0;
     int book_x = margin + arrow_w;
     int book_w = app.width - margin * 2 - arrow_w * 2;
-    int cover_w = dp(88);
-    int cover_h = dp(132);
+    int cover_h = overview_book_cover_h();
+    int cover_w = cover_h * 2 / 3;
     int info_x = book_x + cover_w + dp(18);
     int info_w = book_w - cover_w - dp(18);
     bs_current_book *cur = app.reading.count > 0
@@ -822,7 +829,7 @@ static void draw_overview(void)
     separator(second_separator);
 
     set_font(app.tiny, 0x888888);
-    text(margin, second_separator + dp(4), content_w, dp(16),
+    text(margin, second_separator + dp(3), content_w, dp(18),
          "ALL BOOKS", ALIGN_LEFT | VALIGN_MIDDLE);
 
     /* Bottom dual-card row: Left = ALL BOOKS triangle card,
@@ -832,7 +839,8 @@ static void draw_overview(void)
     int l_card_x = margin;
     int r_card_x = margin + content_w - card_w;
     int b_card_y = second_separator + dp(24);
-    int b_card_h = imax(dp(194), app.content_height - b_card_y - dp(8));
+    int avail_card_h = imax(dp(160), app.content_height - b_card_y - dp(8));
+    int b_card_h = app.width > app.height ? avail_card_h : imax(dp(194), avail_card_h);
 
     draw_card_frame(l_card_x, b_card_y, card_w, b_card_h);
     draw_card_frame(r_card_x, b_card_y, card_w, b_card_h);
@@ -841,8 +849,8 @@ static void draw_overview(void)
     int l_pad = dp(8);
     int l_in_x = l_card_x + l_pad;
     int l_in_w = imax(dp(80), card_w - l_pad * 2);
-    int bot_box_h = imax(dp(54), imin(dp(84), b_card_h / 4));
-    int top_box_h = imax(dp(116), b_card_h - l_pad * 2 - dp(6) - bot_box_h);
+    int bot_box_h = imax(dp(56), imin(dp(84), b_card_h / 4));
+    int top_box_h = imax(dp(106), b_card_h - l_pad * 2 - dp(6) - bot_box_h);
     int top_box_y = b_card_y + l_pad;
     int bot_box_y = top_box_y + top_box_h + dp(6);
 
@@ -850,20 +858,20 @@ static void draw_overview(void)
     draw_card_frame_r(l_in_x, bot_box_y, l_in_w, bot_box_h, dp(8));
 
     set_font(app.small, BLACK);
-    text(l_in_x + dp(8), top_box_y + dp(5), l_in_w - dp(16), dp(16),
+    text(l_in_x + dp(8), top_box_y + dp(4), l_in_w - dp(16), dp(20),
          "LIBRARY PROGRESS", ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 
     int inner_x = l_in_x + dp(6);
     int inner_w = imax(dp(64), l_in_w - dp(12));
     int half_gap = dp(6);
     int half_w = imax(dp(30), (inner_w - half_gap) / 2);
-    int avail_top_h = imax(dp(72), top_box_h - dp(28));
+    int avail_top_h = imax(dp(68), top_box_h - dp(28));
     int max_donut_w = half_w * 84 / 100;
-    int max_donut_h = imax(dp(54), avail_top_h - dp(40)) * 88 / 100;
-    int donut_size = imax(dp(54), imin(dp(96), imin(max_donut_w, max_donut_h)));
+    int max_donut_h = imax(dp(48), avail_top_h - dp(40)) * 88 / 100;
+    int donut_size = imax(dp(48), imin(dp(96), imin(max_donut_w, max_donut_h)));
     int ring_w = imax(dp(6), donut_size * 115 / 1000);
-    int top_block_h = donut_size + dp(6) + dp(30);
-    int tri_y = top_box_y + dp(23) + imax(0, (avail_top_h - top_block_h) / 2);
+    int top_block_h = donut_size + dp(6) + dp(32);
+    int tri_y = top_box_y + dp(24) + imax(0, (avail_top_h - top_block_h) / 2);
 
     /* Top-left vertex: responsive circular progress ring */
     int donut_x = inner_x + (half_w - donut_size) / 2;
@@ -881,7 +889,7 @@ static void draw_overview(void)
     text(donut_x, donut_y, donut_size, donut_size, value,
          ALIGN_CENTER | VALIGN_MIDDLE);
     set_font(app.tiny, BLACK);
-    text(inner_x, donut_y + donut_size + dp(6), half_w, dp(30),
+    text(inner_x, donut_y + donut_size + dp(4), half_w, dp(32),
          "of your books finished", ALIGN_CENTER | VALIGN_TOP);
 
     /* Top-right vertex: Books finished / total books in storage */
@@ -892,13 +900,13 @@ static void draw_overview(void)
     text(tr_x, tri_y, half_w, donut_size, value,
          ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
     set_font(app.tiny, BLACK);
-    text(tr_x, tri_y + donut_size + dp(6), half_w, dp(30),
+    text(tr_x, tri_y + donut_size + dp(4), half_w, dp(32),
          "Books finished", ALIGN_CENTER | VALIGN_TOP);
 
     /* Bottom mini-card: Lifetime reading centered */
     int lt_val_h = dp(30);
-    int lt_lbl_h = dp(16);
-    int lt_y = bot_box_y + imax(dp(4), (bot_box_h - (lt_val_h + dp(2) + lt_lbl_h)) / 2);
+    int lt_lbl_h = dp(18);
+    int lt_y = bot_box_y + imax(dp(3), (bot_box_h - (lt_val_h + dp(2) + lt_lbl_h)) / 2);
     snprintf(value, sizeof(value), "%.1f h", app.overall.total_hours);
     set_font(app.metric, BLACK);
     text(l_in_x + dp(6), lt_y, l_in_w - dp(12), lt_val_h, value,
@@ -914,24 +922,24 @@ static void draw_overview(void)
 
     /* Top inner mini-card: global total pages turned (same thick black border) */
     int mini_y = b_card_y + r_pad;
-    int mini_h = dp(46);
+    int mini_h = dp(48);
     draw_card_frame_r(r_in_x, mini_y, r_in_w, mini_h, dp(8));
     char pages_str[32];
     format_pages(app.overall.total_pages_turned, pages_str);
     set_font(strlen(pages_str) > 8 ? app.body : app.heading, BLACK);
-    text(r_in_x + dp(6), mini_y + dp(4), r_in_w - dp(12), dp(24),
+    text(r_in_x + dp(6), mini_y + dp(3), r_in_w - dp(12), dp(24),
          pages_str, ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
     set_font(app.tiny, BLACK);
-    text(r_in_x + dp(6), mini_y + dp(28), r_in_w - dp(12), dp(14),
+    text(r_in_x + dp(6), mini_y + dp(27), r_in_w - dp(12), dp(18),
          "Pages turned", ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
 
     /* Bottom inner sub-card: WHEN YOU READ (same thick black border & pure black text) */
     int sub_y = mini_y + mini_h + dp(6);
-    int sub_h = imax(dp(126), b_card_y + b_card_h - r_pad - sub_y);
+    int sub_h = imax(dp(116), b_card_y + b_card_h - r_pad - sub_y);
     draw_card_frame_r(r_in_x, sub_y, r_in_w, sub_h, dp(8));
 
     set_font(app.small, BLACK);
-    text(r_in_x + dp(8), sub_y + dp(5), r_in_w - dp(16), dp(16),
+    text(r_in_x + dp(8), sub_y + dp(4), r_in_w - dp(16), dp(20),
          "WHEN YOU READ", ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
 
     int has_rhythm = app.overall.has_rhythm != 0;
@@ -942,16 +950,18 @@ static void draw_overview(void)
         "Evening \xc2\xb7 18\xe2\x80\x93" "22",
         "Night \xc2\xb7 22\xe2\x80\x93" "06"
     };
-    int bars_top = sub_y + dp(23);
+    int bars_top = sub_y + dp(24);
     int bars_bottom = sub_y + sub_h - dp(21);
-    int slot_h = imax(dp(18), (bars_bottom - bars_top) / 4);
+    int slot_h = imax(dp(22), (bars_bottom - bars_top) / 4);
     int row_x = r_in_x + dp(8);
     int row_w = imax(dp(40), r_in_w - dp(16));
-    int lbl_h = dp(14);
+    int lbl_h = dp(20);
     int bar_h = imax(2, dp(5));
     int gap_lb = dp(2);
     int row_h = lbl_h + gap_lb + bar_h;
-    int pct_w = dp(34);
+    int pct_w = dp(38);
+    SetClip(r_in_x + dp(2), bars_top, imax(0, r_in_w - dp(4)),
+            imax(0, bars_bottom - bars_top));
     for (int r = 0; r < 4; ++r) {
         int ry = bars_top + r * slot_h + imax(0, (slot_h - row_h) / 2);
         int pct = has_rhythm ? imax(0, imin(100, app.overall.rhythm_pct[r])) : 0;
@@ -977,6 +987,8 @@ static void draw_overview(void)
             fill_round_rect(row_x, by, fw, bar_h, bar_h / 2, BLACK);
         }
     }
+    SetClip(0, content_top(), app.width,
+            imax(0, app.content_height - content_top()));
 
     if (has_rhythm && app.overall.peak_hour_start >= 0) {
         int h0 = app.overall.peak_hour_start % 24;
@@ -986,8 +998,9 @@ static void draw_overview(void)
         snprintf(value, sizeof(value), "No reading data yet");
     }
     set_font(app.tiny, BLACK);
-    text(r_in_x + dp(6), sub_y + sub_h - dp(19), r_in_w - dp(12), dp(15),
+    text(r_in_x + dp(6), sub_y + sub_h - dp(20), r_in_w - dp(12), dp(18),
          value, ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
+    SetClip(0, 0, app.width, app.height);
 }
 
 static void format_hours(int64_t seconds, char out[32])
@@ -1776,26 +1789,32 @@ static void draw_completed_detail(void)
     char value[128];
     char duration[32];
     int line_y = top + dp(2);
+    int max_info_y = layout.y + layout.h - dp(12);
+    int stats_needed = dp(96);
+    int avail_header = imax(dp(48), max_info_y - line_y - stats_needed);
     set_font(app.body, BLACK);
+    int title_cap = imin(dp(96), imax(dp(28), avail_header * 6 / 10));
     int title_h = imax(dp(28),
-        imin(dp(96), TextRectHeight(info_w, book->title,
-                                    ALIGN_LEFT | VALIGN_TOP) + dp(4)));
-    SetClip(info_x, line_y, info_w, title_h);
+        imin(title_cap, TextRectHeight(info_w, book->title,
+                                       ALIGN_LEFT | VALIGN_TOP) + dp(4)));
+    SetClip(info_x, line_y, info_w, imax(0, imin(title_h, max_info_y - line_y)));
     text(info_x, line_y, info_w, title_h, book->title,
          ALIGN_LEFT | VALIGN_TOP);
     SetClip(0, 0, app.width, app.height);
     line_y += title_h + dp(6);
     if (book->author[0]) {
         set_font(app.small, 0x888888);
+        int author_cap = imin(dp(64), imax(dp(24), max_info_y - line_y - stats_needed - dp(8)));
         int author_h = imax(dp(24),
-            imin(dp(64), TextRectHeight(info_w, book->author,
-                                        ALIGN_LEFT | VALIGN_TOP) + dp(4)));
-        SetClip(info_x, line_y, info_w, author_h);
+            imin(author_cap, TextRectHeight(info_w, book->author,
+                                            ALIGN_LEFT | VALIGN_TOP) + dp(4)));
+        SetClip(info_x, line_y, info_w, imax(0, imin(author_h, max_info_y - line_y)));
         text(info_x, line_y, info_w, author_h, book->author,
              ALIGN_LEFT | VALIGN_TOP);
         SetClip(0, 0, app.width, app.height);
         line_y += author_h + dp(8);
     }
+    SetClip(info_x, line_y, info_w, imax(0, max_info_y - line_y));
     if (book->days_spent > 0)
         snprintf(value, sizeof(value), "Days spent: %d", book->days_spent);
     else
@@ -1810,6 +1829,7 @@ static void draw_completed_detail(void)
     snprintf(value, sizeof(value), "Sessions spent reading: %d",
              imax(0, book->session_count));
     text(info_x, line_y, info_w, dp(28), value, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+    SetClip(0, 0, app.width, app.height);
 }
 
 static bs_book *dialog_books(size_t *count)
@@ -2097,7 +2117,7 @@ static settings_dialog_layout settings_layout(void)
             save = imin(overflow, imax(0, bottom_pad - dp(8)));
             bottom_pad -= save;
             overflow -= save;
-            save = imin(overflow, imax(0, header_h - dp(52)));
+            save = imin(overflow, imax(0, header_h - dp(60)));
             header_h -= save;
             overflow -= save;
             save = imin(overflow, imax(0, status_h - dp(18)));
@@ -2204,10 +2224,13 @@ static void draw_settings_dialog(void)
                 layout.autostart_y + (layout.row_h - dp(28)) / 2,
                 enabled, app.autostart.enabled);
     set_font(app.small, DGRAY);
+    SetClip(inner_x, layout.autostart_desc_y, inner_w,
+            imax(0, layout.autostart_desc_h));
     text(inner_x, layout.autostart_desc_y,
          inner_w, layout.autostart_desc_h,
          settings_autostart_desc(),
-         ALIGN_LEFT | VALIGN_TOP);
+         ALIGN_LEFT | VALIGN_TOP | DOTS);
+    SetClip(0, 0, app.width, app.height);
 
     DrawLine(inner_x, layout.sep_lock_y,
              layout.x + layout.w - dp(20), layout.sep_lock_y, LGRAY);
@@ -2223,10 +2246,13 @@ static void draw_settings_dialog(void)
                 layout.lockscreen_y + (layout.row_h - dp(28)) / 2,
                 1, bs_lockscreen_is_enabled());
     set_font(app.small, DGRAY);
+    SetClip(inner_x, layout.lockscreen_desc_y, inner_w,
+            imax(0, layout.lockscreen_desc_h));
     text(inner_x, layout.lockscreen_desc_y,
          inner_w, layout.lockscreen_desc_h,
          settings_lockscreen_desc(),
-         ALIGN_LEFT | VALIGN_TOP);
+         ALIGN_LEFT | VALIGN_TOP | DOTS);
+    SetClip(0, 0, app.width, app.height);
 
     DrawLine(inner_x, layout.sep_y,
              layout.x + layout.w - dp(20), layout.sep_y, LGRAY);
@@ -2242,10 +2268,13 @@ static void draw_settings_dialog(void)
                 layout.update_y + (layout.row_h - dp(28)) / 2,
                 1, bs_update_auto_enabled());
     set_font(app.small, DGRAY);
+    SetClip(inner_x, layout.update_hint_y, inner_w,
+            imax(0, layout.update_hint_h));
     text(inner_x, layout.update_hint_y,
          inner_w, layout.update_hint_h,
          settings_update_hint(),
-         ALIGN_LEFT | VALIGN_TOP);
+         ALIGN_LEFT | VALIGN_TOP | DOTS);
+    SetClip(0, 0, app.width, app.height);
 
     snprintf(version, sizeof(version), "Installed: %s",
              *app.update.current_version ? app.update.current_version : "–");
@@ -2871,7 +2900,7 @@ static void pointer_up(int x, int y)
     } else if (app.tab == TAB_OVERVIEW && app.error.code == 0
                && app.reading.count > 1) {
         int top = overview_book_top();
-        int cover_h = dp(165);
+        int cover_h = overview_book_cover_h();
         if (y >= top && y < top + cover_h) {
             if (x < app.width / 3 && app.book_idx > 0) {
                 --app.book_idx;
@@ -2881,8 +2910,58 @@ static void pointer_up(int x, int y)
                 ++app.book_idx;
                 draw();
             }
+        } else if (y >= top + cover_h && y < top + cover_h + dp(34)) {
+            int dot_r = dp(4);
+            int dot_gap = dp(8);
+            int step = dot_r * 2 + dot_gap;
+            int dots_w = (int)app.reading.count * step - dot_gap;
+            int dots_x = app.width / 2 - dots_w / 2;
+            int pad = dp(10);
+            if (x >= dots_x - pad && x <= dots_x + dots_w + pad) {
+                int idx = (x - dots_x + dot_gap / 2) / imax(1, step);
+                if (idx < 0)
+                    idx = 0;
+                if (idx >= (int)app.reading.count)
+                    idx = (int)app.reading.count - 1;
+                if (idx != app.book_idx) {
+                    app.book_idx = idx;
+                    draw();
+                }
+            }
         }
     }
+}
+
+static void reinit_screen_metrics(void)
+{
+    if (app.tiny) { CloseFont(app.tiny); app.tiny = NULL; }
+    if (app.small) { CloseFont(app.small); app.small = NULL; }
+    if (app.body) { CloseFont(app.body); app.body = NULL; }
+    if (app.heading) { CloseFont(app.heading); app.heading = NULL; }
+    if (app.metric) { CloseFont(app.metric); app.metric = NULL; }
+    if (app.large) { CloseFont(app.large); app.large = NULL; }
+    free_cover_cache();
+
+    app.width = ScreenWidth();
+    app.height = ScreenHeight();
+    app.content_height = app.height - PanelHeight();
+    app.caption_height = dp(58);
+    app.tab_height = dp(58);
+    if (SetApplicationCaptionHeight)
+        SetApplicationCaptionHeight(app.caption_height);
+    if (GetCaptionHeight) {
+        int native_height = GetCaptionHeight();
+        if (native_height >= dp(40) && native_height <= dp(80))
+            app.caption_height = native_height;
+    }
+    const char *family = iv_get_default_font(FONT_FAMILY);
+    app.tiny = OpenFont(family, dp(14), 1);
+    app.small = OpenFont(family, dp(16), 1);
+    app.body = OpenFont(family, dp(18), 1);
+    app.heading = OpenFont(iv_get_default_font(FONT_BOLD), dp(20), 1);
+    app.metric = OpenFont(iv_get_default_font(FONT_BOLD), dp(30), 1);
+    app.large = OpenFont(iv_get_default_font(FONT_BOLD), dp(40), 1);
+    bs_lockscreen_save_screen_size(app.width, app.height);
 }
 
 static int handler(int type, int par1, int par2)
@@ -2894,25 +2973,7 @@ static int handler(int type, int par1, int par2)
             SetPanelType(PANEL_ENABLED);
         if (InitPanel)
             InitPanel();
-        app.width = ScreenWidth();
-        app.height = ScreenHeight();
-        app.content_height = app.height - PanelHeight();
-        app.caption_height = dp(58);
-        app.tab_height = dp(58);
-        if (SetApplicationCaptionHeight)
-            SetApplicationCaptionHeight(app.caption_height);
-        if (GetCaptionHeight) {
-            int native_height = GetCaptionHeight();
-            if (native_height >= dp(40) && native_height <= dp(80))
-                app.caption_height = native_height;
-        }
-        const char *family = iv_get_default_font(FONT_FAMILY);
-        app.tiny = OpenFont(family, dp(14), 1);
-        app.small = OpenFont(family, dp(16), 1);
-        app.body = OpenFont(family, dp(18), 1);
-        app.heading = OpenFont(iv_get_default_font(FONT_BOLD), dp(20), 1);
-        app.metric = OpenFont(iv_get_default_font(FONT_BOLD), dp(30), 1);
-        app.large = OpenFont(iv_get_default_font(FONT_BOLD), dp(40), 1);
+        reinit_screen_metrics();
         time_t now = time(NULL);
         struct tm local;
         localtime_r(&now, &local);
@@ -2974,6 +3035,12 @@ static int handler(int type, int par1, int par2)
         bs_ui_set_active(0);
         bs_telemetry_log("inkview", "ui_state", NULL,
                          "{\"state\":\"background\",\"timers\":\"paused\"}");
+        return 1;
+    }
+    if (type == EVT_ORIENTATION) {
+        reinit_screen_metrics();
+        if (app.ui_visible)
+            draw();
         return 1;
     }
     if (type == EVT_REPAINT) {

@@ -7,12 +7,14 @@
 #include <QQmlContext>
 #include <QQuickImageProvider>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QString>
 #include <QTimer>
 #include <QUrl>
 
 #include "inkview_bridge.h"
 #include "installer.h"
+#include "lockscreen.h"
 #include "stats_bridge.h"
 
 namespace {
@@ -94,6 +96,18 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("screenW"), screen.width);
     engine.rootContext()->setContextProperty(QStringLiteral("screenH"), screen.height);
     engine.rootContext()->setContextProperty(QStringLiteral("panelH"), screen.panelHeight);
+    if (QScreen *primary = QGuiApplication::primaryScreen()) {
+        QObject::connect(primary, &QScreen::geometryChanged, &engine,
+                         [&engine](const QRect &g) {
+                             if (g.width() > 0 && g.height() > 0) {
+                                 engine.rootContext()->setContextProperty(
+                                     QStringLiteral("screenW"), g.width());
+                                 engine.rootContext()->setContextProperty(
+                                     QStringLiteral("screenH"), g.height());
+                                 bs_lockscreen_save_screen_size(g.width(), g.height());
+                             }
+                         });
+    }
 
     engine.load(QUrl(QString::fromUtf8(kSceneUrl)));
     if (engine.rootObjects().isEmpty())

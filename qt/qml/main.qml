@@ -163,20 +163,57 @@ Window {
                 event.accepted = true;
                 if (!root.dismissTopDialog())
                     Qt.quit();
+            } else if (event.key === Qt.Key_Menu) {
+                event.accepted = true;
+                if (settingsDialog.visible) {
+                    settingsDialog.dismiss();
+                } else if (!root.dismissTopDialog()) {
+                    settingsDialog.refresh();
+                    settingsDialog.visible = true;
+                }
+            } else if (!restartDialog.visible && !updateDialog.visible
+                       && !settingsDialog.visible && !dayDialog.visible
+                       && !completedBookDialog.visible) {
+                if (event.key === Qt.Key_Left) {
+                    event.accepted = true;
+                    if (tabBar.current > 0)
+                        tabBar.current = tabBar.current - 1;
+                } else if (event.key === Qt.Key_Right) {
+                    event.accepted = true;
+                    if (tabBar.current < 3)
+                        tabBar.current = tabBar.current + 1;
+                } else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
+                    var delta = event.key === Qt.Key_PageUp ? -1 : 1;
+                    event.accepted = true;
+                    if (tabBar.current === 0 && overviewTab.books.length > 1) {
+                        var ni = Math.max(0, Math.min(overviewTab.books.length - 1,
+                                                      overviewTab.bookIdx + delta));
+                        overviewTab.bookIdx = ni;
+                    } else if (tabBar.current === 1) {
+                        streakTab.shiftMonth(delta);
+                    } else if (tabBar.current === 2) {
+                        calendarTab.shiftMonth(delta);
+                    } else if (tabBar.current === 3) {
+                        completedTab.pageBy(delta);
+                    }
+                }
             }
         }
 
         OverviewTab {
+            id: overviewTab
             anchors.fill: parent
             visible: tabBar.current === 0
         }
 
         StreakTab {
+            id: streakTab
             anchors.fill: parent
             visible: tabBar.current === 1
         }
 
         CalendarTab {
+            id: calendarTab
             anchors.fill: parent
             visible: tabBar.current === 2
             onDaySelected: function (year, month, day, title, entry) {
@@ -190,6 +227,7 @@ Window {
         }
 
         CompletedTab {
+            id: completedTab
             anchors.fill: parent
             visible: tabBar.current === 3
             onBookSelected: function (book) {

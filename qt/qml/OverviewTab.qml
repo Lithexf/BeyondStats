@@ -244,23 +244,30 @@ Item {
                 }
             }
 
-            // Page dots
+            // Page dots (28x28 dp touch targets around 8x8 dp visual dots)
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: tab.books.length > 1
-                spacing: Global.dp(8)
+                spacing: 0
                 Repeater {
                     model: tab.books.length
-                    Rectangle {
+                    Item {
                         required property int index
-                        width: Global.dp(8)
-                        height: width
-                        radius: width / 2
-                        color: index === tab.bookIdx
-                               ? GlobalValues.defaultTextColor
-                               : "transparent"
-                        border.width: index === tab.bookIdx ? 0 : Global.dp(1)
-                        border.color: GlobalValues.defaultTextColor
+                        width: Global.dp(28)
+                        height: Global.dp(28)
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: Global.dp(8)
+                            height: width
+                            radius: width / 2
+                            color: index === tab.bookIdx
+                                   ? GlobalValues.defaultTextColor
+                                   : "transparent"
+                            border.width: index === tab.bookIdx ? 0 : Global.dp(1)
+                            border.color: GlobalValues.defaultTextColor
+                        }
+
                         MouseArea {
                             anchors.fill: parent
                             onClicked: tab.bookIdx = index
@@ -371,10 +378,16 @@ Item {
                     readonly property real cardGap: Global.dp(12)
                     readonly property real cardW: Math.max(
                         Global.dp(120), Math.floor((width - cardGap) / 2))
+                    readonly property real minLibCardH:
+                        Math.max(Global.dp(116),
+                                 libHeader.implicitHeight + topStatsRow.implicitHeight + Global.dp(24))
+                    readonly property real minRhythmSubH:
+                        Math.max(Global.dp(134),
+                                 rhythmHeader.implicitHeight + rhythmFooter.implicitHeight + Global.dp(112))
                     readonly property real minCardH: Math.max(
                         Global.dp(198),
-                        lifetimeCol.implicitHeight + Global.dp(150),
-                        rhythmMiniCard.height + Global.dp(134) + Global.dp(22))
+                        minLibCardH + lifetimeCol.implicitHeight + Global.dp(34),
+                        rhythmMiniCard.height + minRhythmSubH + Global.dp(22))
                     readonly property real availH:
                         overviewFlick.height - overviewColumn.y - allBooksSection.y - y - Global.dp(6)
                     height: Math.max(minCardH, availH)
@@ -397,7 +410,7 @@ Item {
                             lifetimeCol.implicitHeight + Global.dp(12),
                             Math.min(Global.dp(84), Math.round(height * 0.25)))
                         readonly property real topH: Math.max(
-                            Global.dp(116), height - pad * 2 - Global.dp(6) - botH)
+                            bottomCardsRow.minLibCardH, height - pad * 2 - Global.dp(6) - botH)
 
                         // Top inner sub-card: responsive Donut (%) + Books finished
                         Rectangle {
@@ -406,6 +419,7 @@ Item {
                             y: allBooksCard.pad
                             width: allBooksCard.innerW
                             height: allBooksCard.topH
+                            clip: true
                             radius: Global.dp(8)
                             color: GlobalValues.defaultBackgroundColor
                             border.width: Math.max(1, Global.dp(2))
@@ -649,7 +663,8 @@ Item {
                         x: rhythmCard.pad
                         y: rhythmMiniCard.y + rhythmMiniCard.height + Global.dp(6)
                         width: rhythmCard.innerW
-                        height: Math.max(Global.dp(134), parent.height - y - rhythmCard.pad)
+                        height: Math.max(bottomCardsRow.minRhythmSubH, parent.height - y - rhythmCard.pad)
+                        clip: true
                         radius: Global.dp(8)
                         color: GlobalValues.defaultBackgroundColor
                         border.width: Math.max(1, Global.dp(2))

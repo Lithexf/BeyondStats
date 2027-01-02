@@ -32,6 +32,14 @@ Item {
         return words.slice(0, 3).join(" ") + "…";
     }
 
+    function pageBy(delta) {
+        if (!shelfGrid.visible || shelfGrid.contentHeight <= shelfGrid.height)
+            return;
+        var maxY = Math.max(0, shelfGrid.contentHeight - shelfGrid.height);
+        var step = Math.max(shelfGrid.cellHeight, shelfGrid.height - shelfGrid.cellHeight);
+        shelfGrid.contentY = Math.max(0, Math.min(maxY, shelfGrid.contentY + delta * step));
+    }
+
     Component.onCompleted: if (visible) refresh()
     onVisibleChanged: if (visible) refresh()
 
