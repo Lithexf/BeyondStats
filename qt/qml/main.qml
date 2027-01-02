@@ -103,7 +103,7 @@ Window {
             anchors.fill: parent
 
             Repeater {
-                model: ["Overview", "Streak", "Calendar", "Completed"]
+                model: ["Overview", "Activity", "Calendar", "Completed"]
 
                 Item {
                     required property string modelData
@@ -395,8 +395,10 @@ Window {
 
         title: "Settings"
         property var status: ({ enabled: false, available: false, message: "" })
+        property bool autostartFailed: false
 
         function refresh() {
+            autostartFailed = false
             status = stats.autostartStatus()
         }
 
@@ -441,6 +443,7 @@ Window {
             onAction: {
                 var wanted = !settingsDialog.status.enabled
                 settingsDialog.status = stats.setAutostartEnabled(wanted)
+                settingsDialog.autostartFailed = (settingsDialog.status.enabled !== wanted)
                 if (settingsDialog.status.enabled === wanted && !wanted) {
                     restartDialog.visible = true
                 }
@@ -464,19 +467,26 @@ Window {
         StyledText {
             readonly property bool isThirdPartyNote:
                 settingsDialog.status.thirdPartyReader !== 0
-            visible: settingsDialog.status.message !== ""
-                     && (!isThirdPartyNote || settingsDialog.status.enabled !== true)
+            visible: isThirdPartyNote && settingsDialog.status.enabled !== true
             width: parent.width
             styledFont: FontStyles.BodyS
-            color: isThirdPartyNote
-                   ? GlobalValues.defaultDisabledTextColor
-                   : GlobalValues.defaultTextColor
+            color: GlobalValues.defaultDisabledTextColor
             wrapMode: Text.Wrap
             text: settingsDialog.status.thirdPartyReader === 1
                 ? "KOReader is registered. Enabling keeps it as the default."
-                : settingsDialog.status.thirdPartyReader === 2
-                ? "Another reader is registered. Enabling keeps it as the default."
-                : "Reason: " + settingsDialog.status.message
+                : "Another reader is registered. Enabling keeps it as the default."
+        }
+
+        StyledText {
+            visible: settingsDialog.status.message !== ""
+                     && (settingsDialog.autostartFailed
+                         || settingsDialog.status.thirdPartyReader === 0
+                         || settingsDialog.status.available !== true)
+            width: parent.width
+            styledFont: FontStyles.BodyS
+            color: GlobalValues.defaultTextColor
+            wrapMode: Text.Wrap
+            text: "Reason: " + settingsDialog.status.message
         }
 
         Rectangle {
@@ -506,6 +516,15 @@ Window {
             color: GlobalValues.defaultDisabledTextColor
             wrapMode: Text.Wrap
             text: "Shows your current book, reading time, and time left on the lock screen. Turning it off restores the default lock screen."
+        }
+
+        StyledText {
+            visible: stats.lockScreenError !== ""
+            width: parent.width
+            styledFont: FontStyles.BodyS
+            color: GlobalValues.defaultTextColor
+            wrapMode: Text.Wrap
+            text: stats.lockScreenError
         }
 
         Rectangle {

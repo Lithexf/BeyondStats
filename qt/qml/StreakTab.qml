@@ -7,10 +7,8 @@ Item {
 
     property var yr: ({
         heat: [], startWeekday: 0, ndays: 365, daysRead: 0,
-        currentStreak: 0, bestStreak: 0, bestStreakStart: "",
         monthDaysRead: 0, monthSecs: 0, monthHours: 0,
-        yearSecs: 0, yearHours: 0, lifetimeHours: 0, booksFinished: 0,
-        longestStreak: 0, longestStreakStart: ""
+        yearSecs: 0, yearHours: 0, lifetimeHours: 0, booksFinished: 0
     })
     property var cardYr: yr
     property var graphData: ({
@@ -33,7 +31,9 @@ Item {
     readonly property bool canGoBack: viewYear > 1970 || (viewYear === 1970 && viewMonth > 1)
     readonly property bool canAdvance: viewYear < yearNum
                                        || (viewYear === yearNum && viewMonth < monthNum)
-    readonly property bool hasError: stats.lastError !== ""
+    property string yearError: ""
+    property bool cardYearFailed: false
+    readonly property bool hasError: yearError !== ""
     readonly property real sideMargin: GlobalValues.defaultViewSideMargin
     readonly property var weekdayInitials: ["M", "T", "W", "T", "F", "S", "S"]
 
@@ -168,12 +168,18 @@ Item {
 
     function loadCardYear() {
         if (viewYear === yearNum) {
+            cardYearFailed = false;
             cardYr = yr;
             return;
         }
         var data = stats.year(viewYear);
-        if (data && typeof data === "object" && (data.ndays || 0) > 0)
+        if (stats.lastError === "" && data && typeof data === "object"
+                && (data.ndays || 0) > 0) {
+            cardYearFailed = false;
             cardYr = data;
+        } else {
+            cardYearFailed = true;
+        }
     }
 
     function loadGraphSeries() {
@@ -233,7 +239,9 @@ Item {
             viewMonth = monthNum;
         }
         var data = stats.year(yearNum);
-        if (data && typeof data === "object" && (data.ndays || 0) > 0)
+        yearError = stats.lastError;
+        if (yearError === "" && data && typeof data === "object"
+                && (data.ndays || 0) > 0)
             yr = data;
         loadCardYear();
         loadGraphSeries();
@@ -573,7 +581,19 @@ Item {
             }
 
             // Vertically centered 7-column single-month heatmap body
+            StyledText {
+                visible: tab.cardYearFailed
+                anchors.centerIn: parent
+                width: parent.width - heatmapCard.pad * 2
+                horizontalAlignment: Text.AlignHCenter
+                styledFont: FontStyles.BodyS
+                color: GlobalValues.defaultDisabledTextColor
+                wrapMode: Text.Wrap
+                text: "Could not load year"
+            }
+
             Item {
+                visible: !tab.cardYearFailed
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: heatmapCard.bodyTop
                    + Math.max(0, (heatmapCard.bodyH - heatmapCard.contentBlockH) / 2)

@@ -334,17 +334,28 @@ bool StatsBridge::lockScreenCardEnabled() const
     return bs_lockscreen_is_enabled() != 0;
 }
 
+QString StatsBridge::lockScreenError() const
+{
+    return lockScreenError_;
+}
+
 void StatsBridge::setLockScreenCardEnabled(bool enabled)
 {
+    lockScreenError_.clear();
     if (enabled) {
-        if (bs_lockscreen_set_enabled(1) != 0)
+        if (bs_lockscreen_set_enabled(1) != 0) {
+            lockScreenError_ = QStringLiteral("Could not save lock screen setting.");
             std::fprintf(stderr, "beyondstats: could not save lock screen setting\n");
-        else
-            (void)bs_lockscreen_sync(stats_db_path(), explorer_db_path(),
-                                     BS_LOCKSCREEN_SYNC_FORCE_REDRAW, 1, nullptr);
+        } else if (bs_lockscreen_sync(stats_db_path(), explorer_db_path(),
+                                      BS_LOCKSCREEN_SYNC_FORCE_REDRAW, 1, nullptr) != 0) {
+            lockScreenError_ = QStringLiteral("Could not render lock screen card.");
+            std::fprintf(stderr, "beyondstats: could not sync lock screen card\n");
+        }
     } else {
-        if (bs_lockscreen_unload(1) != 0)
+        if (bs_lockscreen_unload(1) != 0) {
+            lockScreenError_ = QStringLiteral("Could not restore default lock screen.");
             std::fprintf(stderr, "beyondstats: could not unload lock screen card\n");
+        }
     }
     emit lockScreenCardChanged();
 }
@@ -546,7 +557,6 @@ QVariantMap StatsBridge::overall()
     out[QStringLiteral("booksTotal")] = stats.books_total;
     out[QStringLiteral("booksFinished")] = stats.books_finished;
     out[QStringLiteral("finishedFrac")] = stats.finished_fraction;
-    out[QStringLiteral("streakDays")] = stats.streak_days;
     out[QStringLiteral("hasRhythm")] = stats.has_rhythm != 0;
     out[QStringLiteral("rhythmMorning")] = stats.rhythm_pct[0];
     out[QStringLiteral("rhythmAfternoon")] = stats.rhythm_pct[1];
@@ -624,10 +634,6 @@ QVariantMap StatsBridge::year(int value)
     out[QStringLiteral("startWeekday")] = stats.start_weekday;
     out[QStringLiteral("ndays")] = stats.days;
     out[QStringLiteral("daysRead")] = stats.days_read;
-    out[QStringLiteral("currentStreak")] = stats.current_streak;
-    out[QStringLiteral("bestStreak")] = stats.best_streak;
-    out[QStringLiteral("bestStreakStart")] =
-        QString::fromLatin1(stats.best_streak_start);
     out[QStringLiteral("monthDaysRead")] = stats.month_days_read;
     out[QStringLiteral("monthSecs")] = qlonglong(stats.month_seconds);
     out[QStringLiteral("monthHours")] = double(stats.month_seconds) / 3600.0;
@@ -635,9 +641,6 @@ QVariantMap StatsBridge::year(int value)
     out[QStringLiteral("yearHours")] = double(stats.year_seconds) / 3600.0;
     out[QStringLiteral("lifetimeHours")] = stats.lifetime_hours;
     out[QStringLiteral("booksFinished")] = stats.books_finished;
-    out[QStringLiteral("longestStreak")] = stats.longest_streak;
-    out[QStringLiteral("longestStreakStart")] =
-        QString::fromLatin1(stats.longest_streak_start);
     return out;
 }
 

@@ -18,6 +18,7 @@ class StatsBridge : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool inverted READ inverted NOTIFY invertedChanged)
     Q_PROPERTY(bool lockScreenCardEnabled READ lockScreenCardEnabled NOTIFY lockScreenCardChanged)
+    Q_PROPERTY(QString lockScreenError READ lockScreenError NOTIFY lockScreenCardChanged)
     Q_PROPERTY(bool automaticUpdates READ automaticUpdates NOTIFY updateChanged)
     Q_PROPERTY(QString updateState READ updateState NOTIFY updateChanged)
     Q_PROPERTY(QString currentVersion READ currentVersion NOTIFY updateChanged)
@@ -47,6 +48,7 @@ public:
 
     bool inverted() const;
     bool lockScreenCardEnabled() const;
+    QString lockScreenError() const;
     bool automaticUpdates() const;
     QString updateState() const;
     QString currentVersion() const;
@@ -84,6 +86,7 @@ private:
     QString updateState_ = QStringLiteral("idle");
     QString lastError_;
     QString openError_;
+    QString lockScreenError_;
     bool inverted_ = false;
     bool updateBusy_ = false;
     QFileSystemWatcher *watcher_ = nullptr;

@@ -200,7 +200,7 @@ static const char *months_full_en[] =
     {"January", "February", "March", "April", "May", "June", "July", "August",
      "September", "October", "November", "December"};
 static const char *weekdays_en[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-static const char *tabs_en[] = {"Overview", "Streak", "Calendar", "Completed"};
+static const char *tabs_en[] = {"Overview", "Activity", "Calendar", "Completed"};
 
 static int imin(int a, int b)
 {
@@ -1062,7 +1062,7 @@ static const bs_year *streak_card_year(void)
     if (app.heatmap_loaded_year == app.heatmap_year
         && app.heatmap_year_data.days > 0)
         return &app.heatmap_year_data;
-    return &app.year;
+    return NULL;
 }
 
 static int graph_nice_ceiling_min(int64_t max_secs)
@@ -1324,7 +1324,7 @@ static void draw_streak(void)
     int leap = is_leap_year(app.heatmap_year);
     int ndays = days_in_month(app.heatmap_year, app.heatmap_month);
     int doy0 = month_first_day(app.heatmap_month, leap);
-    int first_wd = (cyr->start_weekday + doy0) % 7;
+    int first_wd = cyr ? ((cyr->start_weekday + doy0) % 7) : 0;
     int compact_card = l.card_w < dp(240);
 
     /* ==================== LEFT CARD: 1-MONTH HEATMAP ==================== */
@@ -1347,54 +1347,61 @@ static void draw_streak(void)
     text(l.l_card_x + l.card_w - l.pad - l.arrow_w, l.header_y,
          l.arrow_w, l.header_h, "\xe2\x80\xba", ALIGN_CENTER | VALIGN_MIDDLE);
 
-    /* Weekday initials aligned over the 7 grid columns. */
-    static const char *wd_init[7] = {"M", "T", "W", "T", "F", "S", "S"};
-    set_font(app.tiny, 0x888888);
-    for (i = 0; i < 7; ++i) {
-        int cx = l.grid_x + i * (l.cell + l.gap);
-        text(cx, l.wd_y, l.cell, l.wd_h, wd_init[i],
-             ALIGN_CENTER | VALIGN_MIDDLE);
-    }
-
-    /* Single-month heatmap squares. */
-    int read_cnt = 0;
-    for (i = 0; i < ndays; ++i) {
-        int slot = first_wd + i;
-        int col = slot % 7;
-        int row = slot / 7;
-        int cx = l.grid_x + col * (l.cell + l.gap);
-        int cy = l.grid_y + row * (l.cell + l.gap);
-        int idx = doy0 + i;
-        int state = (idx >= 0 && idx < cyr->days) ? cyr->heat[idx] : 0;
-        if (state > 0)
-            ++read_cnt;
-        fill_round_rect(cx, cy, l.cell, l.cell, imax(1, l.cell / 7),
-                        state ? BLACK : 0xd8d8d8);
-        if (state == 2)
-            fill_circle(cx + l.cell / 2, cy + l.cell / 2,
-                        imax(dp(2), l.cell * 15 / 100), WHITE);
-        if (i + 1 == app.heatmap_active_day)
-            DrawRect(cx, cy, l.cell, l.cell, state ? 0x888888 : BLACK);
-    }
-
-    /* Left card footer: selected day tooltip or monthly reading-day summary. */
-    if (app.heatmap_active_day >= 1 && app.heatmap_active_day <= ndays) {
-        int idx = doy0 + app.heatmap_active_day - 1;
-        int st = (idx >= 0 && idx < cyr->days) ? cyr->heat[idx] : 0;
-        const char *st_label = st == 2
-            ? "Book finished"
-            : st == 1 ? "Read"
-                      : "Not read";
-        snprintf(value, sizeof(value), "%s %d · %s",
-                 month_name(app.heatmap_month), app.heatmap_active_day, st_label);
-        set_font(app.tiny, BLACK);
+    if (!cyr) {
+        set_font(app.small, 0x888888);
+        text(l.l_card_x + l.pad, l.wd_y, l.card_w - l.pad * 2,
+             imax(dp(30), l.footer_y - l.wd_y),
+             "Could not load year", ALIGN_CENTER | VALIGN_MIDDLE);
     } else {
-        snprintf(value, sizeof(value), "%d %s",
-                 read_cnt, read_cnt == 1 ? "reading day" : "reading days");
+        /* Weekday initials aligned over the 7 grid columns. */
+        static const char *wd_init[7] = {"M", "T", "W", "T", "F", "S", "S"};
         set_font(app.tiny, 0x888888);
+        for (i = 0; i < 7; ++i) {
+            int cx = l.grid_x + i * (l.cell + l.gap);
+            text(cx, l.wd_y, l.cell, l.wd_h, wd_init[i],
+                 ALIGN_CENTER | VALIGN_MIDDLE);
+        }
+
+        /* Single-month heatmap squares. */
+        int read_cnt = 0;
+        for (i = 0; i < ndays; ++i) {
+            int slot = first_wd + i;
+            int col = slot % 7;
+            int row = slot / 7;
+            int cx = l.grid_x + col * (l.cell + l.gap);
+            int cy = l.grid_y + row * (l.cell + l.gap);
+            int idx = doy0 + i;
+            int state = (idx >= 0 && idx < cyr->days) ? cyr->heat[idx] : 0;
+            if (state > 0)
+                ++read_cnt;
+            fill_round_rect(cx, cy, l.cell, l.cell, imax(1, l.cell / 7),
+                            state ? BLACK : 0xd8d8d8);
+            if (state == 2)
+                fill_circle(cx + l.cell / 2, cy + l.cell / 2,
+                            imax(dp(2), l.cell * 15 / 100), WHITE);
+            if (i + 1 == app.heatmap_active_day)
+                DrawRect(cx, cy, l.cell, l.cell, state ? 0x888888 : BLACK);
+        }
+
+        /* Left card footer: selected day tooltip or monthly reading-day summary. */
+        if (app.heatmap_active_day >= 1 && app.heatmap_active_day <= ndays) {
+            int idx = doy0 + app.heatmap_active_day - 1;
+            int st = (idx >= 0 && idx < cyr->days) ? cyr->heat[idx] : 0;
+            const char *st_label = st == 2
+                ? "Book finished"
+                : st == 1 ? "Read"
+                          : "Not read";
+            snprintf(value, sizeof(value), "%s %d · %s",
+                     month_name(app.heatmap_month), app.heatmap_active_day, st_label);
+            set_font(app.tiny, BLACK);
+        } else {
+            snprintf(value, sizeof(value), "%d %s",
+                     read_cnt, read_cnt == 1 ? "reading day" : "reading days");
+            set_font(app.tiny, 0x888888);
+        }
+        text(l.l_card_x + l.pad, l.footer_y, l.card_w - l.pad * 2, l.footer_h,
+             value, ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
     }
-    text(l.l_card_x + l.pad, l.footer_y, l.card_w - l.pad * 2, l.footer_h,
-         value, ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
 
     /* ==================== RIGHT CARD: DAILY STATS GRAPH ==================== */
     draw_card_frame(l.r_card_x, l.card_y, l.card_w, l.card_h);
@@ -2647,8 +2654,12 @@ static void settings_pointer_up(int x, int y)
                         "The setting could not be saved.", 5000);
             else {
                 bs_lockscreen_result lres;
-                if (bs_lockscreen_sync(stats_db_path(), explorer_db_path(),
-                                       BS_LOCKSCREEN_SYNC_FORCE_REDRAW, 1, &lres) == 0 && lres.updated) {
+                ShowHourglass();
+                int sync_rc = bs_lockscreen_sync(
+                    stats_db_path(), explorer_db_path(),
+                    BS_LOCKSCREEN_SYNC_FORCE_REDRAW, 1, &lres);
+                HideHourglass();
+                if (sync_rc == 0 && lres.updated) {
                     char data[256];
                     snprintf(data, sizeof(data),
                              "{\"trigger\":\"settings_enable\",\"width\":%d,"
@@ -2659,11 +2670,20 @@ static void settings_pointer_up(int x, int y)
                     bs_telemetry_log("inkview", "lockscreen_updated", NULL, data);
                 }
                 draw();
+                if (sync_rc != 0)
+                    Message(ICON_WARNING, "Lock screen",
+                            "The lock screen card could not be updated.", 5000);
             }
         } else {
-            (void)bs_lockscreen_unload(1);
-            bs_telemetry_log("inkview", "lockscreen_unloaded", NULL, "{}");
+            ShowHourglass();
+            int unload_rc = bs_lockscreen_unload(1);
+            HideHourglass();
+            if (unload_rc == 0)
+                bs_telemetry_log("inkview", "lockscreen_unloaded", NULL, "{}");
             draw();
+            if (unload_rc != 0)
+                Message(ICON_WARNING, "Lock screen",
+                        "The default lock screen could not be restored.", 5000);
         }
         return;
     }
@@ -2831,34 +2851,41 @@ static void pointer_up(int x, int y)
         /* Left card: heatmap day cells */
         if (point_in(x, y, l.grid_x, l.grid_y, l.grid_w, l.grid_h)) {
             const bs_year *cyr = streak_card_year();
-            int leap = is_leap_year(app.heatmap_year);
-            int ndays = days_in_month(app.heatmap_year, app.heatmap_month);
-            int doy0 = month_first_day(app.heatmap_month, leap);
-            int first_wd = (cyr->start_weekday + doy0) % 7;
-            int step = imax(1, l.cell + l.gap);
-            int col = (x - l.grid_x) / step;
-            int row = (y - l.grid_y) / step;
-            if (col >= 0 && col < 7 && row >= 0 && row < 6) {
-                int day = row * 7 + col - first_wd + 1;
-                if (day >= 1 && day <= ndays) {
-                    app.heatmap_active_day =
-                        app.heatmap_active_day == day ? -1 : day;
-                    draw();
-                    return;
+            if (cyr) {
+                int leap = is_leap_year(app.heatmap_year);
+                int ndays = days_in_month(app.heatmap_year, app.heatmap_month);
+                int doy0 = month_first_day(app.heatmap_month, leap);
+                int first_wd = (cyr->start_weekday + doy0) % 7;
+                int step = imax(1, l.cell + l.gap);
+                int col = (x - l.grid_x) / step;
+                int row = (y - l.grid_y) / step;
+                if (col >= 0 && col < 7 && row >= 0 && row < 6) {
+                    int day = row * 7 + col - first_wd + 1;
+                    if (day >= 1 && day <= ndays) {
+                        app.heatmap_active_day =
+                            app.heatmap_active_day == day ? -1 : day;
+                        draw();
+                        return;
+                    }
                 }
             }
         }
         /* Right card: prev/next 7-day window header corner arrows */
         if (app.daily_series.can_retreat && app.daily_series.prev_end_date[0]
             && point_in(x, y, l.r_card_x, l.card_y, l.arrow_hit, l.arrow_hit)) {
-            snprintf(app.graph_end_date, sizeof(app.graph_end_date), "%s",
-                     app.daily_series.prev_end_date);
-            app.graph_active_bar = -1;
             if (app.context) {
+                bs_daily_series next;
                 bs_error ignored;
+                memset(&next, 0, sizeof(next));
                 memset(&ignored, 0, sizeof(ignored));
-                (void)bs_load_daily_series(app.context, app.graph_end_date, 7,
-                                           &app.daily_series, &ignored);
+                if (bs_load_daily_series(app.context,
+                                         app.daily_series.prev_end_date, 7,
+                                         &next, &ignored) == 0) {
+                    snprintf(app.graph_end_date, sizeof(app.graph_end_date),
+                             "%s", app.daily_series.prev_end_date);
+                    app.daily_series = next;
+                    app.graph_active_bar = -1;
+                }
             }
             draw();
             return;
@@ -2866,14 +2893,19 @@ static void pointer_up(int x, int y)
         if (app.daily_series.can_advance
             && point_in(x, y, l.r_card_x + l.card_w - l.arrow_hit, l.card_y,
                         l.arrow_hit, l.arrow_hit)) {
-            snprintf(app.graph_end_date, sizeof(app.graph_end_date), "%s",
-                     app.daily_series.next_end_date);
-            app.graph_active_bar = -1;
             if (app.context) {
+                bs_daily_series next;
                 bs_error ignored;
+                memset(&next, 0, sizeof(next));
                 memset(&ignored, 0, sizeof(ignored));
-                (void)bs_load_daily_series(app.context, app.graph_end_date, 7,
-                                           &app.daily_series, &ignored);
+                if (bs_load_daily_series(app.context,
+                                         app.daily_series.next_end_date, 7,
+                                         &next, &ignored) == 0) {
+                    snprintf(app.graph_end_date, sizeof(app.graph_end_date),
+                             "%s", app.daily_series.next_end_date);
+                    app.daily_series = next;
+                    app.graph_active_bar = -1;
+                }
             }
             draw();
             return;
