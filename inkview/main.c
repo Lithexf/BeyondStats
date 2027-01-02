@@ -2614,7 +2614,7 @@ static void settings_pointer_up(int x, int y)
                         "The setting could not be saved.", 5000);
             else {
                 (void)bs_lockscreen_sync(stats_db_path(), explorer_db_path(),
-                                         1, 1, NULL);
+                                         BS_LOCKSCREEN_SYNC_FORCE_REDRAW, 1, NULL);
                 draw();
             }
         } else {

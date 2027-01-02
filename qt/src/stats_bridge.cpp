@@ -340,7 +340,8 @@ void StatsBridge::setLockScreenCardEnabled(bool enabled)
         if (bs_lockscreen_set_enabled(1) != 0)
             std::fprintf(stderr, "beyondstats: could not save lock screen setting\n");
         else
-            (void)bs_lockscreen_sync(stats_db_path(), explorer_db_path(), 1, 1, nullptr);
+            (void)bs_lockscreen_sync(stats_db_path(), explorer_db_path(),
+                                     BS_LOCKSCREEN_SYNC_FORCE_REDRAW, 1, nullptr);
     } else {
         if (bs_lockscreen_unload(1) != 0)
             std::fprintf(stderr, "beyondstats: could not unload lock screen card\n");

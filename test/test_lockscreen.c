@@ -296,15 +296,108 @@ int main(void)
             assert(old_land != NULL && fclose(old_land) == 0);
         }
 
-        /* Repeated forced updates must never create extra/stale files. */
+        /* AUD-611: force=1 bypasses throttle but still deduplicates identical
+         * card content; force=2 forces a fresh redraw. */
+        assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH,
+                                  BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE, 0, &res) == 0);
+        assert(res.updated == 0);
         for (int i = 0; i < 5; ++i) {
-            assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH, 1, 0, &res) == 0);
+            assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH,
+                                      BS_LOCKSCREEN_SYNC_FORCE_REDRAW, 0, &res) == 0);
             assert(res.updated == 1);
         }
         /* Strictly 2 files: portrait BMP and the 1 orig backup (no landscape). */
         assert(access(PORT_BMP ".stale.tmp", F_OK) != 0);
         assert(access(LAND_BMP, F_OK) != 0);
         assert(count_files_in_dir(LINE_DIR) == 2);
+
+        /* AUD-613: < 60 s transitions (0 -> 20 s and 45 -> 75 s) must produce
+         * distinct signatures and trigger updates when throttle is bypassed.
+         * Keep pages_start=pages_end during this check so left_seconds stays 0. */
+        {
+            sqlite3 *sdb = NULL;
+            assert(sqlite3_open(STATS_DB_PATH, &sdb) == SQLITE_OK);
+            sql_exec(sdb, "UPDATE sessions SET active_seconds = 0, pages_start = 120, pages_end = 120 WHERE book_id = 42;");
+            sqlite3_close(sdb);
+            assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH,
+                                      BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE, 0, &res) == 0);
+            assert(res.updated == 1);
+
+            assert(sqlite3_open(STATS_DB_PATH, &sdb) == SQLITE_OK);
+            sql_exec(sdb, "UPDATE sessions SET active_seconds = 20 WHERE book_id = 42;");
+            sqlite3_close(sdb);
+            assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH,
+                                      BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE, 0, &res) == 0);
+            assert(res.updated == 1);
+
+            assert(sqlite3_open(STATS_DB_PATH, &sdb) == SQLITE_OK);
+            sql_exec(sdb, "UPDATE sessions SET active_seconds = 45 WHERE book_id = 42;");
+            sqlite3_close(sdb);
+            assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH,
+                                      BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE, 0, &res) == 0);
+            assert(res.updated == 0); /* Still in "< 1m" bucket */
+
+            assert(sqlite3_open(STATS_DB_PATH, &sdb) == SQLITE_OK);
+            sql_exec(sdb, "UPDATE sessions SET active_seconds = 75 WHERE book_id = 42;");
+            sqlite3_close(sdb);
+            assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH,
+                                      BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE, 0, &res) == 0);
+            assert(res.updated == 1);
+
+            assert(sqlite3_open(STATS_DB_PATH, &sdb) == SQLITE_OK);
+            sql_exec(sdb, "UPDATE sessions SET active_seconds = 7200, pages_start = 20, pages_end = 120 WHERE book_id = 42;");
+            sqlite3_close(sdb);
+            assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH,
+                                      BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE, 0, &res) == 0);
+            assert(res.updated == 1);
+        }
+
+        /* AUD-629: oversized 5000x5000 PNG cover header must be rejected
+         * pre-decode without crashing or OOMing; card still renders fallback. */
+        {
+            static const unsigned char BIG_PNG_HDR[] = {
+                0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+                0x00, 0x00, 0x13, 0x88, /* width = 5000 */
+                0x00, 0x00, 0x13, 0x88, /* height = 5000 */
+                0x08, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+            };
+            const char *big_path = TEST_ROOT "/big_cover.png";
+            FILE *bf = fopen(big_path, "wb");
+            assert(bf != NULL);
+            assert(fwrite(BIG_PNG_HDR, 1, sizeof(BIG_PNG_HDR), bf) == sizeof(BIG_PNG_HDR));
+            assert(fclose(bf) == 0);
+            bs_lockscreen_card big_card = {
+                .book_id = 99, .title = "Huge Cover", .author = "Tester",
+                .cover_path = big_path, .percent = 10, .today_seconds = 60,
+                .total_seconds = 600, .left_seconds = 1200
+            };
+            assert(bs_lockscreen_render_card_bmp(&big_card, 320, 420,
+                                                 TEST_ROOT "/big_out.bmp", NULL) == 0);
+            unlink(big_path);
+            unlink(TEST_ROOT "/big_out.bmp");
+        }
+
+        /* AUD-613: finishing the last active book (list.count == 0) must
+         * restore/clear the managed lock screen instead of leaving a stale card. */
+        {
+            sqlite3 *edb = NULL;
+            assert(sqlite3_open(EXPLORER_DB_PATH, &edb) == SQLITE_OK);
+            sql_exec(edb, "UPDATE books_settings SET completed = 1 WHERE bookid = 42;");
+            sqlite3_close(edb);
+            assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH,
+                                      BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE, 0, &res) == 0);
+            assert(access(PORT_ORIG, F_OK) != 0);
+            assert(bs_lockscreen_is_enabled() == 1); /* Still enabled for next book! */
+            /* Re-open book 42 and re-render so unload test below sees managed state. */
+            assert(sqlite3_open(EXPLORER_DB_PATH, &edb) == SQLITE_OK);
+            sql_exec(edb, "UPDATE books_settings SET completed = 0 WHERE bookid = 42;");
+            sqlite3_close(edb);
+            assert(bs_lockscreen_sync(STATS_DB_PATH, EXPLORER_DB_PATH,
+                                      BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE, 0, &res) == 0);
+            assert(res.updated == 1);
+            assert(access(PORT_ORIG, F_OK) == 0);
+        }
 
         /* Unload: must restore USER_ORIGINAL_LOCK_BMP, remove landscape BMP,
          * and disable future syncs. */

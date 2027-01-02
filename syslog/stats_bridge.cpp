@@ -369,7 +369,8 @@ void StatsBridge::setLockScreenCardEnabled(bool enabled)
             std::fprintf(stderr, "beyondstats: could not save lock screen setting\n");
         } else {
             bs_lockscreen_result lres{};
-            if (bs_lockscreen_sync(stats_db_path(), explorer_db_path(), 1, 1, &lres) == 0
+            if (bs_lockscreen_sync(stats_db_path(), explorer_db_path(),
+                                   BS_LOCKSCREEN_SYNC_FORCE_REDRAW, 1, &lres) == 0
                 && lres.updated) {
                 char data[256];
                 std::snprintf(data, sizeof(data),

@@ -2616,7 +2616,7 @@ static void settings_pointer_up(int x, int y)
             else {
                 bs_lockscreen_result lres;
                 if (bs_lockscreen_sync(stats_db_path(), explorer_db_path(),
-                                       1, 1, &lres) == 0 && lres.updated) {
+                                       BS_LOCKSCREEN_SYNC_FORCE_REDRAW, 1, &lres) == 0 && lres.updated) {
                     char data[256];
                     snprintf(data, sizeof(data),
                              "{\"trigger\":\"settings_enable\",\"width\":%d,"

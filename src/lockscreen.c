@@ -85,9 +85,13 @@ void bs_lockscreen_reset_cache(void)
     last_sync_mono = 0;
 }
 
-static int64_t mono_seconds(void)
+static int64_t boottime_seconds(void)
 {
     struct timespec ts;
+#ifdef CLOCK_BOOTTIME
+    if (clock_gettime(CLOCK_BOOTTIME, &ts) == 0)
+        return (int64_t)ts.tv_sec;
+#endif
     if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
         return (int64_t)ts.tv_sec;
     return (int64_t)time(NULL);
@@ -189,13 +193,22 @@ static int write_cfg(const lockscreen_cfg *cfg)
 {
     if (mkdir_p(STATS_DIR) != 0)
         return -1;
-    char tmp[544];
-    int n = snprintf(tmp, sizeof(tmp), "%s.tmp", LOCKSCREEN_CFG_PATH);
+    char tmp[576];
+    int n = snprintf(tmp, sizeof(tmp), "%s.tmp.%ld",
+                     LOCKSCREEN_CFG_PATH, (long)getpid());
     if (n <= 0 || (size_t)n >= sizeof(tmp))
         return -1;
-    FILE *f = fopen(tmp, "wb");
-    if (!f)
+    unlink(tmp);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                  0644);
+    if (fd < 0)
         return -1;
+    FILE *f = fdopen(fd, "wb");
+    if (!f) {
+        close(fd);
+        unlink(tmp);
+        return -1;
+    }
     int ok = fprintf(f, "enabled=%d\nmanaged=%d\nscreen_w=%d\nscreen_h=%d\n",
                      cfg->enabled ? 1 : 0, cfg->managed ? 1 : 0,
                      cfg->screen_w, cfg->screen_h) > 0;
@@ -227,6 +240,7 @@ int bs_lockscreen_is_enabled(void)
 
 int bs_lockscreen_set_enabled(int enabled)
 {
+    int lock_fd = acquire_lockscreen_lock();
     lockscreen_cfg cfg;
     read_cfg(&cfg);
     cfg.enabled = enabled ? 1 : 0;
@@ -234,7 +248,9 @@ int bs_lockscreen_set_enabled(int enabled)
         cfg.has_sig = 0;
         cfg.last_sig = 0;
     }
-    return write_cfg(&cfg);
+    int rc = write_cfg(&cfg);
+    release_lockscreen_lock(lock_fd);
+    return rc;
 }
 
 void bs_lockscreen_save_screen_size(int width, int height)
@@ -244,13 +260,17 @@ void bs_lockscreen_save_screen_size(int width, int height)
         return;
     int pw = width <= height ? width : height;
     int ph = width <= height ? height : width;
+    int lock_fd = acquire_lockscreen_lock();
     lockscreen_cfg cfg;
     read_cfg(&cfg);
-    if (cfg.screen_w == pw && cfg.screen_h == ph)
+    if (cfg.screen_w == pw && cfg.screen_h == ph) {
+        release_lockscreen_lock(lock_fd);
         return;
+    }
     cfg.screen_w = pw;
     cfg.screen_h = ph;
     (void)write_cfg(&cfg);
+    release_lockscreen_lock(lock_fd);
 }
 
 void bs_lockscreen_detect_screen(int *width_out, int *height_out)
@@ -647,8 +667,12 @@ static void load_render_assets(render_assets *a, const char *cover_path)
             read_bounded_file(cover_path, MAX_COVER_FILE_BYTES, &fsize);
         if (raw) {
             int iw = 0, ih = 0, comp = 0;
-            unsigned char *img =
-                stbi_load_from_memory(raw, (int)fsize, &iw, &ih, &comp, 1);
+            unsigned char *img = NULL;
+            if (stbi_info_from_memory(raw, (int)fsize, &iw, &ih, &comp)
+                && iw > 0 && ih > 0 && iw <= 4096 && ih <= 4096
+                && (int64_t)iw * (int64_t)ih <= 16000000LL) {
+                img = stbi_load_from_memory(raw, (int)fsize, &iw, &ih, &comp, 1);
+            }
             free(raw);
             if (img && iw > 0 && ih > 0) {
                 a->cover_px = img;
@@ -1519,21 +1543,32 @@ static uint64_t fnv1a_bytes(uint64_t h, const void *data, size_t len)
  * so upgrades refresh once and clean up any leftover landscape BMP. */
 #define LOCKSCREEN_LAYOUT_REV 6u
 
+static int64_t quantize_duration_sig(int64_t secs, int dash_when_zero)
+{
+    if (secs <= 0)
+        return dash_when_zero ? -1 : 0;
+    if (secs < 60)
+        return 1; /* Matches "< 1m" bucket in format_duration_hm() */
+    if (secs > INT64_MAX - 30)
+        return (INT64_MAX / 60) + 1;
+    return ((secs + 30) / 60) + 1;
+}
+
 static uint64_t compute_card_signature(const bs_lockscreen_card *card,
                                        int w, int h)
 {
     uint64_t hval = 14695981039346656037ULL;
     uint32_t rev = LOCKSCREEN_LAYOUT_REV;
     int pct = card->percent < 0 ? 0 : (card->percent > 100 ? 100 : card->percent);
-    int64_t today_min = card->today_seconds > 0 ? (card->today_seconds + 30) / 60 : 0;
-    int64_t read_min = card->total_seconds > 0 ? (card->total_seconds + 30) / 60 : 0;
-    int64_t left_min = card->left_seconds > 0 ? (card->left_seconds + 30) / 60 : -1;
+    int64_t today_sig = quantize_duration_sig(card->today_seconds, 0);
+    int64_t read_sig = quantize_duration_sig(card->total_seconds, 0);
+    int64_t left_sig = quantize_duration_sig(card->left_seconds, 1);
     hval = fnv1a_bytes(hval, &rev, sizeof(rev));
     hval = fnv1a_bytes(hval, &card->book_id, sizeof(card->book_id));
     hval = fnv1a_bytes(hval, &pct, sizeof(pct));
-    hval = fnv1a_bytes(hval, &today_min, sizeof(today_min));
-    hval = fnv1a_bytes(hval, &read_min, sizeof(read_min));
-    hval = fnv1a_bytes(hval, &left_min, sizeof(left_min));
+    hval = fnv1a_bytes(hval, &today_sig, sizeof(today_sig));
+    hval = fnv1a_bytes(hval, &read_sig, sizeof(read_sig));
+    hval = fnv1a_bytes(hval, &left_sig, sizeof(left_sig));
     hval = fnv1a_bytes(hval, &w, sizeof(w));
     hval = fnv1a_bytes(hval, &h, sizeof(h));
     if (card->title)
@@ -1551,6 +1586,27 @@ static uint64_t compute_card_signature(const bs_lockscreen_card *card,
     return hval;
 }
 
+static int unload_managed_locked(lockscreen_cfg *cfg, int disable_feature)
+{
+    if (disable_feature)
+        cfg->enabled = 0;
+    cfg->managed = 0;
+    cfg->has_sig = 0;
+    cfg->last_sig = 0;
+    int cfg_rc = write_cfg(cfg);
+
+    char dir[512], port_path[560], land_path[560];
+    if (build_lock_paths(dir, sizeof(dir), port_path, sizeof(port_path),
+                         land_path, sizeof(land_path)) == 0) {
+        sweep_stale_temps(dir);
+        remove_or_restore(port_path);
+        remove_or_restore(land_path);
+    }
+
+    bs_lockscreen_reset_cache();
+    return cfg_rc;
+}
+
 int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
                        int force, int notify_taskmgr,
                        bs_lockscreen_result *result_out)
@@ -1558,9 +1614,10 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
     if (result_out)
         memset(result_out, 0, sizeof(*result_out));
 
-    int64_t now_mono = mono_seconds();
-    if (!force && has_last_sig && last_sync_mono > 0
-        && (now_mono - last_sync_mono) < LOCKSCREEN_MIN_THROTTLE_SEC)
+    int64_t now_boot = boottime_seconds();
+    if (force < BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE
+        && has_last_sig && last_sync_mono > 0
+        && (now_boot - last_sync_mono) < LOCKSCREEN_MIN_THROTTLE_SEC)
         return 0;
 
     /* Serialize concurrent daemon + UI syncs so startup never double-renders. */
@@ -1599,13 +1656,22 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
 
     if (list.count == 0) {
         bs_reading_list_free(&list);
+        int cleared = 0;
+        if (cfg.managed) {
+            (void)unload_managed_locked(&cfg, 0);
+            cleared = 1;
+        }
         release_lockscreen_lock(lock_fd);
+        if (cleared && notify_taskmgr)
+            (void)notify_taskmgr_reload();
         return 0;
     }
 
     const bs_current_book *top = &list.books[0];
-    int64_t total_secs = (top->book_seconds > 0 ? top->book_seconds : 0)
-                       + (top->prior_seconds > 0 ? top->prior_seconds : 0);
+    const int64_t bsecs = top->book_seconds > 0 ? top->book_seconds : 0;
+    const int64_t psecs = top->prior_seconds > 0 ? top->prior_seconds : 0;
+    const int64_t total_secs =
+        (psecs > INT64_MAX - bsecs) ? INT64_MAX : (bsecs + psecs);
 
     bs_lockscreen_card card;
     memset(&card, 0, sizeof(card));
@@ -1624,11 +1690,12 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
 
     const int sig_matches_mem = (has_last_sig && sig == last_card_sig);
     const int sig_matches_cfg = (cfg.has_sig && sig == cfg.last_sig);
-    if (!force && (sig_matches_mem || sig_matches_cfg)
+    if (force < BS_LOCKSCREEN_SYNC_FORCE_REDRAW
+        && (sig_matches_mem || sig_matches_cfg)
         && access(port_path, F_OK) == 0) {
         has_last_sig = 1;
         last_card_sig = sig;
-        last_sync_mono = now_mono;
+        last_sync_mono = now_boot;
         bs_reading_list_free(&list);
         release_lockscreen_lock(lock_fd);
         return 0;
@@ -1670,7 +1737,7 @@ int bs_lockscreen_sync(const char *stats_db, const char *explorer_db,
 
     has_last_sig = 1;
     last_card_sig = sig;
-    last_sync_mono = now_mono;
+    last_sync_mono = now_boot;
     release_lockscreen_lock(lock_fd);
 
     int notified = notify_taskmgr ? notify_taskmgr_reload() : 0;
@@ -1690,21 +1757,7 @@ int bs_lockscreen_unload(int notify_taskmgr)
     int lock_fd = acquire_lockscreen_lock();
     lockscreen_cfg cfg;
     read_cfg(&cfg);
-    cfg.enabled = 0;
-    cfg.managed = 0;
-    cfg.has_sig = 0;
-    cfg.last_sig = 0;
-    int cfg_rc = write_cfg(&cfg);
-
-    char dir[512], port_path[560], land_path[560];
-    if (build_lock_paths(dir, sizeof(dir), port_path, sizeof(port_path),
-                         land_path, sizeof(land_path)) == 0) {
-        sweep_stale_temps(dir);
-        remove_or_restore(port_path);
-        remove_or_restore(land_path);
-    }
-
-    bs_lockscreen_reset_cache();
+    int cfg_rc = unload_managed_locked(&cfg, 1);
     release_lockscreen_lock(lock_fd);
     if (notify_taskmgr)
         (void)notify_taskmgr_reload();

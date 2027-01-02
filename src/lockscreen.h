@@ -51,11 +51,24 @@ int bs_lockscreen_render_card_bmp(const bs_lockscreen_card *card,
                                   const char *out_path,
                                   size_t *bytes_out);
 
-/* Refreshes the PocketBook Line-theme lock screen BMPs (portrait + landscape)
- * from the most recently active reading book in stats_db / explorer_db.
+/* Sync force levels for bs_lockscreen_sync():
+ * - BS_LOCKSCREEN_SYNC_NORMAL (0): respect 15-min throttle & content-signature dedup.
+ * - BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE (1): bypass 15-min throttle (e.g. book
+ *   close/switch) while still skipping identical content signatures.
+ * - BS_LOCKSCREEN_SYNC_FORCE_REDRAW (2): bypass both throttle and dedup (e.g.
+ *   explicit user Settings re-enable). */
+#define BS_LOCKSCREEN_SYNC_NORMAL          0
+#define BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE 1
+#define BS_LOCKSCREEN_SYNC_FORCE_REDRAW    2
+
+/* Refreshes the PocketBook Line-theme portrait lock screen BMP from the most
+ * recently active reading book in stats_db / explorer_db.
  * - If disabled, returns 0 with result->updated = 0.
- * - If force == 0, skips rewriting when the displayed card signature matches
- *   the last successful render (or when throttled inside min_interval_sec).
+ * - If force == BS_LOCKSCREEN_SYNC_NORMAL, respects the 15-min throttle and
+ *   content-signature dedup.
+ * - If force == BS_LOCKSCREEN_SYNC_BYPASS_THROTTLE, bypasses the throttle but
+ *   still deduplicates identical content signatures.
+ * - If force >= BS_LOCKSCREEN_SYNC_FORCE_REDRAW, forces a fresh render.
  * - If notify_taskmgr != 0 and BMPs changed, notifies taskmgr.app while awake
  *   so the next lock shows the updated card without rebooting.
  * Returns 0 on success (including no-op skip), -1 on error. */
